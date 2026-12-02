@@ -119,10 +119,16 @@
      silence); end: where playback stops; strike: the moment in the file that lands ON the kill (default = end of the last spoken word); gain: clip loudness. A missing or undecodable file is logged under [vox] and that capture gets foley + the badge only. */
   const CLIP_DIR = 'assets/audio/western/';
   const CUSTOM_CAPTURE_CLIPS = {
-    'white:bishop': [{ file: 'ronin_1.mp3', t: 'Omae wa mou shindeiru.', sub: 'You are already finished.', strike: 2.95 }],   // the line ends ~2.9 s and lands on the cut; 'Nani?!' (3.35-4.0 s) plays through the hit; speech starts 0.9 s   // Samurai / Ronin
-    'black:king': [{ file: 'gunslinger_1.mp3', t: 'Well, do ya, punk?' }, { file: 'gunslinger_2.mp3', t: 'I like the way you die, boy.' }],   // Twin-Revolver Gunslinger
-    'black:rook': [{ file: 'heavy_gunman_1.mp3', t: 'Hasta la vista, baby.', start: 5.4 }],   // Heavy Gunman (shotgun enforcer)
-    'black:bishop': [{ file: 'bishop_1.mp3', t: 'Hum kutton se baat nahi karte.' }, { file: 'bishop_2.mp3', t: 'Botiya nochne wala geedarr...' }]   // Bishop one-liners (Hindi)
+    // one clip per archetype (the black knight has none: foley + callout badge only)
+    'white:king': [{ file: 'gunslinger_2.mp3', t: 'I like the way you die, boy.' }],
+    'black:king': [{ file: 'gunslinger_1.mp3', t: 'Well, do ya, punk?' }],
+    'white:queen': [{ file: 'bandicam 2026-12-02 18-02-16-938.mp3', t: "Isn't it past your bedtime?" }],
+    'black:queen': [{ file: 'bandicam 2026-12-02 17-55-11-920.mp3', t: 'Kneel before your king.' }],
+    'white:rook': [{ file: 'ronin_1.mp3', t: 'Omae wa mou shindeiru... Nani?!', sub: 'You are already finished.', strike: 2.95 }],   // the line ends ~2.9 s and lands on the strike; 'Nani?!' (3.35-4.0 s) plays through the hit
+    'black:rook': [{ file: 'heavy_gunman_1.mp3', t: 'Hasta la vista, baby.', start: 5.4 }],
+    'white:bishop': [{ file: 'bishop_2.mp3', t: 'Botiya nochne wala geedarr...' }],
+    'black:bishop': [{ file: 'bishop_1.mp3', t: 'Hum kutton se baat nahi karte.' }],
+    'white:knight': [{ file: 'bandicam 2026-12-02 18-41-00-699.mp3', t: 'Itami wo shiranu mono ni, hontou no heiwa wa wakaran.', sub: 'Those who do not know pain cannot understand true peace.' }]
   };
   const CLIPS = {};   // file -> Promise<{ buf, dur, s, e, norm } | null>  (a failure is NOT cached, so a later capture retries)
   let decoder = null;

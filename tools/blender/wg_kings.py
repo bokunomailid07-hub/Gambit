@@ -16,55 +16,71 @@ def prof_at(prof, t):
     return prof[-1][1:]
 
 
+BUST = 0.0; NECKK = 1.0; CAPK = 1.0
 TORSO = [(-.03, .086, .064), (0, .094, .068), (.055, .074, .056), (.12, .09, .064), (.19, .114, .07), (.26, .126, .068), (.30, .1, .058), (.322, .05, .044)]   # (y above hips, half-width, half-depth) in H
 
 
 # ------------------------------------------------------------------ shared body pieces
+LEGK = 1.0; HIPK = 1.0; CUFFK = 1.0   # CUFFK scales only the over-the-knee boot cuff funnel; <1 slims the legs/boots (queens); HIPK widens the hips
+
+
 def legs(R, M, C):
     u = R.u; Hh = R.Hh
+    csl = lambda p, x0, yt: sculpt(p, lambda q: (lambda s: V(x0 + (q.x - x0) * s, q.y, q.z * s))(LEGK * (1 + (CUFFK - 1) * clamp((q.y - (yt - u(.012))) / u(.05), 0, 1)))) if (LEGK != 1.0 or CUFFK != 1.0) else p
+    lsl = lambda p, x0, kk=1.0: sculpt(p, lambda q: V(x0 + (q.x - x0) * LEGK * kk, q.y, q.z * LEGK * kk)) if LEGK * kk != 1.0 else p
     for sd, S in ((-1, 'R'), (1, 'L')):
         x0 = sd * R.hw; hi = C.get('boot_hi'); ytop = Hh - R.L1 + u(.05) if hi else Hh - R.L1 - u(.03)
-        M.add(loft([(x0, Hh + u(.012), 0, u(.074), u(.068)), (x0, Hh - .22 * R.L1, 0, u(.064), u(.059)), (x0, Hh - .7 * R.L1, 0, u(.052), u(.05)), (x0, Hh - R.L1, 0, u(.045), u(.045)), (x0, Hh - R.L1 - .4 * R.L2, 0, u(.047), u(.047)), (x0, R.ank + u(.03), 0, u(.034), u(.036))], 10), C['pants'], ('d', ['hips', 'thigh_' + S, 'shin_' + S, 'foot_' + S], 3, .03))
+        M.add(lsl(loft([(x0, Hh + u(.012), 0, u(.074), u(.068)), (x0, Hh - .22 * R.L1, 0, u(.064), u(.059)), (x0, Hh - .7 * R.L1, 0, u(.052), u(.05)), (x0, Hh - R.L1, 0, u(.045), u(.045)), (x0, Hh - R.L1 - .4 * R.L2, 0, u(.047), u(.047)), (x0, R.ank + u(.03), 0, u(.034), u(.036))], 10), x0), C['pants'], ('d', ['hips', 'thigh_' + S, 'shin_' + S, 'foot_' + S], 3, .03))
         bw = ('d', ['thigh_' + S, 'shin_' + S, 'foot_' + S], 3, .02) if hi else ('d', ['shin_' + S, 'foot_' + S], 3, .02)
         if hi:   # cavalier over-the-knee boot: slim ankle, shaped calf, then a wide folded funnel cuff above the knee
-            M.add(loft([(x0, R.ank - u(.012), u(.002), u(.04), u(.044)), (x0, R.ank + u(.04), 0, u(.039), u(.042)), (x0, R.ank + u(.13), 0, u(.05), u(.051)), (x0, Hh - R.L1 - u(.03), 0, u(.05), u(.05)), (x0, Hh - R.L1 + u(.01), 0, u(.054), u(.054)), (x0, ytop, 0, u(.058), u(.057))], 10), C['boot'], bw)
+            M.add(lsl(loft([(x0, R.ank - u(.012), u(.002), u(.04), u(.044)), (x0, R.ank + u(.04), 0, u(.039), u(.042)), (x0, R.ank + u(.13), 0, u(.05), u(.051)), (x0, Hh - R.L1 - u(.03), 0, u(.05), u(.05)), (x0, Hh - R.L1 + u(.01), 0, u(.054), u(.054)), (x0, ytop, 0, u(.058), u(.057))], 10), x0), C['boot'], bw)
             cw = ('d', ['thigh_' + S, 'shin_' + S], 3, .02)
-            M.add(loft([(x0, ytop - u(.012), 0, u(.06), u(.059)), (x0, ytop + u(.01), 0, u(.07), u(.068)), (x0, ytop + u(.034), 0, u(.079), u(.076))], 12, caps=False), C['boot'], cw)   # flared cuff outer
-            M.add(loft([(x0, ytop + u(.032), 0, u(.0795), u(.0765)), (x0, ytop + u(.038), 0, u(.0805), u(.0775))], 12, caps=False), C['cuff'], cw)   # silver rim
-            M.add(loft([(x0, ytop + u(.036), 0, u(.074), u(.071)), (x0, ytop - u(.006), 0, u(.058), u(.057))], 12, caps=False), 'leather_in', cw)   # cuff inside (two-sided)
+            M.add(csl(loft([(x0, ytop - u(.012), 0, u(.06), u(.059)), (x0, ytop + u(.01), 0, u(.07), u(.068)), (x0, ytop + u(.034), 0, u(.079), u(.076))], 12, caps=False), x0, ytop), C['boot'], cw)   # flared cuff outer
+            M.add(csl(loft([(x0, ytop + u(.032), 0, u(.0795), u(.0765)), (x0, ytop + u(.038), 0, u(.0805), u(.0775))], 12, caps=False), x0, ytop), C['cuff'], cw)   # silver rim
+            M.add(csl(loft([(x0, ytop + u(.036), 0, u(.074), u(.071)), (x0, ytop - u(.006), 0, u(.058), u(.057))], 12, caps=False), x0, ytop), 'leather_in', cw)   # cuff inside (two-sided)
         else:
-            M.add(loft([(x0, R.ank - u(.012), u(.002), u(.04), u(.044)), (x0, R.ank + u(.05), 0, u(.044), u(.047)), (x0, R.ank + .5 * (ytop - R.ank), 0, u(.05), u(.05)), (x0, ytop - u(.02), 0, u(.054), u(.052)), (x0, ytop, 0, u(.058), u(.055))], 12), C['boot'], bw)
+            M.add(lsl(loft([(x0, R.ank - u(.012), u(.002), u(.04), u(.044)), (x0, R.ank + u(.05), 0, u(.044), u(.047)), (x0, R.ank + .5 * (ytop - R.ank), 0, u(.05), u(.05)), (x0, ytop - u(.02), 0, u(.054), u(.052)), (x0, ytop, 0, u(.058), u(.055))], 12), x0), C['boot'], bw)
             M.add(loft([(x0, ytop - u(.016), 0, u(.0605), u(.058)), (x0, ytop + u(.006), 0, u(.0635), u(.061))], 12), C['cuff'], ('rigid', 'shin_' + S))
         M.add(loft([(x0, u(.04), -u(.036), u(.034), u(.034)), (x0, u(.042), u(.0), u(.039), u(.038)), (x0, u(.036), u(.05), u(.043), u(.034)), (x0, u(.028), u(.1), u(.04), u(.026)), (x0, u(.02), u(.13), u(.026), u(.018))], 8, ax='z'), C['boot'], ('rigid', 'foot_' + S))
         # thin lens-shaped sole that follows the boot outline (no plank / box heel)
         M.add(loft([(x0, u(.014), z, u(rx), u(.011)) for z, rx in ((-.042, .02), (-.012, .036), (.04, .042), (.11, .032), (.138, .006))], 8, ax='z', pw=2.6), C['sole'], ('rigid', 'foot_' + S))
         if C.get('spur'):
             M.add(loft([(x0, u(.05), -u(.058), u(.02), u(.02)), (x0, u(.05), -u(.052), u(.02), u(.02))], 10, ax='z'), 'gold', ('rigid', 'foot_' + S)); M.add(box((x0, u(.046), -u(.05)), (u(.01), u(.012), u(.03))), 'gold', ('rigid', 'foot_' + S))
-    M.add(ellipsoid((0, Hh - u(.012), 0), (u(.092), u(.05), u(.068)), 10, 4), C['pants'], ('rigid', 'hips'))
+    M.add(ellipsoid((0, Hh - u(.012), 0), (u(.092 * HIPK), u(.05), u(.068 * HIPK)), 10, 4), C['pants'], ('rigid', 'hips'))
 
 
 def torso(R, M, C, a_lo, a_trim=.14):
     u = R.u; Hh, Hs = R.Hh, R.Hs
     keys = [(Hh - u(.04), {'hips': 1}), (Hh + u(.045), {'hips': .55, 'spine': .45}), (Hh + u(.11), {'spine': 1}), (Hs - u(.09), {'spine': 1}), (Hs - u(.02), {'spine': .5, 'chest': .5}), (Hs + u(.012), {'chest': 1})]
     wy = ('y', keys)
-    M.add(loft([(0, Hh + u(t), u(.003), u(rx), u(rz)) for t, rx, rz in TORSO], 12), C['inner'], wy)
+    def bump(q):   # subtle bust: a soft rise on the chest front just below the shoulders (queens only)
+        if BUST and q.z > 0: ty = (q.y - Hh) / u(1); q.z += u(BUST) * math.exp(-((ty - .205) / .03) ** 2) * math.exp(-((abs(q.x) - u(.034)) / u(.032)) ** 2)
+        return q
+    M.add(sculpt(loft([(0, Hh + u(t), u(.003), u(rx), u(rz)) for t, rx, rz in TORSO], 12), bump), C['inner'], wy)
     def fn(p0, p1, k=1.07):
         def f(a, b):
-            t = lerp(-.03, .322, b); rx, rz = prof_at(TORSO, t); a0 = a_lo(t); phi = lerp(p0(a0), p1(a0), a); return V(u(rx * k) * math.sin(phi), Hh + u(t), u(rz * k) * math.cos(phi) + u(.003))
+            t = lerp(-.03, .322, b); rx, rz = prof_at(TORSO, t); a0 = a_lo(t); phi = lerp(p0(a0), p1(a0), a); return bump(V(u(rx * k) * math.sin(phi), Hh + u(t), u(rz * k) * math.cos(phi) + u(.003) + (u(.004 * BUST / .014) if BUST else 0)))
         return f
     rad = lambda c: V(c.x, 0, c.z)
     M.add(grid(fn(lambda a: a + a_trim, lambda a: 2 * PI - a - a_trim), 16, 7, rad), C['coat'], wy)
     M.add(grid(fn(lambda a: a, lambda a: a + a_trim), 1, 7, rad), C['coat_trim'], wy); M.add(grid(fn(lambda a: 2 * PI - a - a_trim, lambda a: 2 * PI - a), 1, 7, rad), C['coat_trim'], wy)
     M.add(loft([(0, Hh + u(.043), 0, u(.094), u(.073)), (0, Hh + u(.07), 0, u(.09), u(.071))], 16), 'leather_dark', wy)   # belt
     M.add(box((0, Hh + u(.056), u(.074)), (u(.034), u(.03), u(.012))), C.get('buckle', 'metal'), ('rigid', 'spine'))
-    M.add(loft([(0, R.Hs + u(.008), 0, u(.027), u(.027)), (0, R.Hhd + u(.012), 0, u(.025), u(.025))], 10), 'skin', ('rigid', 'neck'))   # neck
+    M.add(loft([(0, R.Hs + u(.008), 0, u(.027 * NECKK), u(.027 * NECKK)), (0, R.Hhd + u(.012), 0, u(.025 * NECKK), u(.025 * NECKK))], 10), 'skin', ('rigid', 'neck'))   # neck
+
+
+ARMK = 1.0   # >1 / <1 scales the arm thickness (the queens are slimmer)
 
 
 def sleeves(R, M, C, flare=1.0):
     u = R.u; Hs = R.Hs; wr = Hs - R.AL1 - R.AL2
     for sd, S in ((-1, 'R'), (1, 'L')):
         x0 = sd * R.sw
-        M.add(loft([(x0, Hs + u(.012), 0, u(.05), u(.048)), (x0, Hs - u(.004), 0, u(.06), u(.057)), (x0, Hs - .35 * R.AL1, 0, u(.049), u(.047)), (x0, Hs - R.AL1, 0, u(.04), u(.039)), (x0, Hs - R.AL1 - .55 * R.AL2, 0, u(.034), u(.033)), (x0, wr + u(.012), 0, u(.03), u(.03))], 12), C['sleeve'], ('d', ['chest', 'upper_arm_' + S, 'forearm_' + S, 'hand_' + S], 3, .03))
+        dd = ('d', ['chest', 'upper_arm_' + S, 'forearm_' + S, 'hand_' + S], 3, .03)
+        slim = lambda p, x0=x0: sculpt(p, lambda q: V(x0 + (q.x - x0) * ARMK, q.y, q.z * ARMK))
+        M.add(slim(loft([(x0, Hs + u(.012), 0, u(.05), u(.048)), (x0, Hs - u(.004), 0, u(.06), u(.057)), (x0, Hs - .35 * R.AL1, 0, u(.05), u(.048)), (x0, Hs - .8 * R.AL1, 0, u(.042), u(.041)), (x0, Hs - R.AL1 + u(.012), 0, u(.04), u(.04)),
+                    (x0, Hs - R.AL1 - u(.012), 0, u(.043), u(.041)), (x0, Hs - R.AL1 - .3 * R.AL2, 0, u(.04), u(.038)), (x0, Hs - R.AL1 - .7 * R.AL2, 0, u(.0335), u(.032)), (x0, wr + u(.012), 0, u(.03), u(.03))], 12)), C['sleeve'], dd)
+        M.add(ellipsoid((x0, Hs - R.AL1 + u(.002), -u(.02)), (u(.03), u(.032), u(.026)), 8, 4), C['sleeve'], ('d', ['upper_arm_' + S, 'forearm_' + S], 3, .02))   # elbow point
         M.add(loft([(x0, wr + u(.05), 0, u(.032), u(.032)), (x0, wr + u(.012), 0, u(.038 * flare), u(.038 * flare)), (x0, wr - u(.01), 0, u(.046 * flare), u(.046 * flare))], 12), C['sleeve'], ('rigid', 'forearm_' + S))
         M.add(loft([(x0, wr - u(.008), 0, u(.0465 * flare), u(.0465 * flare)), (x0, wr - u(.016), 0, u(.0465 * flare), u(.0465 * flare))], 12), C['cuff_trim'], ('rigid', 'forearm_' + S))
         hd = ('rigid', 'hand_' + S)
@@ -78,7 +94,28 @@ def sleeves(R, M, C, flare=1.0):
                 p0 = V(x0, wr - u(.043), zf); M.add(pipe([p0, p0 + V(-sd * u(.004), -u(ln * .55), zf * .08), p0 + V(-sd * u(.013), -u(ln), zf * .12)], lambda t: u(.0072 - .0022 * t), 5), C['glove'], hd)
             p0 = V(x0 - sd * u(.006), wr - u(.012), u(.024)); M.add(pipe([p0, p0 + V(-sd * u(.006), -u(.02), u(.016)), p0 + V(-sd * u(.014), -u(.04), u(.02))], lambda t: u(.0078 - .0024 * t), 5), C['glove'], hd)
         else:
-            M.add(loft([(x0, wr + u(.004), 0, u(.026), u(.024)), (x0, wr - u(.014), 0, u(.03), u(.028)), (x0, wr - u(.032), 0, u(.036), u(.03)), (x0, wr - u(.05), 0, u(.032), u(.027)), (x0, wr - u(.062), 0, u(.023), u(.02))], 10, pw=2.4), C['glove'], hd)
+            fist(R, M, C, sd, S, x0, wr)
+
+
+def fist(R, M, C, sd, S, x0, wr):
+    """Gloved closed fist around a horizontal grip (the weapon axis is +z): backhand, knuckle block, four curled fingers wrapping the outside, a thumb over the top and a cuff."""
+    u = R.u; hd = ('rigid', 'hand_' + S); g = C['glove']; gy = wr - u(.03)
+    M.add(loft([(x0, wr + u(.004), 0, u(.025), u(.024)), (x0, wr - u(.012), -u(.002), u(.028), u(.027)), (x0, gy, -u(.004), u(.03), u(.03))], 10, pw=2.4), g, hd)             # backhand / wrist taper
+    M.add(loft([(x0, gy, z, u(rx), u(ry), 2.6) for z, rx, ry in ((-.034, .021, .022), (-.026, .027, .029), (0, .029, .033), (.03, .028, .031), (.045, .02, .022))], 10, ax='z'), g, hd)   # fist block
+    for k in range(4):   # curled fingers stacked along the grip, wrapping the outer face
+        z = u(-.02 + k * .0135 + (.002 if k == 3 else 0)); ln = 1 - .1 * (k == 3)
+        M.add(pipe([V(x0 - sd * u(.01), gy + u(.03 * ln), z), V(x0 + sd * u(.026), gy + u(.017), z), V(x0 + sd * u(.034), gy - u(.006), z), V(x0 + sd * u(.021), gy - u(.027 * ln), z), V(x0 + sd * u(.0), gy - u(.03 * ln), z)], u(.0072), 5), g, hd)
+    M.add(pipe([V(x0 - sd * u(.022), gy + u(.012), -u(.03)), V(x0 - sd * u(.024), gy + u(.03), -u(.004)), V(x0 - sd * u(.014), gy + u(.036), u(.026)), V(x0 - sd * u(.004), gy + u(.03), u(.036))], lambda t: u(.0095 - .0035 * t), 5), g, hd)   # thumb
+    M.add(loft([(x0, wr + u(.014), 0, u(.034), u(.034)), (x0, wr - u(.004), 0, u(.032), u(.032))], 10), g, ('rigid', 'forearm_' + S))                                 # glove cuff
+
+
+def shoulder_yoke(R, M, C, mat_=None):
+    """A rounded shoulder yoke that joins the neckline to both sleeve heads, so shoulder pieces always sit on cloth (no floating gaps)."""
+    u = R.u; Hs = R.Hs; wm = ('d', ['chest', 'upper_arm_L', 'upper_arm_R'], 3, .03); mt = mat_ or C['sleeve']
+    rings = []
+    for i in range(9):
+        t = i / 8; x = lerp(-R.sw, R.sw, t); e = abs(2 * t - 1); rings.append((x, Hs + u(.012) - u(.018) * e ** 2, -u(.002), u(.052 - .004 * e), u(.036 + .012 * e)))
+    M.add(loft(rings, 12, ax='x'), mt, wm)
 
 
 class Face:
@@ -140,20 +177,82 @@ def head(R, M, hs, C, brow=True, mouth='smirk'):
         mx = lambda s: lerp(-S(.0115), S(.0135), s); my = lambda s: y0 + S(.029) + S(.0048) * s ** 2.2 - S(.0012) * math.sin(PI * s)
         M.add(grid(lambda a, b: F.at(mx(a), my(a) + b * (S(.0012) * math.sin(PI * a) ** .35 + S(.0003)), u(.0009)), 10, 1, Z), 'mouth', hd)
         M.add(grid(lambda a, b: F.at(mx(1) - S(.001) + b * S(.0016), my(1) - S(.0045) * a, u(.0009)), 1, 2, Z), 'mouth', hd)   # dimple tick at the raised corner
+    globals()['LAST_FACE'] = F   # exposed for the queens' masks / monocle (they sit on the skin through the same ray-cast)
     return y0, S
 
 
-def hair_lock(M, p0, p1, p2, w0, th0, c, mode, mat_='hair', n=4):
-    """One tapered, curved anime lock (quadratic Bezier) with a diamond cross-section: ridged on the outside, pointed at the tip."""
-    p0, p1, p2 = Vector(p0), Vector(p1), Vector(p2); v = []; f = []
-    for i in range(n + 1):
-        t = i / n; P = p0 * (1 - t) ** 2 + p1 * 2 * t * (1 - t) + p2 * t * t; T = ((p1 - p0) * 2 * (1 - t) + (p2 - p1) * 2 * t).normalized()
-        N = P - Vector(c); N = (N - T * N.dot(T)).normalized(); Bn = T.cross(N).normalized(); w = w0 * (1 - t) ** .75 + w0 * .02; th = th0 * (1 - .8 * t)
-        v += [P + N * th, P + Bn * w, P - N * th * .5, P - Bn * w]
-    for i in range(n):
-        for j in range(4): j2 = (j + 1) % 4; f.append([i * 4 + j, (i + 1) * 4 + j, (i + 1) * 4 + j2, i * 4 + j2])
-    f.append([0, 1, 2, 3]); f.append([n * 4 + 3, n * 4 + 2, n * 4 + 1, n * 4])
-    vv, ff = wg_common._fix(v, f); M.add(Part(vv, ff, True), mat_, mode)
+def hair_lock(M, p0, p1, p2, w0, th0, c, mode, mat_='hair', n=5, wide=2.1):
+    """One ribbon clump of anime hair: broad at the root, a crescent cross-section (centre raised, edges wrapped toward the head) that tapers to a sharp point.
+    (quadratic Bezier spine; the old thin diamond 'spaghetti' tube is gone - every caller now gets a flat, volumetric ribbon)"""
+    p0, p1, p2 = Vector(p0), Vector(p1), Vector(p2); c = Vector(c)
+    def f(a, b):
+        P = p0 * (1 - b) ** 2 + p1 * 2 * b * (1 - b) + p2 * b * b; T = ((p1 - p0) * 2 * (1 - b) + (p2 - p1) * 2 * b).normalized()
+        N = P - c; N = N - T * N.dot(T)
+        N = N.normalized() if N.length > 1e-6 else V(0, 0, 1)
+        Bn = T.cross(N).normalized(); w = w0 * wide * (1 - b) ** .72 + w0 * .05; s = a * 2 - 1
+        return P + Bn * (w * s) - N * (w * .42 * s * s) + N * (th0 * 1.6 * (1 - s * s) * (1 - .5 * b))
+    M.add(grid(f, 2, n, lambda q: q - c), mat_, mode, smooth=True)
+
+
+def hair_volume(R, M, y0, S, style='short', mat_='hair', hi=None, length=None, part=0.0, hat=False):
+    """Layered anime hair, shared by every character. A soft crown shell sits off the scalp, then 2-3 overlapping tiers of ribbon clumps (crown -> mid -> outer),
+    layered bangs across the forehead, tapered cheek locks past the jaw, and an outer layer whose tips hang on 'hair' spring chains so the whole mane follows the arena wind.
+    style: 'long' (flowing, past the shoulders) | 'bob' (asymmetric wind-swept bob: longer, swept left side + long side fringe) | 'short' (cropped layers) | 'crop' (bare-headed crew cut).
+    hi: optional accent material for one streak lock."""
+    c = V(0, y0 + S(.082), -S(.004)); hd = ('rigid', 'head')
+    L = length if length is not None else {'long': .34, 'bob': .15, 'short': .07, 'crop': 0.0}[style]
+    def sph(yaw, el, r=1.0):
+        a, e = math.radians(yaw), math.radians(el); return c + V(math.sin(a) * math.cos(e) * S(.058), math.sin(e) * S(.062), math.cos(a) * math.cos(e) * S(.06)) * r
+    # crown volume: a matte shell lifted off the scalp (front hairline and nape left open for the bangs / neck)
+    M.add(ellipsoid(tuple(c + V(0, S(.006), -S(.003))), (S(.0655), S(.0715), S(.068)), 16, 8), mat_, hd, cull=lambda q: (q.z > S(.028) and q.y < c.y + S(.05)) or q.y < c.y - S(.004))
+    # spring chains for the outer layers: left / back / right (2-3 bones each; the game sways them with the shared wind)
+    nb = 3 if L > .1 else 2; chains = {}
+    if L > 0:
+        for tag, yaw in (('L', 128), ('', 180), ('R', 232)):
+            root = sph(yaw, 6, .97); chains[tag] = R.chain('hair', 'head', root, nb, S(max(L, .06) / nb), tag)
+    grp = lambda yaw: 'L' if yaw % 360 < 150 else ('R' if yaw % 360 > 210 else '')
+    W = lambda tag: ('d', chains[tag] + ['head'], 3, .03) if tag in chains else hd
+    # tier 1 - crown ribbons, root at the parting, sweeping down over the crown
+    for i in range(12):
+        yaw = i * 30 + 8; K_ = i % 2
+        hair_lock(M, sph(yaw, 66, .99), sph(yaw + 4, 56, 1.1), sph(yaw + 10, 30 + 4 * K_, 1.12), S(.021), S(.0036), c, hd, mat_)
+    # tier 2 - mid layer, ends around ear level (shorter styles stop at the nape)
+    for i in range(12):
+        yaw = i * 30 + 22; low = -6 if L > .05 else 12
+        hair_lock(M, sph(yaw, 42, .99), sph(yaw + 3, 18, 1.14), sph(yaw + 8 * (1 if yaw < 180 else -1), low, 1.15), S(.024), S(.0042), c, hd, mat_)
+    if style == 'crop': return
+    # bangs - layered, swept across the forehead without covering the eyes
+    sw = {'bob': 20, 'long': 12, 'short': 10}[style]
+    for k, (yaw, tip_el, ex) in enumerate(((-42, 8, -10), (-26, 4, -8), (-10, 6, 0), (6, 3, 8), (22, 5, 14), (40, 8, 12))):
+        hair_lock(M, sph(yaw, 48, .99), sph(yaw + ex * .4, 26, 1.2), sph(yaw + ex + sw * (k - 2) * .3, tip_el + (2 if style == 'bob' and k > 3 else 0), 1.1), S(.0125), S(.0034), c, hd, hi if (hi and k == 4) else mat_)
+    if style == 'bob':   # long side-swept fringe that falls across the left eye
+        hair_lock(M, sph(8, 52, .99), sph(30, 24, 1.22), sph(44, -4, 1.1), S(.014), S(.0036), c, hd, mat_)
+    # cheek locks: tapered, down past the cheeks / jaw (never into the eye or the collar)
+    for sd in (1, -1):
+        extra = {'bob': (.05 if sd > 0 else 0), 'long': .07, 'short': 0}[style]
+        for yaw, el, tw, wd in ((56, 30, 6, .0135), (74, 22, 3, .0145)):
+            tag = 'L' if sd > 0 else 'R'
+            tip = sph(sd * (yaw - tw), -52 - extra * 120, 1.08) + V(0, -S(extra) - S(.012 if style != 'short' else 0), 0)
+            hair_lock(M, sph(sd * yaw, el, .99), sph(sd * (yaw - 4), -12, 1.16), tip, S(wd), S(.0042), c, W(tag) if L > 0 else hd, mat_, n=6)
+    if L <= 0: return
+    # tier 3 - outer layer that carries the wind: overlapping long clumps on the back / sides, weighted to the spring chains
+    n3 = 15 if style == 'long' else 8
+    zo = S(.11) if style == 'long' else S(.05)   # tips lie outside any cape / collar so the mane is never swallowed by the cloth
+    for i in range(n3):
+        k = i / (n3 - 1); yaw = 95 + k * 170; ln = L * (.7 + .3 * ((i * 5) % 7) / 6); root = sph(yaw, 32, .985)
+        sway = S(.022) * math.sin(i * 1.7) * (1 if style != 'bob' else .6); dx = S(.46 if style == 'long' else .16) * (k - .5) * (.7 + .3 * ln / L)
+        tip = root + V(dx + sway, -S(ln), -zo)
+        mid = root + V(dx * .45, -S(ln) * .42, -zo * .75)
+        hair_lock(M, root, mid, tip, S(.024), S(.005), c, W(grp(yaw)), mat_, n=6 if style == 'long' else 5, wide=2.8 if style == 'long' else 2.3)
+    if style == 'long':   # inner under-layer, shorter, fills the gaps between the long clumps
+        for i in range(9):
+            k = i / 8; yaw = 108 + k * 144; root = sph(yaw, 24, .98); ln = L * .62
+            tip = root + V(S(.3) * (k - .5), -S(ln), -zo * .6); mid = root + V(S(.12) * (k - .5), -S(ln) * .42, -zo * .45)
+            hair_lock(M, root, mid, tip, S(.026), S(.005), c, W(grp(yaw)), mat_, n=5, wide=2.6)
+    if style == 'bob':   # the wind-swept side: extra long left-side clumps flicked forward
+        for j, yaw in enumerate((70, 92, 112)):
+            root = sph(yaw, 24, .985); tip = root + V(S(.03), -S(L * 1.3), S(.045)); mid = root + V(S(.012), -S(L * .55), S(.02))
+            hair_lock(M, root, mid, tip, S(.019), S(.0045), c, W('L'), mat_, n=5, wide=2.2)
 
 
 def gunslinger_hair(R, M, y0, S):
@@ -209,9 +308,9 @@ def duster_capelet(R, M, C):
     """Short shoulder capelet of the duster (one draped tier) plus a turned-up collar, open at the throat."""
     u = R.u; Hs = R.Hs; op = .66; wm = ('d', ['chest', 'neck'], 3, .03); rad = lambda c: V(c.x, 0, c.z)
     def f(a, b):
-        phi = lerp(op, 2 * PI - op, a); wv = math.sin(phi * 6 + .4); k = 1 + .05 * b ** 1.3 * wv
-        return V(lerp(u(.07), u(.235), b) * k * math.sin(phi), Hs + u(.062) - u(.085) * b ** 1.1 + u(.008) * b * math.cos(phi * 6 + .4), lerp(u(.062), u(.118), b) * k * math.cos(phi) - u(.006))
-    M.add(grid(f, 18, 3, rad), 'drape', wm)
+        phi = lerp(op, 2 * PI - op, a); wv = math.sin(phi * 6 + .4); k = 1 + .09 * b ** 1.3 * wv
+        return V(lerp(u(.07), u(.235 * CAPK), b) * k * math.sin(phi), Hs + u(.062) - u(.085) * b ** 1.1 + u(.008) * b * math.cos(phi * 6 + .4), lerp(u(.062), u(.118 * CAPK), b) * k * math.cos(phi) - u(.006))
+    M.add(subd(grid(f, 18, 3, rad), 1), 'drape', wm)
     M.add(grid(lambda a, b: f(a, .9 + .1 * b) + V(0, -u(.001), 0), 18, 1, rad), C['coat_trim'], wm)
     def sc(inset):
         def g(a, b):
@@ -304,6 +403,9 @@ def cavalier_hat(R, M, y0, S, C):
     plume(bro + V(0, -S(.004), -S(.006)), bro + V(S(.08), S(.1), -S(.08)), bro + V(S(.02), S(.03), -S(.26)), S(.032), 'plume2', 9)
 
 
+PAULK = 1.0   # queens wear smaller shoulder lames
+
+
 def pauldrons(R, M, C):
     """Layered silver shoulder lames (overlapping like scales) over each sleeve head - no bare ball joints."""
     u = R.u; Hs = R.Hs
@@ -312,7 +414,7 @@ def pauldrons(R, M, C):
         wm = ('rigid', 'upper_arm_' + S)   # rigid plates pivot about the shoulder joint like real armour, so they never shear or spike
         for i, (t0, t1, r) in enumerate(((0, .62, .071), (.5, 1.0, .074), (.88, 1.32, .077))):
             def f(a, b, t0=t0, t1=t1, r=r):
-                th = lerp(t0, t1, b); ph = lerp(-1.75, 1.75, a); return c + (A * math.cos(th) + E1 * (math.sin(th) * math.cos(ph)) + E2 * (math.sin(th) * math.sin(ph))) * u(r)
+                th = lerp(t0, t1, b); ph = lerp(-1.75, 1.75, a); return c + (A * math.cos(th) + E1 * (math.sin(th) * math.cos(ph)) + E2 * (math.sin(th) * math.sin(ph))) * u(r * PAULK)
             M.add(grid(f, 7, 2, lambda q, c=c: q - c), 'armor', wm)
             M.add(grid(lambda a, b, f=f: f(a, .88 + .12 * b) + (f(a, 1) - c).normalized() * u(.0015), 7, 1, lambda q, c=c: q - c), C['armor_edge'], wm)
 
@@ -335,7 +437,7 @@ def wind_cape(R, M, C):
     for tag, x in (('L', u(.13)), ('', 0), ('R', -u(.13))): names += R.chain('cape', 'chest', (x, Hs + u(.02), -u(.085)), 3, u(.24), tag)
     def mk(zoff):
         def f(a, b):
-            hw = lerp(u(.12), u(.44), b ** .8); x = lerp(-hw, hw, a) + u(.11) * b ** 2; L = u(.7) + u(.06) * (1 - a)
+            hw = lerp(u(.12), u(.46), b ** .8); x = lerp(-hw, hw, a) + u(.11) * b ** 2; L = u(.76) + u(.06) * (1 - a)
             y = Hs + u(.03) - b * L + u(.09) * b ** 2.2 * a ** 2.5
             fold = (u(.018) + u(.036) * b) * math.sin(a * PI * 4.5 + b * 2.6 + .5) * min(1, b * 3)
             z = -(u(.085) + u(.15) * b ** 1.35) - u(.035) * math.sin(b * PI) - fold + zoff
@@ -353,9 +455,9 @@ def hair_cap(R, M, y0, S, C, front_cull=True):
     M.add(loft(rings, 14, caps=False), 'hair', ('rigid', 'head'), cull=cull)
 
 
-def skirt(R, M, name_inner, spec, lenfn, mat_out, mat_in, flare, folds, opening, hem_mat=None, nu=26):
+def skirt(R, M, name_inner, spec, lenfn, mat_out, mat_in, flare, folds, opening, hem_mat=None, nu=26, vent=0.0, rscale=1.0):
     """Wrap-around coat skirt hung from the hips on spring chains. spec = [(kind, tag, phi_centre, n_bones), ...]; phi measured from the front (+z), the front stays open."""
-    u = R.u; Hh = R.Hh; rx0, rz0 = u(.098), u(.075); names = []
+    u = R.u; Hh = R.Hh; rx0, rz0 = u(.098 * rscale), u(.075 * rscale); names = []
     for kind, tag, phic, n in spec:
         L = lenfn(phic); names += R.chain(kind, 'hips', (rx0 * math.sin(phic), Hh - u(.012), rz0 * math.cos(phic)), n, L / n, tag)
     def mk(inset, ylift):
@@ -364,10 +466,12 @@ def skirt(R, M, name_inner, spec, lenfn, mat_out, mat_in, flare, folds, opening,
             return V(rx0 * r * math.sin(phi), Hh - u(.012) - L * v + ylift, rz0 * r * math.cos(phi) * 1.05)
         return f
     wmode = ('d', names + ['hips'], 3, .03); rad = lambda c: V(c.x, 0, c.z)
-    M.add(grid(mk(0, 0), nu, 6, rad), mat_out, wmode)
-    M.add(grid(mk(.045, u(.004)), nu, 6, lambda c: V(-c.x, 0, -c.z)), mat_in, wmode)
+    vc = (lambda c: c.z < 0 and abs(c.x) < u(vent) * clamp((Hh - u(.03) - c.y) / u(.3), 0, 1) ** .6) if vent else None   # back vent: a wedge opening toward the hem
+    M.add(grid(mk(0, 0), nu, 6, rad), mat_out, wmode, cull=vc)
+    M.add(grid(mk(.045 if rscale == 1.0 else .07, u(.004)), nu, 6, lambda c: V(-c.x, 0, -c.z)), mat_in, wmode, cull=vc)
     if hem_mat:
-        M.add(grid(lambda a, b: mk(0, 0)(a, .93 + .07 * b), nu, 1, rad), hem_mat, wmode)
+        hi_ = -.008 if rscale != 1.0 else 0
+        M.add(grid(lambda a, b: mk(hi_, 0)(a, .93 + .07 * b), nu, 1, rad), hem_mat, wmode, cull=vc)
     return names
 
 
@@ -475,7 +579,8 @@ def build(team, export=True):
         # high value separation: alabaster coat / silver trim against charcoal vest + trousers + near-black boots, deep crimson lining
         mat('cloth_main', '#eeece6', .7); mat('cloth_dark', '#24262c', .8); mat('shirt', '#f7f6f2', .7); mat('shirt_two', '#f7f6f2', .7, two=True); mat('lining', '#8a0e22', .65); mat('leather', '#2b2521', .6); mat('leather_dark', '#17151a', .7); mat('leather_in', '#17151a', .7, two=True)
         mat('metal', '#e2e6ee', .25, .85); mat('armor', '#e2e6ee', .25, .85, two=True); mat('plume2', '#9e1027', .6, two=True); mat('steel', '#e4e9f1', .22, .85); mat('gold', '#c9a65a', .4, .7); mat('skin', '#dfc3a6', .68); mat('hair', '#7a5a3c', .7, two=True); mat('eye', '#1b1820', .5); mat('feather', '#f3f0e6', .6, two=True); mat('accent', '#b01e34', .6); mat('wood', '#5a3a22', .6)
-        C = dict(pants='cloth_dark', boot='leather_dark', cuff='metal', sole='leather_dark', inner='cloth_dark', coat='cloth_main', coat_trim='metal', sleeve='cloth_main', cuff_trim='metal', glove='leather_dark', boot_hi=True, open_hand=True, hat='cloth_main', hat_under='cloth_dark', armor_edge='cloth_dark')
+        C = dict(pants='cloth_dark', boot='leather_dark', cuff='metal', sole='leather_dark', inner='cloth_dark', coat='cloth_main', coat_trim='metal', sleeve='cloth_main', cuff_trim='metal', glove='leather_dark', boot_hi=True, open_hand=True, hat='cloth_main', hat_under='cloth_dark', armor_edge='cloth_dark', cape='zcape')
+        mat('zcape', '#17161c', .62)   # Zorro: a sweeping black cape over the alabaster coat, crimson lining
     else:
         # gunmen: charcoal duster / near-black trousers against a crimson waistcoat + bandana, gunmetal trim, warm saddle leather and gold
         mat('cloth_main', '#42444f', .85); mat('cloth_dark', '#1b1c21', .85); mat('shirt', '#d2cbbb', .75); mat('vest', '#7a161c', .6); mat('lining', '#5e1a1e', .8); mat('leather', '#6b4529', .6); mat('leather_dark', '#1d1510', .7)
@@ -489,13 +594,15 @@ def build(team, export=True):
     legs(R, M, C)
     if white:
         torso(R, M, C, lambda t: lerp(.3, .92, clamp((t - .02) / .28, 0, 1)))   # wide V shows the charcoal vest
-        sleeves(R, M, C, 1.0); y0, S = head(R, M, hs, C); anime_hair(R, M, y0, S); cavalier_hat(R, M, y0, S, C); high_collar_drape(R, M, C); pauldrons(R, M, C); chest_detail(R, M, C); wind_cape(R, M, C)
+        sleeves(R, M, C, 1.0); shoulder_yoke(R, M, C); y0, S = head(R, M, hs, C)
+        import wg_queens as Q; mat('mask', '#141218', .5, two=True); Q.domino_mask(R, M, y0, S, LAST_FACE)   # Zorro flair: a black domino mask with ribbon tails under the cavalier hat
+        hair_volume(R, M, y0, S, 'bob', length=.2); cavalier_hat(R, M, y0, S, C); high_collar_drape(R, M, C); pauldrons(R, M, C); chest_detail(R, M, C); wind_cape(R, M, C)
         L = lambda phi: lerp(u(.3), u(.5), smoothstep((1 - math.cos(phi)) / 2) ** .8)   # tailcoat drapes well past the hips
         spec = [('tail', 'L', PI - .5, 3), ('tail', 'R', PI + .5, 3), ('skirt', 'L', PI * .5 + .1, 2), ('skirt', 'R', PI * 1.5 - .1, 2), ('fall', 'L', .62, 2), ('fall', 'R', 2 * PI - .62, 2)]
-        skirt(R, M, None, spec, L, 'cloth_main', 'lining', .32, .05, .5, hem_mat='metal', nu=16)
+        skirt(R, M, None, spec, L, 'cloth_main', 'lining', .32, .08, .5, hem_mat='metal', nu=24, vent=.03, rscale=1.34)
     else:
         torso(R, M, C, lambda t: lerp(.34, .9, clamp((t - .0) / .3, 0, 1)), .1)   # open duster shows the crimson waistcoat
-        sleeves(R, M, C, 1.18); y0, S = head(R, M, hs, C, mouth=None); gunslinger_hair(R, M, y0, S); cattleman_hat(R, M, y0, S, C); bandana_mask(R, M, y0, S)
+        sleeves(R, M, C, 1.18); shoulder_yoke(R, M, C); y0, S = head(R, M, hs, C, mouth=None); hair_volume(R, M, y0, S, 'short', length=.09); cattleman_hat(R, M, y0, S, C); bandana_mask(R, M, y0, S)
         duster_capelet(R, M, C); vest_detail(R, M, C); gun_belt(R, M, C)
         # bandolier across the chest: leather strap with gold cartridges
         def bnd(a, b):
@@ -506,7 +613,7 @@ def build(team, export=True):
             M.add(loft([(x, y - u(.012), z, u(.006), u(.006)), (x, y + u(.012), z, u(.006), u(.006))], 6), 'gold', ('d', ['spine', 'chest'], 3, .03))
         L = lambda phi: lerp(u(.4), u(.52), smoothstep((1 - math.cos(phi)) / 2))   # long duster to mid-calf
         spec = [('tail', 'L', PI - .45, 3), ('tail', 'R', PI + .45, 3), ('skirt', 'L', PI * .5 + .1, 3), ('skirt', 'R', PI * 1.5 - .1, 3), ('fall', 'L', .7, 3), ('fall', 'R', 2 * PI - .7, 3)]
-        skirt(R, M, None, spec, L, 'cloth_main', 'lining', .22, .05, .55, hem_mat=C['coat_trim'], nu=16)
+        skirt(R, M, None, spec, L, 'cloth_main', 'lining', .22, .09, .55, hem_mat=C['coat_trim'], nu=24, vent=.03, rscale=1.2)
     rig = R.armature(col); ob = M.finish(col, rig, rig)
     import importlib, wg_weapons as WW; importlib.reload(WW); WW.weapon_mats(team)
     wr, _ = weapon_node('weapon_R', col, rig, WW.bastard_sword if white else WW.heavy_revolver, R, None, (-.55, .8, 0))

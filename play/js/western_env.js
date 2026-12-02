@@ -4,7 +4,7 @@
 (function () {
   const VG = window.VG, T = THREE, ENV = VG.ENV, rnd = ENV.rnd, hdr = ENV.hdr, TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const FOG = '#c5835a';
-  let G = null, E = null, saved = null;
+  let G = null, E = null, saved = null;   // E is created in build() (dystopia() / windFx() write into it)
 
   /* ---------- procedural textures ---------- */
   function paint(size, fn, rep = 1, aniso = 4) {
@@ -62,9 +62,9 @@
     for (let i = 0; i < 26; i++) { const a = rnd(0, TAU), r = rnd(11, 46), s = rnd(.35, 1.8), m = new T.Mesh(new T.DodecahedronGeometry(s, 0), rockM); m.position.set(Math.sin(a) * r, -1.52 + s * .3, Math.cos(a) * r); m.scale.set(rnd(.8, 1.5), rnd(.5, .9), rnd(.8, 1.5)); m.rotation.set(rnd(0, 3), rnd(0, 3), rnd(0, 3)); m.castShadow = s > .9; G.add(m); }
     const st = strata(), mesaM = new T.MeshStandardMaterial({ map: st.map, roughness: 1, color: '#d27a5a', flatShading: true });
     for (let i = 0; i < 18; i++) { const a = i / 18 * TAU + rnd(-.1, .1), r = rnd(78, 118), w = rnd(12, 30), h = rnd(10, 34), g = new T.CylinderGeometry(w * rnd(.55, .8), w, h, 7 + Math.floor(rnd(0, 3)), 3), p = g.attributes.position; for (let k = 0; k < p.count; k++) { const x = p.getX(k), y = p.getY(k), z = p.getZ(k); p.setXYZ(k, x * (1 + (ENV.hs(x, y, z) - .5) * .25), y, z * (1 + (ENV.hs(z, y, x) - .5) * .25)); } g.computeVertexNormals(); const m = new T.Mesh(g, mesaM); m.position.set(Math.sin(a) * r, -1.52 + h / 2 - 1, Math.cos(a) * r); m.rotation.y = rnd(0, TAU); G.add(m); }
-    // tumbleweed rolling slowly across the far ground
-    const weed = new T.Mesh(new T.IcosahedronGeometry(.55, 1), new T.MeshBasicMaterial({ color: '#8a6a3a', wireframe: true })); weed.position.set(-40, -1.0, -20); G.add(weed); E.weed = weed;
-    // dust motes drifting in the low sun
+    dystopia(G);
+    windFx(G);
+    // dust motes drifting in the low sun (they ride the arena wind)
     const nd = 260, dp = new Float32Array(nd * 3); for (let i = 0; i < nd; i++) dp.set([rnd(-14, 14), rnd(-1, 6), rnd(-14, 14)], i * 3); const dg = new T.BufferGeometry(); dg.setAttribute('position', new T.BufferAttribute(dp, 3));
     E.dust = new T.Points(dg, new T.PointsMaterial({ size: .09, map: ENV.glowTex(), color: hdr('#ffd9a0', 1.1), transparent: true, opacity: .55, depthWrite: false, blending: T.AdditiveBlending })); E.dust.frustumCulled = false; G.add(E.dust);
     // sky and lights
@@ -76,24 +76,101 @@
     return G;
   }
 
+  /* ---------- the arena wind: ONE vector + gust curve shared by the sand, dust, tumbleweeds, windmill and every cloth / hair chain on the rigs ----------
+     VG.WIND = { dir: unit world vector (x, z) the wind blows TOWARD, k: current strength (calm ~.15, gust peaks ~.45), gust: 0..1, on: 1 while Theme 2 is shown }
+     Rigs read it in western_rigs.js (chainUpdate): each chain kind has a windG gain, so new batches only need to name their chains (cape_, hair_, scarf_ ...). */
+  const WIND = VG.WIND = { dir: new T.Vector3(.86, 0, .5).normalize(), k: .15, gust: 0, on: 0 };
+  function windStep(t) {
+    const g = clamp(.5 + .5 * Math.sin(t * .41) * Math.sin(t * .157 + 1.3) + (ENV.vn(t * .35, 2, 11) - .5) * .5, 0, 1);   // slow rolling gust waves
+    WIND.gust = g * g * (3 - 2 * g); WIND.k = .14 + .3 * WIND.gust + Math.sin(t * 2.7) * .012;
+  }
+
+  /* ---------- the dystopian frontier horizon: broken ruins, a windmill and a water tower, telegraph poles and rusted rails, cracked alkali flats, sunset haze ----------
+     Everything sits well outside the fence (r > 14) so the board stays clean and readable. */
+  function dystopia(G) {
+    const GY = -1.52, rust = new T.MeshStandardMaterial({ color: '#6a3a26', roughness: .8, metalness: .45, flatShading: true }), oldWood = new T.MeshStandardMaterial({ color: '#5a4232', roughness: 1, flatShading: true }),
+      adobe = new T.MeshStandardMaterial({ color: '#a8704f', roughness: 1, flatShading: true }), steel = new T.MeshStandardMaterial({ color: '#4a3a34', roughness: .6, metalness: .7 });
+    const box = (w, h, d, m, x, y, z, ry = 0, rz = 0, rx = 0, par = G) => { const o = new T.Mesh(new T.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = false; par.add(o); return o; };
+    // cracked alkali flats: pale salt pans with a crack network
+    const cracks = paint(256, (u, v, i, j) => { const c = Math.pow(Math.max(0, 1 - Math.abs(f2(u * 6, v * 6, 21) - .5) * 18), 2) + Math.pow(Math.max(0, 1 - Math.abs(f2(u * 13 + 4, v * 13, 22) - .5) * 22), 2) * .6, m = .9 + .1 * f2(u * 20, v * 20, 23); return [236 * m - c * 120, 222 * m - c * 110, 198 * m - c * 95, 160 - c * 120]; }, 3);
+    const saltM = new T.MeshStandardMaterial({ map: cracks.map, bumpMap: cracks.bump, bumpScale: .3, roughness: 1, color: '#d8b892', transparent: true, opacity: .62, polygonOffset: true, polygonOffsetFactor: -2 });
+    [[-24, 10, 9], [22, 16, 11], [8, -26, 12], [-30, -18, 8], [34, -4, 10]].forEach(([x, z, r]) => { const m = new T.Mesh(new T.CircleGeometry(r, 28), saltM); m.rotation.x = -Math.PI / 2; m.position.set(x, GY + .012, z); m.scale.y = rnd(.6, 1); m.receiveShadow = true; G.add(m); });
+    // windmill (farm pump): a lattice tower, a fan with broken blades that turns with the wind, a tail vane
+    const wm = new T.Group(); wm.position.set(-27, GY, -31); G.add(wm); const TH = 9;
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sz]) => { const leg = box(.16, TH + .2, .16, oldWood, sx * .75, TH / 2, sz * .75, 0, -sx * .085, sz * .085, wm); });
+    for (let k = 1; k < 5; k++) { const y = k * TH / 5, w = 1.5 * (1 - y / TH * .8); [0, 1, 2, 3].forEach(s => { const b = box(w * 1.05, .08, .08, oldWood, 0, y, 0, s * Math.PI / 2, (k + s) % 2 ? .5 : -.5, 0, wm); b.position.set(Math.sin(s * Math.PI / 2) * w / 2, y, Math.cos(s * Math.PI / 2) * w / 2); }); }
+    const head = new T.Group(); head.position.y = TH + .3; wm.add(head); box(.5, .4, 1.2, rust, 0, 0, 0, 0, 0, 0, head); box(.06, 1.4, 2.4, rust, 0, .2, -1.8, 0, 0, 0, head);   // gearbox + tail vane
+    const fan = new T.Group(); fan.position.z = .75; head.add(fan); for (let b = 0; b < 14; b++) { if (b === 3 || b === 4 || b === 10) continue; const bl = box(.28, 1.9, .03, rust, 0, 0, 0, 0, 0, 0, fan); const a = b / 14 * TAU; bl.position.set(Math.sin(a) * 1.25, Math.cos(a) * 1.25, 0); bl.rotation.set(0, .35, -a); }
+    const hub = new T.Mesh(new T.CylinderGeometry(.22, .22, .2, 10), steel); hub.rotation.x = Math.PI / 2; fan.add(hub); E.fan = fan; E.fanHead = head;
+    // rusted water tower, sagging on its legs
+    const wt = new T.Group(); wt.position.set(25, GY, -27); wt.rotation.z = .05; G.add(wt);
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sz]) => box(.22, 7, .22, oldWood, sx * 1.5, 3.5, sz * 1.5, 0, -sx * .04, sz * .04, wt)); [2.2, 4.6].forEach(y => [0, 1].forEach(s => box(3.4, .1, .1, oldWood, 0, y, 0, s * Math.PI / 2, 0, 0, wt).position.set(s ? 0 : 0, y, 0)));
+    const tank = new T.Mesh(new T.CylinderGeometry(2.3, 2.3, 2.8, 16, 3), rust); tank.position.y = 8.4; wt.add(tank); const roof = new T.Mesh(new T.ConeGeometry(2.5, 1.2, 16), steel); roof.position.y = 10.4; roof.rotation.z = .12; wt.add(roof);
+    for (let k = 0; k < 4; k++) { const hoop = new T.Mesh(new T.TorusGeometry(2.33, .05, 4, 24), steel); hoop.rotation.x = Math.PI / 2; hoop.position.y = 7.2 + k * .8; wt.add(hoop); }
+    // telegraph line: leaning poles with crossarms and sagging wires (one pole snapped)
+    const poles = []; for (let i = -6; i <= 6; i++) { const x = i * 9 + rnd(-.6, .6), z = 30 + i * 1.2, broken = i === 2, h = broken ? 3.2 : 7.5, p = new T.Group(); p.position.set(x, GY, z); p.rotation.set(rnd(-.04, .04), 0, broken ? .5 : rnd(-.06, .06)); G.add(p);
+      box(.24, h, .24, oldWood, 0, h / 2, 0, 0, 0, 0, p); if (!broken) { box(2.2, .14, .14, oldWood, 0, h - .5, 0, .13, 0, 0, p); p.updateMatrixWorld(true); poles.push([-.9, 0, .9].map(o => new T.Vector3(o, h - .42, 0).applyMatrix4(p.matrixWorld))); } else poles.push(null); }
+    const wireM = new T.LineBasicMaterial({ color: '#2a1a18', transparent: true, opacity: .75 });
+    for (let i = 0; i + 1 < poles.length; i++) { const a = poles[i], b = poles[i + 1]; if (!a || !b) continue; for (let w = 0; w < 3; w++) { const pts = []; for (let s = 0; s <= 12; s++) { const k = s / 12, q = a[w].clone().lerp(b[w], k); q.y -= Math.sin(k * Math.PI) * .9; pts.push(q); } G.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), wireM)); } }
+    // rusted rail track crossing the flats, with a buckled gap
+    const sleepers = new T.InstancedMesh(new T.BoxGeometry(.3, .12, 2.4), oldWood, 110), dm = new T.Object3D(); let n = 0;
+    for (let i = 0; i < 110; i++) { const x = -66 + i * 1.2; if (x > 8 && x < 12) continue; dm.position.set(x, GY + .05, 22 + Math.sin(x * .03) * 1.5); dm.rotation.set(0, rnd(-.08, .08), 0); dm.updateMatrix(); sleepers.setMatrixAt(n++, dm.matrix); } sleepers.count = n; G.add(sleepers);
+    [-.72, .72].forEach(o => { [[-66, 8], [12, 66]].forEach(([x0, x1]) => { const pts = []; for (let x = x0; x <= x1; x += 2) pts.push(new T.Vector3(x, GY + .14, 22 + Math.sin(x * .03) * 1.5 + o)); const c = new T.CatmullRomCurve3(pts); const r = new T.Mesh(new T.TubeGeometry(c, Math.floor((x1 - x0) / 2), .06, 4), rust); G.add(r); }); });
+    box(4.2, .12, .12, rust, 10, GY + .35, 21.5, .3, .25);   // a buckled rail lifted out of the gap
+    // broken frontier ruins: adobe walls with jagged tops, a collapsed shack frame
+    const wall = (x, z, len, h, ry) => { const g = new T.Group(); g.position.set(x, GY, z); g.rotation.y = ry; G.add(g); const seg = 8; for (let s = 0; s < seg; s++) { const hh = h * (.35 + .65 * Math.abs(Math.sin(s * 1.7 + x))) * (s === 3 ? .2 : 1); box(len / seg + .02, hh, .55, adobe, -len / 2 + (s + .5) * len / seg, hh / 2, 0, 0, 0, 0, g); } box(.9, .9, .2, oldWood, 0, h * .45, .3, 0, .1, 0, g); };
+    wall(-17, 15, 7, 3.2, .4); wall(-21, 19, 5, 2.4, 1.9); wall(18, -16, 8, 3.6, -.3); wall(-14, -21, 6, 2.2, 2.6); wall(30, 9, 6, 2.8, 1.2);
+    const shack = new T.Group(); shack.position.set(17, GY, 19); shack.rotation.y = -.6; G.add(shack); [[-1.6, -1.2, 3], [1.6, -1.2, 2.4], [-1.6, 1.2, 2.8], [1.6, 1.2, 1.2]].forEach(([x, z, h]) => box(.18, h, .18, oldWood, x, h / 2, z, 0, rnd(-.12, .12), 0, shack));
+    box(3.6, .16, .16, oldWood, 0, 2.6, -1.2, 0, -.18, 0, shack); box(3.4, .14, 2.8, oldWood, .3, 1.6, .2, 0, -.45, .2, shack);   // a fallen roof slab
+    // sunset haze band low on the horizon (keeps the far ring soft and warm without touching the board)
+    const hc = document.createElement('canvas'); hc.width = 4; hc.height = 128; const hx = hc.getContext('2d'), gr = hx.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, 'rgba(255,170,110,0)'); gr.addColorStop(.6, 'rgba(255,160,100,.35)'); gr.addColorStop(1, 'rgba(240,140,90,.0)'); hx.fillStyle = gr; hx.fillRect(0, 0, 4, 128);
+    const haze = new T.Mesh(new T.CylinderGeometry(64, 64, 16, 48, 1, true), new T.MeshBasicMaterial({ map: new T.CanvasTexture(hc), transparent: true, depthWrite: false, side: T.BackSide, fog: false })); haze.position.y = GY + 5; G.add(haze);
+  }
+
+  /* ---------- wind FX: drifting sand streaks, low dust swirls at the stage edges, rolling tumbleweeds ---------- */
+  function windFx(G) {
+    // sand streaks skimming the ground outside the stage, aligned with the wind
+    const NS = 160, sp = new Float32Array(NS * 6), meta = []; for (let i = 0; i < NS; i++) { meta.push({ r: rnd(7.5, 34), a: rnd(0, TAU), y: -1.5 + rnd(0, .25), L: rnd(.5, 1.6), v: rnd(.8, 1.3) }); }
+    const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.BufferAttribute(sp, 3));
+    E.streaks = new T.LineSegments(sg, new T.LineBasicMaterial({ color: '#f6d9a8', transparent: true, opacity: .3, depthWrite: false })); E.streaks.frustumCulled = false; E.streakMeta = meta; G.add(E.streaks);
+    meta.forEach(m => { m.x = Math.sin(m.a) * m.r; m.z = Math.cos(m.a) * m.r; });
+    // dust swirls: little eddies kicked up along the stage edge on the lee side
+    const NW = 4 * 50, wp = new Float32Array(NW * 3), wmeta = []; for (let s = 0; s < 4; s++) for (let i = 0; i < 50; i++) wmeta.push({ s, ph: rnd(0, 1), sp: rnd(.6, 1.2), a0: rnd(0, TAU) });
+    const wg = new T.BufferGeometry(); wg.setAttribute('position', new T.BufferAttribute(wp, 3));
+    E.swirl = new T.Points(wg, new T.PointsMaterial({ size: .16, map: ENV.glowTex(), color: hdr('#e8b880', .9), transparent: true, opacity: .45, depthWrite: false })); E.swirl.frustumCulled = false; E.swirlMeta = wmeta; G.add(E.swirl);
+    E.swirlC = [[6.6, -2.5], [-2, 6.6], [3, -6.6], [-6.6, 3]].map(([x, z]) => new T.Vector3(x, -.3, z));
+    // tumbleweeds: tangled two-shell balls that roll along the wind and bounce
+    const weedM = new T.MeshBasicMaterial({ color: '#7d5f36', wireframe: true }), weedM2 = new T.MeshBasicMaterial({ color: '#a08050', wireframe: true });
+    E.weeds = [0, 1, 2].map(i => { const g = new T.Group(), r = rnd(.38, .62); g.add(new T.Mesh(new T.IcosahedronGeometry(r, 1), weedM)); const inner = new T.Mesh(new T.IcosahedronGeometry(r * .75, 2), weedM2); inner.rotation.set(1, 2, 3); g.add(inner); G.add(g); return { g, r, lane: [9, -13, 22][i], s: -40 - i * 25, ph: rnd(0, 6) }; });
+  }
+
   /* ---------- swap in / out ---------- */
   function enter(ctx) {
     if (!G) build(ctx); const sc = ctx.scene;
     saved = { fog: sc.fog, env: sc.environment, bg: ctx.bgScene.background, exp: ctx.S.grade.exposure.value, bloom: [ctx.S.grade.bloom.strength, ctx.S.grade.bloom.radius, ctx.S.grade.bloom.threshold], hl: ENV.hlCols };
     ctx.stoneObjs.forEach(o => { o.visible = false; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = false; E0.dust.visible = false; }
-    G.visible = true; sc.fog = new T.FogExp2(FOG, .0095); sc.environment = E.env; ctx.bgScene.background = new T.Color('#2a1626');
+    G.visible = true; WIND.on = 1; sc.fog = new T.FogExp2(FOG, .0095); sc.environment = E.env; ctx.bgScene.background = new T.Color('#2a1626');
     ctx.S.grade.exposure.value = 1.0; ctx.S.grade.bloom.strength = .5; ctx.S.grade.bloom.radius = .55; ctx.S.grade.bloom.threshold = 1.0;
     ENV.hlCols = { colors: { capture: '#ff2a60', select: '#fff0a8', check: '#ff2a2a', last: '#ffcf6a', move: '#2fe6ff' }, k: { capture: 2.3, select: 1.2, check: 2.6, last: .8, move: 1.7 } };
   }
   function leave(ctx) {
-    if (!G || !saved) return; const sc = ctx.scene; G.visible = false; ctx.stoneObjs.forEach(o => { o.visible = true; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = true; E0.dust.visible = true; }
+    if (!G || !saved) return; const sc = ctx.scene; G.visible = false; WIND.on = 0; ctx.stoneObjs.forEach(o => { o.visible = true; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = true; E0.dust.visible = true; }
     sc.fog = saved.fog; sc.environment = saved.env; ctx.bgScene.background = saved.bg; ctx.S.grade.exposure.value = saved.exp; ctx.S.grade.bloom.strength = saved.bloom[0]; ctx.S.grade.bloom.radius = saved.bloom[1]; ctx.S.grade.bloom.threshold = saved.bloom[2]; ENV.hlCols = saved.hl;
   }
   function update(S, dt, t, camera) {
     if (!G || !G.visible) return;
     E.sky.position.copy(camera.position); E.sky.material.uniforms.uT.value = t;
-    const p = E.dust.geometry.attributes.position; for (let i = 0; i < p.count; i++) { let x = p.getX(i) + (.35 + Math.sin(t * .3 + i) * .12) * dt, y = p.getY(i) + Math.sin(t * .6 + i * 1.7) * .05 * dt, z = p.getZ(i) + Math.cos(t * .4 + i) * .1 * dt; if (x > 14) x = -14; p.setXYZ(i, x, y, z); } p.needsUpdate = true;
-    const w = E.weed; w.position.x += dt * 1.6; w.position.z += dt * .5; w.rotation.z -= dt * 3; w.position.y = -1.0 + Math.abs(Math.sin(t * 3)) * .25; if (w.position.x > 60) { w.position.set(-60, -1, rnd(-40, 30)); }
+    windStep(t); const wd = WIND.dir, wk = WIND.k, px = -wd.z, pz = wd.x;   // wind direction and its perpendicular on the ground
+    const wrap = v => (v > 14 ? v - 28 : v < -14 ? v + 28 : v);
+    const p = E.dust.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const s = (1.4 + Math.sin(t * .3 + i) * .4) * wk * 2.4; p.setXYZ(i, wrap(p.getX(i) + wd.x * s * dt + Math.cos(t * .4 + i) * .06 * dt), p.getY(i) + Math.sin(t * .6 + i * 1.7) * .05 * dt, wrap(p.getZ(i) + wd.z * s * dt + Math.sin(t * .5 + i) * .06 * dt)); } p.needsUpdate = true;
+    // sand streaks: skim downwind and recycle upwind; brighter in a gust
+    const sp = E.streaks.geometry.attributes.position; E.streakMeta.forEach((m, i) => { m.x += wd.x * wk * 22 * m.v * dt; m.z += wd.z * wk * 22 * m.v * dt; const r = Math.hypot(m.x, m.z); if (r > 36 || r < 7) { const a = rnd(-1.2, 1.2), d = rnd(8, 34); m.x = -wd.x * 30 + px * d * a; m.z = -wd.z * 30 + pz * d * a; if (Math.hypot(m.x, m.z) < 7.5) m.x += 12; } const L = m.L * (.6 + wk * 2); sp.setXYZ(i * 2, m.x, m.y, m.z); sp.setXYZ(i * 2 + 1, m.x - wd.x * L, m.y + .02, m.z - wd.z * L); }); sp.needsUpdate = true; E.streaks.material.opacity = .14 + .42 * WIND.gust;
+    // dust swirls rising and spinning off the stage edges
+    const wp = E.swirl.geometry.attributes.position; E.swirlMeta.forEach((m, i) => { m.ph += dt * m.sp * (.25 + wk); if (m.ph > 1) m.ph -= 1; const c = E.swirlC[m.s], a = m.a0 + m.ph * 9, r = .15 + m.ph * .9; wp.setXYZ(i, c.x + Math.cos(a) * r + wd.x * m.ph * 1.6, c.y + m.ph * 1.1 - .2, c.z + Math.sin(a) * r + wd.z * m.ph * 1.6); }); wp.needsUpdate = true; E.swirl.material.opacity = .18 + .5 * WIND.gust;
+    // tumbleweeds roll downwind in their lanes, bouncing, and loop round
+    E.weeds.forEach(w => { w.s += dt * (1.2 + wk * 9); if (w.s > 55) w.s = -55; const x = wd.x * w.s + px * w.lane, z = wd.z * w.s + pz * w.lane; w.g.position.set(x, -1.52 + w.r + Math.abs(Math.sin(t * 2.6 + w.ph)) * (.15 + wk * .6), z); w.g.rotation.x += dt * (1.2 + wk * 9) / w.r * wd.z; w.g.rotation.z -= dt * (1.2 + wk * 9) / w.r * wd.x; });
+    // the windmill faces into the wind and spins with it
+    if (E.fan) { E.fanHead.rotation.y = Math.atan2(-wd.x, -wd.z); E.fan.rotation.z += dt * wk * 9; }
     if (S.hlGroup) S.hlGroup.children.forEach(g => { const u = g.userData, f = (.78 + .22 * Math.sin(t * 8 + u.ph) + (ENV.vn(t * 9 + u.ph, 1, 4) - .5) * .35) * u.a * 1.2; u.gl.material.opacity = .42 * f; u.bars.forEach(b => b.material.color.copy(u.base).multiplyScalar(.55 + .6 * f)); });
   }
   VG.WENV = { enter, leave, update, get sun() { return E && E.sun; } };

@@ -87,3 +87,16 @@ def akimbo_black_king(R):
                 feet={'R': (V(-u(.2), R.ank, u(.13)), V(-.8, 0, .6), -.5), 'L': (V(u(.15), R.ank, -u(.16)), V(.5, 0, .8), .35)},
                 hands={'R': (('sh', V(-u(.03), -u(.03), u(.3))), V(-.6, -.6, -.2), ('world', V(-.08, .05, 1), 0)), 'L': (('sh', V(-u(.1), -u(.13), u(.2))), V(.6, -.7, .1), ('world', V(-.35, -.05, 1), .25))},
                 cloth={'cape': (.1, 0), 'tail': (.16, 0), 'skirt': (.1, 0), 'fall': (.06, 0), 'hair': (.08, 0), 'bandana': (.25, .1)})
+
+
+def relaxed(R, weapon_dir=(0, -.92, .38), cloth=None):
+    """Calm standing pose for the showcase sheets: arms hang, the weapon hand rests on the thigh with the blade angled down along the leg (never thrust forward)."""
+    u = R.u; L = R.AL1 + R.AL2
+    return dict(hips_pos=V(0, R.Hh, 0),
+                feet={'R': (V(-R.hw, R.ank, 0), V(0, 0, 1), 0), 'L': (V(R.hw, R.ank, 0), V(0, 0, 1), 0)},
+                hands={'R': (('sh', V(-u(.012), -L * .955, u(.05))), V(-.3, -.2, -1), ('world', V(*weapon_dir), 0)), 'L': (('sh', V(u(.012), -L * .96, u(.01))), V(.3, -.2, -1), None)},
+                cloth=cloth or {'cape': (.05, 0), 'tail': (.05, 0), 'hair': (.06, 0)})
+
+
+def pose_relaxed(rig, R, **kw):
+    P = relaxed(R, **kw); W, X = solve(R, P); apply(rig, R, W, X)

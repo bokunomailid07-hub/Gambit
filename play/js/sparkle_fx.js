@@ -83,9 +83,10 @@
     const box = new T.Box3().setFromObject(V.group), h = Math.max(.5, box.max.y - box.min.y), dur = o.dur || 1.0, cols = o.cols || COLS; let acc = 0;
     return new Promise(res => X.addFx({ max: dur, upd: (dt, k) => {
       const front = box.max.y - k * 1.3 * h;   // the dissolve front sweeps from the head down to the boots
-      meshes.forEach(m => { m.getWorldPosition(_p); const op = clamp(1 - (_p.y - front) / (h * .25), 0, 1); if (Array.isArray(m.material)) m.material.forEach(q => { q.opacity = op; }); else m.material.opacity = op; });
-      acc += dt; if (acc > .03 && k < .95) { acc = 0; const m = meshes[Math.floor(Math.random() * meshes.length)]; if (m) { m.getWorldPosition(_p); burst(_p.clone(), { n: 6, cols, spread: .8, up: 1.2, life: .9, size: .13, r: .06, g: 1.4 }); } }
-      V.group.scale.setScalar(1 + k * .04);
+      // o.obliterate (Theme 2 kings / bishops): the whole figure bursts to light at once instead of sweeping down; the default sweep above is unchanged
+      meshes.forEach(m => { m.getWorldPosition(_p); const op = o.obliterate ? clamp(1 - Math.max(0, k - .1) * 2.4, 0, 1) : clamp(1 - (_p.y - front) / (h * .25), 0, 1); if (Array.isArray(m.material)) m.material.forEach(q => { q.opacity = op; }); else m.material.opacity = op; });
+      acc += dt; if (acc > (o.obliterate ? .012 : .03) && k < .95) { acc = 0; const m = meshes[Math.floor(Math.random() * meshes.length)]; if (m) { m.getWorldPosition(_p); burst(_p.clone(), o.obliterate ? { n: 12, cols, spread: 2.2, up: 2.2, life: 1.1, size: .16, r: .12, g: .8 } : { n: 6, cols, spread: .8, up: 1.2, life: .9, size: .13, r: .06, g: 1.4 }); } }
+      V.group.scale.setScalar(1 + k * (o.obliterate ? .2 : .04));
     }, done: () => { V.group.visible = false; res(); } }));
   }
   const _p = v3(0, 0, 0);

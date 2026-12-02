@@ -105,7 +105,8 @@
     if (!dt) return; const n = c.segs.length;
     for (let i = 0; i < n; i++) {
       const f = (i + 1) / n, kk = c.k * (1 - .3 * f), cc = c.c * (1 - .12 * f);
-      const tgt = (c.rest + D.back * (.42 + .58 * f) + (D.flare * .5 + .04) * f + (D.wind + Math.sin(t * 1.3 + c.ph + i * .8) * .035) * f) * c.gain, tl = (D.lat * f + Math.sin(t * 1.1 + c.ph) * .02 * f) * c.gain;
+      const wg = c.windG == null ? 1 : c.windG;   // per-chain wind gain (CLOTH table): capes / bandanas catch more, coat skirts less
+      const tgt = (c.rest + D.back * (.42 + .58 * f) + (D.flare * .5 + .04) * f + (D.wind * wg + Math.sin(t * 1.3 + c.ph + i * .8) * .035) * f) * c.gain, tl = ((D.lat + (D.wlat || 0) * wg) * f + Math.sin(t * 1.1 + c.ph) * .02 * f) * c.gain;
       if (D.kick) { c.vel[i] += D.kick * c.snapG * (.45 + .55 * f) * 7; c.sv[i] += D.kick * c.snapG * (i & 1 ? -1 : 1) * 3.2 * f; }
       c.vel[i] += (D.acc * c.accG * f * f * .55 + ((tgt - c.ang[i]) * kk - c.vel[i] * cc)) * dt; c.ang[i] += c.vel[i] * dt;
       c.sv[i] += (-D.yr * c.turnG * f * f * .5 + ((tl - c.side[i]) * kk - c.sv[i] * cc)) * dt; c.side[i] += c.sv[i] * dt;
@@ -163,15 +164,15 @@
   const DEFS = {
     'white:king': { name: 'Gothic Noble Duelist', H: 1.6, skin: '#dfc3a6', hair: '#7a5a3c', accent: '#b01e34', accent2: '#c9cdd6', coat: 'frock', cape: 1, hat: 'tricorn', feather: '#ece8dc', hair_: 'long', pauld: 1, bracers: 1, greaves: 1, collar: 1, weapon: 'rapier', ws: 1.22, R: RP.rapier, Lt: LP.duel, gait: { step: .66, lift: .06, hipYaw: .14, sway: .7, swing: .25, lean: .06, bounce: 0, wt: 1.0, bend: .07 }, lead: 0, sash: 0, shoulder: 1.08, idle: { stance: .95, crouch: .34, lean: .07, twist: .36 } },
     'white:queen': { name: 'Masked Cape Vigilante', gw: { R: 'saber', L: 'parry' }, H: 1.6, skin: '#e3c9b0', hair: '#231c28', accent: '#8c1f3e', accent2: '#d8c8a0', coat: 'jacket', cape: 2, hat: 'wide', hatCol: '#cfc6b2', feather: '#f1eee4', mask: 'domino', collar: 1, bracers: 1, greaves: 1, weapon: 'rapier+dagger', ws: 1.2, R: RP.rapier, Lt: LP.dagger, gait: { step: .6, lift: .055, hipYaw: .12, sway: .6, swing: .22, lean: .08, bounce: .014, wt: .9, bend: .08 }, lead: 0, sash: 0, idle: { stance: 1.0, crouch: .38, lean: .08, twist: .4 } },
-    'white:rook': { name: 'Bronze Crest Champion', gw: { R: 'xiphos', L: 'aspis' }, H: 1.392, skin: '#d0ae8c', hair: '#4a3020', accent: '#b07a34', accent2: '#e0b66a', coat: 'tabard', cape: 1, hat: 'helm', plume: '#d4561f', armor: 1, pauld: 1, bracers: 1, greaves: 1, weapon: 'spear+shield', ws: 1.25, R: RP.spear, Lt: LP.shield, gait: { step: .55, lift: .055, hipYaw: .09, sway: 1.0, swing: .2, lean: 0, bounce: .02, wt: 1.4, bend: .07 }, lead: 1, bulk: 1.14, shoulder: 1.1, idle: { stance: 1.0, crouch: .42, lean: .03, twist: .22 } },
+    'white:rook': { name: 'Frontier Marshal', gw: { R: 'xiphos' }, H: 1.392, skin: '#d0ae8c', hair: '#4a3020', accent: '#b07a34', accent2: '#e0b66a', coat: 'tabard', cape: 1, hat: 'wide', bracers: 1, weapon: 'broad blade', ws: 1.25, R: RP.spear, Lt: LP.free, gait: { step: .55, lift: .055, hipYaw: .09, sway: 1.0, swing: .2, lean: 0, bounce: .02, wt: 1.4, bend: .07 }, lead: 1, bulk: 1.14, shoulder: 1.1, idle: { stance: 1.0, crouch: .42, lean: .03, twist: .22 } },
     'white:bishop': { name: 'Weathered Ronin Swordsman', gw: { R: 'katana' }, H: 1.488, skin: '#d0ae8a', hair: '#2a2018', accent: '#8e1f38', accent2: '#d8c88a', coat: 'frock', cape: 0, cloak: 1, hat: 'kasa', mask: 'none', scarf: 2, pauld: 1, bracers: 1, weapon: 'katana', ws: 1.2, R: RP.katana, Lt: LP.free, gait: { step: .6, lift: .05, hipYaw: .08, sway: .45, swing: .1, lean: .04, bounce: .004, wt: 1.1, crouch: .06, bend: .08 }, lead: 1, sash: 1, idle: { stance: 1.0, crouch: .44, lean: .06, twist: .32 } },
-    'white:knight': { name: 'Stealth Shinobi', gw: { R: 'ninjato', L: 'wakizashi', back: 'ninja_saya' }, H: 1.488, skin: '#c8a684', hair: '#101018', accent: '#2f6fe0', accent2: '#9ec4ff', col: { pants: '#2b2b32' }, coat: 'jacket', cape: 0, hat: 'hood', mask: 'full', scarf: 2, pauld: 1, bracers: 1, greaves: 1, weapon: 'ninjato+kunai', ws: 1.25, R: RP.ninja, Lt: LP.dagger, gait: { step: .7, lift: .045, hipYaw: .1, sway: .5, swing: .3, lean: .13, bounce: .01, wt: .6, crouch: .1, bend: .09 }, lead: 0, sash: 1, idle: { stance: 1.0, crouch: .5, lean: .15, twist: .42 } },
+    'white:knight': { name: 'Stealth Shinobi', gw: { R: 'ninjato', L: 'wakizashi', back: 'ninja_saya' }, H: 1.488, skin: '#c8a684', hair: '#101018', accent: '#2f6fe0', accent2: '#9ec4ff', col: { pants: '#2b2b32' }, coat: 'jacket', cape: 2, hat: 'kasa', mask: 'full', scarf: 2, pauld: 1, bracers: 1, greaves: 1, weapon: 'ninjato+kunai', ws: 1.25, R: RP.ninja, Lt: LP.dagger, gait: { step: .7, lift: .045, hipYaw: .1, sway: .5, swing: .3, lean: .13, bounce: .01, wt: .6, crouch: .1, bend: .09 }, lead: 0, sash: 1, idle: { stance: 1.0, crouch: .5, lean: .15, twist: .42 } },
     'white:pawn': { name: 'Hooded Elf Archer', gw: { R: 'arrow', bow: 'bow_riser' }, H: 1.12, skin: '#efd8be', hair: '#e9e4c8', accent: '#1fbf70', accent2: '#ffd36a', coat: 'tunic', cloak: 1, hat: 'elfhood', ears: 1, quiver: 1, sash: 1, bracers: 1, weapon: 'bow', ws: 1.15, R: RP.arrow, Lt: LP.bow, bulk: .94, gait: { step: .55, lift: .085, hipYaw: .1, sway: .8, swing: .3, lean: .14, bounce: .05, wt: .6, bend: .09 }, lead: 0, idle: { stance: .75, crouch: .32, lean: .11, twist: .3 } },
     'black:king': { name: 'Twin-Revolver Gunslinger', H: 1.6, skin: '#cfae8c', hair: '#2a2018', accent: '#c8262a', accent2: '#c9902a', coat: 'duster', cape: 0, hat: 'wide', hatBand: '#c9902a', mask: 'bandana', collar: 1, bandolier: 1, weapon: 'twin', ws: 1.3, R: RP.pistol, Lt: LP.pistol, gait: { step: .72, lift: .055, hipYaw: .16, sway: .9, swing: .2, lean: -.02, bounce: .01, wt: 1.1, spur: 1, bend: .07 }, lead: 0, sash: 0, shoulder: 1.1, idle: { stance: .95, crouch: .34, lean: .0, twist: .28 } },
     'black:queen': { name: 'Cold-Precision Marksman', gw: { R: 'sniper' }, H: 1.6, skin: '#dcc0a4', hair: '#2b2420', accent: '#4fd0ff', accent2: '#cfd6e0', coat: 'frock', cape: 0, hat: 'none', scarf: 2, collar: 1, bracers: 1, greaves: 1, weapon: 'carbine+pistol', ws: 1.25, R: RP.rifle1, Lt: LP.pistol, gait: { step: .6, lift: .05, hipYaw: .08, sway: .3, swing: .08, lean: .03, bounce: 0, wt: .9, bend: .08 }, lead: 0, idle: { stance: 1.0, crouch: .38, lean: .06, twist: .42 } },
-    'black:rook': { name: 'Tactical Shotgun Enforcer', gw: { R: 'shotgun' }, H: 1.392, skin: '#b48868', hair: '#1c1612', accent: '#e0701a', accent2: '#ffb060', coat: 'duster', cape: 0, hat: 'none', fur: 1, armor: 1, pauld: 1, bracers: 1, greaves: 1, bandolier: 1, weapon: 'shotgun', ws: 1.28, R: RP.rifle, Lt: LP.free, gait: { step: .52, lift: .06, hipYaw: .08, sway: 1.1, swing: .12, lean: .05, bounce: .03, wt: 1.6, bend: .07 }, lead: 1, bulk: 1.18, shoulder: 1.12, idle: { stance: 1.0, crouch: .42, lean: .07, twist: .3 } },
+    'black:rook': { name: 'Tactical Shotgun Enforcer', gw: { R: 'shotgun' }, H: 1.392, skin: '#b48868', hair: '#1c1612', accent: '#e0701a', accent2: '#ffb060', coat: 'duster', cape: 0, hat: 'none', fur: 1, bracers: 1, bandolier: 1, weapon: 'shotgun', ws: 1.28, R: RP.rifle, Lt: LP.free, gait: { step: .52, lift: .06, hipYaw: .08, sway: 1.1, swing: .12, lean: .05, bounce: .03, wt: 1.6, bend: .07 }, lead: 1, bulk: 1.18, shoulder: 1.12, idle: { stance: 1.0, crouch: .42, lean: .07, twist: .3 } },
     'black:bishop': { name: 'Goggled Tinker-Gunner', gw: { R: 'carbine' }, H: 1.488, skin: '#d6b496', hair: '#2a1a12', accent: '#27c77a', accent2: '#c89a3c', coat: 'duster', cape: 0, hat: 'goggles', harness: 1, pack: 1, bracers: 1, greaves: 1, spiky: 1, weapon: 'carbine+blaster', ws: 1.3, R: RP.rifle1, Lt: LP.free, gait: { step: .56, lift: .05, hipYaw: .09, sway: .6, swing: .3, lean: .06, bounce: .02, wt: 1.0, scan: 1, bend: .08 }, lead: 0, sash: 0, idle: { stance: .9, crouch: .36, lean: .08, twist: .36 } },
-    'black:knight': { name: 'Chaotic Demo-Wildcard', gw: { R: 'launcher' }, H: 1.488, skin: '#d2aa8a', hair: '#2a1a14', accent: '#a04ed8', accent2: '#2fa04a', coat: 'duster', cape: 0, hat: 'none', mask: 'grin', collar: 1, scarf: 2, vest: 1, vestCol: '#2f8f4a', tatter: 1, bracers: 1, greaves: 1, spiky: 1, weapon: 'launcher', ws: 1.45, R: RP.launcher, Lt: LP.free, gait: { step: .62, lift: .075, hipYaw: .13, sway: 1.0, swing: .38, lean: .06, bounce: .06, wt: 1.0, skip: 1, bend: .09 }, lead: 1, sash: 0, idle: { stance: .9, crouch: .4, lean: .08, twist: .36 } },
+    'black:knight': { name: 'Chaotic Demo-Wildcard', gw: { R: 'launcher' }, H: 1.488, skin: '#d2aa8a', hair: '#2a1a14', accent: '#a04ed8', accent2: '#2fa04a', coat: 'duster', cape: 0, hat: 'wide', hatBand: '#a04ed8', mask: 'bandana', collar: 1, scarf: 0, vest: 1, vestCol: '#2f8f4a', tatter: 1, bracers: 1, greaves: 1, spiky: 1, weapon: 'launcher', ws: 1.45, R: RP.launcher, Lt: LP.free, gait: { step: .62, lift: .075, hipYaw: .13, sway: 1.0, swing: .38, lean: .06, bounce: .06, wt: 1.0, skip: 1, bend: .09 }, lead: 1, sash: 0, idle: { stance: .9, crouch: .4, lean: .08, twist: .36 } },
     'black:pawn': { name: 'Living Wooden Mobster Dummy', gw: { R: 'tommy' }, H: 1.12, skin: '#b27b43', hair: '#2a1c10', accent: '#2f5bff', accent2: '#7fe8ff', col: { coat: '#2a2b31', coatD: '#16226a', pants: '#2a2b31', boots: '#0f0e10', leather: '#2b1d14' }, pin: 1, wood: 1, dummy: 1, coat: 'suit', cape: 0, hat: 'fedora', weapon: 'tommy', ws: 1.2, R: RP.mob, Lt: LP.free, bulk: 1.06, headScale: 1.22, headTilt: -.09, gait: { step: .46, lift: .034, hipYaw: .2, sway: 1.15, swing: .3, lean: -.03, bounce: .012, wt: .95, bend: .02, snap: 1, tilt: .07 }, lead: 0, idle: { stance: .75, crouch: .26, lean: -.02, twist: .3 } }
   };
   const WTYPE = { 'rapier': 'rapier', 'rapier+dagger': 'rapier', 'spear+shield': 'spear', 'katana': 'katana', 'ninjato+kunai': 'ninjato', 'bow': 'arrow', 'twin': 'revolver', 'carbine': 'carbine', 'carbine+pistol': 'carbine', 'shotgun': 'shotgun', 'revolver+blaster': 'revolver', 'carbine+blaster': 'carbine', 'launcher': 'launcher', 'revolver': 'revolver', 'tommy': 'tommy' };
@@ -179,7 +180,7 @@
   /* ---------- GLB bodies (Blender pipeline, tools/blender/wg_*.py): a sculpted skinned body + weapon replaces the procedural meshes of an archetype.
      The procedural driver groups (hips, legs, torso, chest, neck, head, arms) still run the IK / stride / pose tables; every frame each bone copies its driver's
      root-space rotation on top of its own rest rotation. Cloth / hair bones (kind[_tag]_NN) get their own spring chains. Missing file or loader = procedural fallback. ---------- */
-  const GLB_SRC = { 'white:king': 'models/western/white_king.glb?v=2', 'black:king': 'models/western/black_king.glb?v=2', _weapons: 'models/western/weapons.glb?v=1' }, GLB = {}; let _glbP = null;
+  const GLB_SRC = { 'white:king': 'models/western/white_king.glb?v=8', 'black:king': 'models/western/black_king.glb?v=7', 'white:queen': 'models/western/white_queen.glb?v=7', 'black:queen': 'models/western/black_queen.glb?v=7', 'white:rook': 'models/western/white_rook.glb?v=6', 'black:rook': 'models/western/black_rook.glb?v=6', _weapons: 'models/western/weapons.glb?v=1' }, GLB = {}; let _glbP = null;
   /* the roster weapon library (tools/blender/wg_weapon_lib.py): node W_<name> = one weapon at unit height, +z forward, origin = pivot; childless empties are sockets
      (grip = right hand, gripL = support hand, muzzle/tip/base/eject/back); 'pump' / 'blade' / 'saya' are sub-nodes the rig animates. null = use the procedural kind. */
   function glbW(name, H, C) {
@@ -195,7 +196,7 @@
     const clean = s => s.replace(/[._]?\d+$/, '');
     inner.traverse(x => {
       if (x === inner) return;
-      if (x.isMesh) { x.material = Array.isArray(x.material) ? x.material.map(wmat) : wmat(x.material); x.castShadow = !!W.shadows; }
+      if (x.isMesh) { x.material = Array.isArray(x.material) ? x.material.map(wmat) : wmat(x.material); x.castShadow = !!W.shadows; x.userData.gw = true; }
       else if (!x.children.length) o[clean(x.name)] = [x.position.x * H, x.position.y * H, x.position.z * H];
       else o.nodes[clean(x.name)] = x;
     });
@@ -209,7 +210,10 @@
     new T.GLTFLoader().load(GLB_SRC[k], g => { GLB[k] = g.scene; res(); }, null, e => { console.warn('[VG.W] GLB failed, procedural fallback for', k, e); res(); });
   }))));
   W.hasGLB = k => !!GLB[k];
-  const CLOTH = { cape: { gain: 1.15, k: 30, c: 4.4, snapG: 1.2 }, hair: { gain: 1.4, k: 22, c: 3.2 }, bandana: { gain: 1.7, k: 20, c: 2.8, turnG: 1.4 }, tail: { gain: 1.05, k: 34 }, skirt: { gain: .85, k: 38 }, fall: { gain: .7, k: 40 } };
+  /* cloth / hair spring chains found in a GLB body by bone name <kind>[_tag]_NN. windG = how strongly that kind catches the shared arena wind (VG.WIND).
+     Hair (ribbon clumps from wg_kings.hair_volume) hangs on hair_L_NN / hair_NN / hair_R_NN chains: each is a spring chain fed by VG.WIND through windG (hair 1.25) plus its own gust flutter, so the outer hair layer follows the live arena wind and the cloth turn/accel dynamics. Wind-sway anchors for new batches: name a chain cape_, hair_, scarf_, bandana_, mask_, plume_, sash_, tassel_, tail_, skirt_ or fall_ in the rig builder and it is driven automatically. */
+  const CLOTH = { cape: { gain: 1.15, k: 30, c: 4.4, snapG: 1.2, windG: 1.3 }, hair: { gain: 1.4, k: 20, c: 3.0, windG: 1.25 }, bandana: { gain: 1.7, k: 20, c: 2.8, turnG: 1.4, windG: 1.5 }, scarf: { gain: 1.6, k: 20, c: 3.0, turnG: 1.4, windG: 1.5 },
+    mask: { gain: 1.5, k: 20, c: 2.8, windG: 1.4 }, plume: { gain: 1.2, k: 26, c: 3.2, windG: 1.2 }, sash: { gain: 1.2, k: 28, c: 3.6, windG: 1.1 }, tassel: { gain: 1.4, k: 24, c: 3, windG: 1.2 }, tail: { gain: 1.05, k: 34, windG: .8 }, skirt: { gain: .85, k: 38, windG: .55 }, fall: { gain: .7, k: 40, windG: .5 } };
   function glbBody(key, root, drv, chains) {
     const src = GLB[key]; if (!src) return null;
     const sc = T.SkeletonUtils.clone(src); sc.updateMatrixWorld(true);
@@ -224,7 +228,7 @@
     const seg = {}, groups = {};
     order.forEach(b => { const mt = /^(.*)_(\d\d)$/.exec(b.name); if (mt && !drv[b.name]) (groups[mt[1]] = groups[mt[1]] || []).push(b.name); });
     Object.keys(groups).forEach(g => { const names = groups[g].sort(), o = CLOTH[g.split('_')[0]] || {}, segs = names.map(() => new T.Object3D());
-      chains.push({ root: null, segs, ang: segs.map(() => 0), vel: segs.map(() => 0), side: segs.map(() => 0), sv: segs.map(() => 0), k: o.k || 34, c: o.c || 5, gain: o.gain == null ? 1 : o.gain, rest: .05, accG: 1.15, turnG: o.turnG || 1, snapG: o.snapG || 1, ph: Math.random() * 6 });
+      chains.push({ root: null, segs, ang: segs.map(() => 0), vel: segs.map(() => 0), side: segs.map(() => 0), sv: segs.map(() => 0), k: o.k || 34, c: o.c || 5, gain: o.gain == null ? 1 : o.gain, rest: .05, accG: 1.15, turnG: o.turnG || 1, snapG: o.snapG || 1, windG: o.windG == null ? 1 : o.windG, ph: Math.random() * 6 });
       names.forEach((n, i) => { seg[n] = segs[i]; }); });
     const Qg = {}, Qw = {}, _a = new T.Quaternion(), _e = new T.Euler(), I = new T.Quaternion();
     const rq = (g, out) => { out.identity(); const st = []; for (let o = g; o && o !== root; o = o.parent) st.push(o); for (let i = st.length - 1; i >= 0; i--) out.multiply(st[i].quaternion); return out; };
@@ -239,7 +243,7 @@
     // weapon sockets in the right weapon pivot's frame: the wrist sits on the pivot's grip point and the hand copies the pivot's rotation
     const sockets = (w, hb) => { const o = {}; if (!w || !hb) return o; const h0 = hb.getWorldPosition(v3(0, 0, 0)); w.children.forEach(c => { if (!c.isMesh && !c.children.length) o[c.name.replace(/[._]?\d+$/, '')] = c.getWorldPosition(v3(0, 0, 0)).sub(h0); /* the 2nd weapon's empties carry Blender's .001 suffix */ }); return o; };
     const wpnL = sc.getObjectByName('weapon_L') || null;
-    root.traverse(m => { if (m.isMesh) m.visible = false; });   // the procedural figure stays as the (invisible) driver
+    root.traverse(m => { if (m.isMesh && !(m.userData.gw && !wpn && !wpnL)) m.visible = false; });   // (a body file without weapon sockets keeps the library weapons visible) the procedural figure stays as the (invisible) driver
     root.add(sc); return { sc, sync, sock: sockets(wpn, bones.hand_R), sockL: sockets(wpnL, bones.hand_L), weapon: wpn, weaponL: wpnL };
   }
 
@@ -431,7 +435,7 @@
         place(wR, poseOut[0], gkk('recR'), true, swR, 0); if (wL) place(wL, poseOut[1], gkk('recL'), true, swL, 1);
         wR.updateMatrix(); if (wL) wL.updateMatrix();
         // the bow: limbs flex with the draw, the string follows the drawing hand and hums when released
-        if (isBow && lW) { let nk = null; if (a.strung) { _tg.set(0, 0, 0).applyMatrix4(wR.matrix); _m3.copy(wL.matrix).invert(); nk = _tg.applyMatrix4(_m3); } if (S0.wasStrung && !a.strung) S0.vib = 1; S0.wasStrung = a.strung ? 1 : 0; S0.vib *= Math.exp(-dt * 8); lW.update(gkk('draw'), nk, Math.sin(t * 95) * S0.vib * u(.022)); }
+        if (isBow && lW) { let nk = null; if (a.strung) { _tg.set(0, 0, 0).applyMatrix4(wR.matrix); _m3.copy(wL.matrix).invert(); nk = _tg.applyMatrix4(_m3); } if (S0.wasStrung && !a.strung) S0.vib = 1; S0.wasStrung = a.strung ? 1 : 0; S0.vib *= Math.exp(-dt * 8); lW.update(gkk('draw'), nk, Math.sin(t * 95) * S0.vib * u(.022) + (VG.WIND && VG.WIND.on && !a.strung ? Math.sin(t * 17 + 1.3) * VG.WIND.gust * u(.004) : 0)); }   // a loose string flutters faintly in the gusts
         const gripWorld = (pv, g, out) => out.set(g[0], g[1], g[2]).applyMatrix4(pv.matrix);
         // right hand -> grip of the right weapon (elbowR lifts the elbow out and back, as when drawing a bow)
         const eR = gkk('elbowR'), eL = gkk('elbowL'); _pl[0].set(lerp(pole[0].x, -.85, eR), lerp(pole[0].y, .4, eR), pole[0].z); _pl[1].set(lerp(pole[1].x, .85, eL), lerp(pole[1].y, .3, eL), pole[1].z);
@@ -450,7 +454,10 @@
         // cloth: speed, acceleration, turning, torso twist and combat snaps
         const vz = a.vz || 0, vx = a.vx || 0, yaw = a.yaw || 0; if (dt > 0) { S0.acc += (clamp((vz - S0.pvz) / dt, -14, 14) - S0.acc) * Math.min(1, dt * 9); S0.yr += ((S0.pyaw == null ? 0 : clamp(angDiff(S0.pyaw, yaw) / dt, -14, 14)) - S0.yr) * Math.min(1, dt * 9); S0.tr += (clamp((ttw - S0.ptw) / dt, -14, 14) - S0.tr) * Math.min(1, dt * 9); } S0.pvz = vz; S0.pyaw = yaw; S0.ptw = ttw;
         const kick = gkk('snap'); if (kick) a.snap = 0;
-        const D = { back: clamp(S0.v * .3 + run * .28, 0, 1.1) + gkk('flare') * .5, lat: clamp(-vx * .09 + gkk('flareSide') * .4 - S0.yr * .04 - S0.tr * .035, -.6, .6), flare: gkk('flare') + w * .08 + sg * .6, acc: S0.acc, yr: S0.yr + S0.tr * .6, wind: Math.sin(t * .9 + S0.breath) * .03 + Math.sin(t * 2.3 + S0.breath * 2) * .015, kick };
+        // the shared arena wind (VG.WIND, js/western_env.js) in this piece's frame: wb = blow toward its back (cloth swings back), wl = toward its left (+x)
+        const WD = VG.WIND && VG.WIND.on ? VG.WIND : null, wk = WD ? WD.k : .05, wb = WD ? clamp(-(WD.dir.x * Math.sin(yaw) + WD.dir.z * Math.cos(yaw)), -.35, 1) * wk : 0, wl = WD ? (WD.dir.x * Math.cos(yaw) - WD.dir.z * Math.sin(yaw)) * wk : 0;
+        const flut = Math.sin(t * (2.1 + wk * 6) + S0.breath) * .03 * (.4 + wk * 3) + Math.sin(t * 5.3 + S0.breath * 2) * .012 * (.3 + wk * 4);
+        const D = { back: clamp(S0.v * .3 + run * .28, 0, 1.1) + gkk('flare') * .5, lat: clamp(-vx * .09 + gkk('flareSide') * .4 - S0.yr * .04 - S0.tr * .035, -.6, .6), flare: gkk('flare') + w * .08 + sg * .6, acc: S0.acc, yr: S0.yr + S0.tr * .6, wind: wb * .9 + flut, wlat: wl * .8, kick };
         for (let i = 0; i < chains.length; i++) chainUpdate(chains[i], dt || 0, D, t);
         if (isBow) rW.g.visible = !!a.nock; else rW.g.visible = !a.gunHide;
       }

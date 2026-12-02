@@ -38,11 +38,14 @@ def lin(h):
 
 
 def mat(name, hexcol, r=.7, m=0.0, e=None, ei=1.0, two=False):
+    if name in ('hair', 'hair_hi', 'stubble'): r = max(r, .92); m = 0.0   # HAIR_MATTE: soft matte fibres, no plastic shine
     mt = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     mt.use_nodes = True
     b = mt.node_tree.nodes.get('Principled BSDF'); c = lin(hexcol)
     b.inputs['Base Color'].default_value = (c[0], c[1], c[2], 1)
     b.inputs['Roughness'].default_value = r; b.inputs['Metallic'].default_value = m
+    for sn in ('Specular IOR Level', 'Specular'):
+        if sn in b.inputs and name in ('hair', 'hair_hi', 'stubble'): b.inputs[sn].default_value = .06
     if e:
         ec = lin(e); b.inputs['Emission Color'].default_value = (ec[0], ec[1], ec[2], 1); b.inputs['Emission Strength'].default_value = ei
     mt.diffuse_color = (c[0], c[1], c[2], 1); mt.roughness = r; mt.metallic = m; mt.use_backface_culling = not two
