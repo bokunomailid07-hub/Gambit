@@ -222,4 +222,5 @@
 
   window.VG = window.VG || {};
   VG.audio = A;
+  A._k = { tone, noise, now, exp, ensure, get ctx() { return ctx; }, get bus() { return bus; }, get noiseBuf() { return noiseBuf; } };   // building blocks for theme sound sets (audio_western.js)
 })();

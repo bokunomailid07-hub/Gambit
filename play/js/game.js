@@ -4,7 +4,7 @@
 (function () {
   const VG = window.VG, X = VG.S3, S = X.S, T = X.T, v3 = X.v3, CH = VG.chess, AU = VG.audio, $ = id => document.getElementById(id);
   const NAME = { P: 'pawn', N: 'knight', B: 'bishop', R: 'rook', Q: 'queen', K: 'king' }, GLYPH = { wK: '♔', wQ: '♕', wR: '♖', wB: '♗', wN: '♘', wP: '♙', bK: '♚', bQ: '♛', bR: '♜', bB: '♝', bN: '♞', bP: '♟' };
-  const TEAM = { w: 'white', b: 'black' }, LABEL = { w: 'White (Lumen)', b: 'Black (Umbra)' }, K = (c, r) => c + ',' + r;
+  const TEAM = { w: 'white', b: 'black' }, LABEL = { get w() { return VG.theme ? VG.theme.labels.w : 'White (Lumen)'; }, get b() { return VG.theme ? VG.theme.labels.b : 'Black (Umbra)'; } }, K = (c, r) => c + ',' + r;
   let active = false, busy = false, over = false, st = null, stt = null, keys = [], stack = [], sel = null, legal = [], actors = new Map(), sanList = [], cap = { w: [], b: [] }, last = null, view = 'white', msg = '';
 
   const cell = (c, r) => X.cellPos(c, r), at = (c, r) => ({ x: cell(c, r).x, z: cell(c, r).z });
@@ -99,7 +99,7 @@
     over = true; const w = stt.winner;
     msg = stt.result === 'checkmate' ? 'Checkmate — ' + LABEL[w] + ' wins.' : stt.result === 'stalemate' ? 'Stalemate — the game is a draw.' : 'Draw by ' + stt.result + '.';
     highlights(); renderPanel(); flash('Press New game to play again, or Undo to take back the last move.');
-    if (stt.result === 'checkmate') { const k = CH.kingSq(st.board, st.turn), ka = k && actors.get(K(...k)); if (ka) { await X.wait(.5); VG.SFX.shatter(ka, { team: TEAM[w], power: 1.6 }); actors.delete(K(...k)); } }
+    if (stt.result === 'checkmate') { const k = CH.kingSq(st.board, st.turn), ka = k && actors.get(K(...k)); if (ka) { await X.wait(.5); (VG.theme ? VG.theme.defeat : VG.SFX.shatter)(ka, { team: TEAM[w], power: 1.6 }); actors.delete(K(...k)); } }
   }
 
   /* ---------- game control ---------- */
@@ -127,7 +127,9 @@
     cv.addEventListener('pointerup', e => { if (!active || !down) return; const d = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t; down = null; if (d > 6 || dt > 600) return; const c = choose(pickAll(e)); if (c) onCell(c[0], c[1]); });
     // load any position (FEN) to play from, e.g. a puzzle or an endgame
     const load = fen => { if (!active) enter(); gPromo.hidden = true; VG.scene.muster(view); st = CH.fromFEN(fen); keys = [CH.posKey(st)]; stack = []; sel = null; legal = []; sanList = []; cap = { w: [], b: [] }; last = null; over = false; busy = false; msg = ''; buildFrom(st); refresh(); };
-    VG.game = { enter, leave, newGame, undo, load, get state() { return st; }, get status() { return stt; }, get busy() { return busy; }, playMove: async (from, to, promo) => { const m = CH.movesFrom(st, ...from).find(x => x.to[0] === to[0] && x.to[1] === to[1] && (!x.promo || x.promo === (promo || 'Q'))); if (!m) return false; await play(m); return true; } };
+    // rebuild every piece from the current position (used when the theme changes mid-game)
+    const refreshActors = () => { if (!active || busy) return; VG.scene.muster(view); buildFrom(st); highlights(); renderPanel(); };
+    VG.game = { enter, leave, newGame, undo, load, refreshActors, get active() { return active; }, get state() { return st; }, get status() { return stt; }, get busy() { return busy; }, playMove: async (from, to, promo) => { const m = CH.movesFrom(st, ...from).find(x => x.to[0] === to[0] && x.to[1] === to[1] && (!x.promo || x.promo === (promo || 'Q'))); if (!m) return false; await play(m); return true; } };
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

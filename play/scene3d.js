@@ -39,10 +39,14 @@
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.outputEncoding = T.sRGBEncoding; renderer.autoClear = false;
     scene = new T.Scene(); camera = new T.PerspectiveCamera(36, 16 / 9, .1, 200); fxGroup = new T.Group(); scene.add(fxGroup);
     envTex = makeEnv(renderer); scene.environment = envTex; scene.environmentIntensity = 1;
+    const n0 = scene.children.length;
     buildBackdrop(); buildBoard(); VG.ENV.buildChamber(scene, bgScene, bgCam, S);   // chamber: fog, columns, torches, moonlight
+    const stoneObjs = scene.children.slice(n0).filter(o => o !== hlGroup);          // everything Theme 1 added (kept so the theme switcher can hide it)
     composer = new T.EffectComposer(renderer); const bgp = new T.RenderPass(bgScene, bgCam); composer.addPass(bgp);
     const mp = new T.RenderPass(scene, camera); mp.clear = false; mp.clearDepth = true; composer.addPass(mp);
-    bloom = new T.UnrealBloomPass(new T.Vector2(512, 512), .5, .6, 1.05); composer.addPass(bloom); composer.addPass(new T.ShaderPass(FinalShader));
+    bloom = new T.UnrealBloomPass(new T.Vector2(512, 512), .5, .6, 1.05); composer.addPass(bloom); const finalPass = new T.ShaderPass(FinalShader); composer.addPass(finalPass);
+    S.grade = { bloom, exposure: finalPass.uniforms.exposure };   // per-theme lighting grade (js/themes.js)
+    VG.theme && VG.theme.attach({ scene, bgScene, renderer, S, stoneObjs, hl: hlGroup });
     resize(); new ResizeObserver(resize).observe(canvas.parentElement || canvas); window.addEventListener('resize', resize);
     let lx = 0, ly = 0;
     canvas.addEventListener('pointerdown', e => { orb.drag = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
