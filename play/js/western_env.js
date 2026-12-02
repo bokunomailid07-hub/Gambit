@@ -3,7 +3,7 @@
    Built once on first use; enter() / leave() swap it with the stone chamber without touching that code. */
 (function () {
   const VG = window.VG, T = THREE, ENV = VG.ENV, rnd = ENV.rnd, hdr = ENV.hdr, TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), RT = VG.ThemeRuntime;
-  const FOG = '#c5835a';
+  const FOG = '#bd6a44';
   let G = null, E = null, saved = null, envRT = null;   // envRT = the PMREM render target behind E.env (disposed with the theme)   // E is created in build() (dystopia() / windFx() write into it)
 
   /* ---------- procedural textures ---------- */
@@ -19,12 +19,36 @@
   const sandGround = () => paint(512, (u, v, i, j) => { const rip = Math.sin((u * 1.0 + f2(u * 4, v * 4, 3) * .5) * 90) * .5 + .5, m = .72 + .22 * f2(u * 9, v * 9, 4) + .06 * rip + (ENV.hs(i, j, 5) - .5) * .06; return [212 * m, 164 * m, 108 * m, 110 + 70 * rip + 50 * f2(u * 9, v * 9, 4)]; }, 40);
   const strata = () => paint(128, (u, v) => { const b = Math.floor(v * 14 + f2(u * 2, v * 2, 5) * 2) % 3, m = .7 + .2 * f2(u * 8, v * 30, 6) + (b === 0 ? .1 : b === 1 ? -.06 : .0); return [150 * m, 66 * m, 44 * m, 128]; }, 3);
 
-  /* ---------- the sunset sky (follows the camera, so it never parallaxes) ---------- */
+  /* ---------- the dusk sky: a shader dome that follows the camera (drawn last, only where nothing else covers it: z = w puts it on the far plane, so the full-screen cloud shader never runs under geometry). NOTE camera.far is 200, so the dome radius must stay under it. A molten horizon under a sinking sun, banded clouds lit from below, first stars, a pale moon, and a far thunderhead that flickers silently ---------- */
   function sky(sun) {
-    const m = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, uniforms: { uSun: { value: sun.clone().normalize() }, uT: { value: 0 } },
-      vertexShader: 'varying vec3 vD; void main(){ vD=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: 'uniform vec3 uSun; uniform float uT; varying vec3 vD;\nfloat h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }\nfloat n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }\nvoid main(){ vec3 d=normalize(vD); float y=clamp(d.y,-.2,1.); vec3 hor=vec3(1.0,.62,.26), mid=vec3(.98,.36,.28), up=vec3(.52,.2,.42), top=vec3(.1,.07,.24);\n vec3 c=mix(hor,mid,smoothstep(0.,.14,y)); c=mix(c,up,smoothstep(.1,.42,y)); c=mix(c,top,smoothstep(.35,.95,y)); if(d.y<0.) c=mix(c,vec3(.55,.28,.18),clamp(-d.y*6.,0.,1.));\n float s=max(dot(d,normalize(uSun)),0.); c+=vec3(1.,.72,.38)*pow(s,10.)*.55+vec3(1.,.82,.5)*pow(s,80.)*1.2+vec3(3.2,2.4,1.5)*pow(s,2200.);\n vec2 q=d.xz/(d.y+.35)*2.2+vec2(uT*.01,0.); float cl=smoothstep(.5,.8,n(q*1.6)*.6+n(q*3.7)*.3+n(q*8.)*.1)*smoothstep(.02,.2,d.y)*(1.-smoothstep(.45,.8,d.y)); c=mix(c,mix(vec3(1.,.5,.3),vec3(.9,.35,.45),y*2.)*1.1,cl*.7);\n gl_FragColor=vec4(c,1.); }' });
-    const s = new T.Mesh(new T.SphereGeometry(300, 32, 20), m); s.renderOrder = -20; s.frustumCulled = false; return s;
+    const sd = sun.clone().normalize(), a0 = Math.atan2(sd.x, sd.z), ang = (a, el) => new T.Vector3(Math.sin(a) * Math.cos(el), Math.sin(el), Math.cos(a) * Math.cos(el));
+    const m = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, uniforms: { uSun: { value: sd }, uMoon: { value: ang(a0 - 1.0, .62) }, uStorm: { value: ang(a0 + 1.9, .1) }, uT: { value: 0 }, uFlash: { value: 0 } },
+      vertexShader: 'varying vec3 vD; void main(){ vD=normalize(position); vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.); gl_Position=p.xyww; }',
+      fragmentShader: [
+        'uniform vec3 uSun; uniform vec3 uMoon; uniform vec3 uStorm; uniform float uT; uniform float uFlash; varying vec3 vD;',
+        'float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }',
+        'float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }',
+        'float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<5;i++){ s+=a*n(p); p=p*2.02+vec2(3.1,1.7); a*=.5; } return s; }',
+        'void main(){ vec3 d=normalize(vD); float y=clamp(d.y,-.2,1.); vec3 sn=normalize(uSun); vec2 hs=normalize(uSun.xz); vec2 hd=normalize(d.xz+vec2(1e-4)); float sd=dot(hd,hs)*.5+.5;',
+        // gradient: ember-orange toward the sun, bruised plum away from it, indigo overhead
+        ' vec3 hor=mix(vec3(.55,.24,.32),vec3(1.,.46,.16),pow(sd,1.6)), mid=mix(vec3(.34,.12,.34),vec3(.95,.24,.2),pow(sd,2.));',
+        ' vec3 c=mix(hor,mid,smoothstep(0.,.16,y)); c=mix(c,vec3(.2,.08,.3),smoothstep(.08,.32,y)); c=mix(c,vec3(.03,.025,.09),smoothstep(.22,.75,y)); if(d.y<0.) c=mix(c,vec3(.45,.2,.16),clamp(-d.y*6.,0.,1.));',
+        // stars, twinkling, only in the dark upper sky
+        ' vec2 g=vec2(atan(d.z,d.x)*70.,asin(clamp(d.y,-1.,1.))*70.); vec2 gi=floor(g),gf=fract(g)-.5; float r=h(gi); vec2 off=(vec2(h(gi+3.7),h(gi+9.1))-.5)*.6; float st=step(.975,r)*smoothstep(.2,.0,length(gf-off))*(.55+.45*sin(uT*(1.3+r*3.)+r*50.));',
+        ' c+=vec3(.85,.9,1.)*st*smoothstep(.22,.6,d.y)*(1.-.9*pow(sd,3.));',
+        // the low sun: a hot disc, halo, and a glow band hugging the horizon
+        ' float s=max(dot(d,sn),0.); c+=vec3(1.,.55,.22)*pow(s,6.)*.5+vec3(1.,.7,.35)*pow(s,40.)*.8+vec3(1.,.8,.5)*pow(s,300.)*1.4+vec3(3.4,2.3,1.2)*smoothstep(.9990,.9993,s)+vec3(1.,.5,.2)*exp(-pow(d.y*7.,2.))*pow(sd,3.)*.35;',
+        // the moon, with faint maria
+        ' float ms=dot(d,normalize(uMoon)); float mar=.8+.2*n(d.xz*40.+d.y*30.); c+=vec3(.95,.93,.86)*1.5*smoothstep(.99935,.9996,ms)*mar+vec3(.55,.6,.9)*pow(max(ms,0.),90.)*.25+vec3(.5,.55,.8)*pow(max(ms,0.),12.)*.04;',
+        // banded clouds, lit from below by the sun (a second sample toward the sun fakes self-shadowing), thin cirrus higher up
+        ' vec2 q=d.xz/(d.y+.28)*vec2(1.3,2.4)+vec2(uT*.006,0.); float cd=fbm(q*1.15), cs=fbm(q*1.15+hs*.09); float dens=smoothstep(.5,.72,cd)*smoothstep(.03,.2,d.y)*(1.-smoothstep(.55,.9,d.y)); float lit=clamp((cd-cs)*5.+.5,0.,1.);',
+        ' vec3 under=mix(vec3(.16,.06,.2),vec3(1.,.42,.2)*1.25,lit*pow(sd,1.3)); under=mix(under,vec3(.3,.12,.34),(1.-pow(sd,1.3))*.6); c=mix(c,under,dens*.88);',
+        ' vec2 q2=d.xz/(d.y+.5)*vec2(.8,5.)+vec2(uT*.003,0.); float ci=smoothstep(.55,.85,fbm(q2))*smoothstep(.15,.4,d.y)*(1.-smoothstep(.5,.85,d.y)); c+=vec3(.9,.35,.3)*ci*.28*pow(sd,1.5);',
+        // the distant thunderhead: a dark bank on one horizon with silent lightning inside it
+        ' float sm=smoothstep(.45,.95,dot(hd,normalize(uStorm.xz))); float ceil_=.12+.3*sm*(.6+.8*fbm(vec2(atan(d.z,d.x)*5.,uT*.01))); float bank=sm*(1.-smoothstep(ceil_-.06,ceil_,d.y)); vec3 bc=mix(vec3(.07,.04,.12),vec3(.28,.13,.2),fbm(d.xz*9.+d.y*4.+uT*.01));',
+        ' bc+=vec3(.55,.6,1.)*uFlash*(.4+.9*fbm(d.xz*14.+uFlash)); c=mix(c,bc,bank*.92); c+=vec3(.12,.12,.22)*uFlash*sm;',
+        ' gl_FragColor=vec4(c,1.); }'].join('\n') });
+    const s = new T.Mesh(new T.SphereGeometry(150, 32, 20), m); s.renderOrder = 1000; s.frustumCulled = false; return s;
   }
   function envMap(rd, sun) {
     const es = new T.Scene(), g = new T.SphereGeometry(40, 24, 16), p = g.attributes.position, col = new Float32Array(p.count * 3), c = new T.Color();
@@ -61,8 +85,8 @@
     const cactus = (x, z, s) => { const g = new T.Group(), trunk = new T.Mesh(new T.CylinderGeometry(.16 * s, .2 * s, 2.2 * s, 7), cactusM); trunk.position.y = 1.1 * s; g.add(trunk); [[-1, 1.0], [1, 1.35]].forEach(([sd, y]) => { const arm = new T.Group(); arm.position.set(sd * .17 * s, y * s, 0); const h = new T.Mesh(new T.CylinderGeometry(.09 * s, .1 * s, .55 * s, 6), cactusM); h.rotation.z = sd * Math.PI / 2; h.position.x = sd * .27 * s; arm.add(h); const v = new T.Mesh(new T.CylinderGeometry(.08 * s, .09 * s, .6 * s, 6), cactusM); v.position.set(sd * .52 * s, .27 * s, 0); arm.add(v); g.add(arm); }); g.position.set(x, -1.52, z); g.rotation.y = rnd(0, TAU); g.traverse(o => { if (o.isMesh) o.castShadow = true; }); G.add(g); };
     [[-13, 9, 1.1], [15, 6, .9], [-9, -16, 1.3], [12, -13, 1], [-19, -3, .8], [20, -8, 1.2], [4, 20, .9], [-6, 18, 1.0], [25, 12, 1.1]].forEach(a => cactus(...a));
     for (let i = 0; i < 26; i++) { const a = rnd(0, TAU), r = rnd(11, 46), s = rnd(.35, 1.8), m = new T.Mesh(new T.DodecahedronGeometry(s, 0), rockM); m.position.set(Math.sin(a) * r, -1.52 + s * .3, Math.cos(a) * r); m.scale.set(rnd(.8, 1.5), rnd(.5, .9), rnd(.8, 1.5)); m.rotation.set(rnd(0, 3), rnd(0, 3), rnd(0, 3)); m.castShadow = s > .9; G.add(m); }
-    const st = strata(), mesaM = new T.MeshStandardMaterial({ map: st.map, roughness: 1, color: '#d27a5a', flatShading: true });
-    for (let i = 0; i < 18; i++) { const a = i / 18 * TAU + rnd(-.1, .1), r = rnd(78, 118), w = rnd(12, 30), h = rnd(10, 34), g = new T.CylinderGeometry(w * rnd(.55, .8), w, h, 7 + Math.floor(rnd(0, 3)), 3), p = g.attributes.position; for (let k = 0; k < p.count; k++) { const x = p.getX(k), y = p.getY(k), z = p.getZ(k); p.setXYZ(k, x * (1 + (ENV.hs(x, y, z) - .5) * .25), y, z * (1 + (ENV.hs(z, y, x) - .5) * .25)); } g.computeVertexNormals(); const m = new T.Mesh(g, mesaM); m.position.set(Math.sin(a) * r, -1.52 + h / 2 - 1, Math.cos(a) * r); m.rotation.y = rnd(0, TAU); G.add(m); }
+    canyon(G, sandM);   // the buttes, mesa rings, arch, hoodoos and dunes (replaces the old random mesa ring)
+    camp(G);            // lanterns, barrels, crates, signpost, vultures
     dystopia(G);
     windFx(G);
     sunsetFx(G);
@@ -79,7 +103,7 @@
     E.env = envMap(ctx.renderer, E.sunDir);
     // draw calls: the board tiles, studs, fence, rocks, cacti, ruins, derrick ... are static, so every mesh that shares a material is baked into ONE mesh (animated parts stay separate)
     E.sky.userData.noMerge = true;
-    if (RT) E.merge = RT.mergeStatic(G, { exclude: [E.fanHead, E.sky].concat(E.weeds.map(w => w.g)) });
+    if (RT) E.merge = RT.mergeStatic(G, { exclude: [E.fanHead, E.sky].concat(E.weeds.map(w => w.g), E.vultures.map(v => v.g)) });
     return G;
   }
 
@@ -134,6 +158,84 @@
     const haze = new T.Mesh(new T.CylinderGeometry(64, 64, 16, 48, 1, true), new T.MeshBasicMaterial({ map: new T.CanvasTexture(hc), transparent: true, depthWrite: false, side: T.BackSide, fog: false })); haze.position.y = GY + 5; G.add(haze);
   }
 
+  /* ---------- the canyon backdrop: a hero trio of buttes with the sun sinking in the notch between them, three hazy rings of layered mesas, hoodoo spires, a natural arch, dunes ---------- */
+  function butte(w, h, tiers, seed) {   // a stepped sandstone butte: a talus skirt, tiered cliffs with ledges, a flat cap
+    const pts = [new T.Vector2(w * 1.55, 0), new T.Vector2(w * 1.12, h * .16), new T.Vector2(w * 1.02, h * .3)];
+    for (let i = 0; i < tiers; i++) { const y0 = h * (.3 + .66 * i / tiers), y1 = h * (.3 + .66 * (i + 1) / tiers) - h * .012, r = w * (1 - .07 * i); pts.push(new T.Vector2(r, y0 + h * .01), new T.Vector2(r * .97, y1), new T.Vector2(r * .9, y1 + h * .012)); }
+    pts.push(new T.Vector2(pts[pts.length - 1].x * .92, h * .99), new T.Vector2(.001, h));
+    const g = new T.LatheGeometry(pts, 11), p = g.attributes.position;
+    for (let k = 0; k < p.count; k++) { const x = p.getX(k), y = p.getY(k), z = p.getZ(k), j = 1 + (ENV.hs(x * .3 + seed, y * .5, z * .3) - .5) * .3; p.setXYZ(k, x * j, y, z * j); }
+    g.computeVertexNormals(); return g;
+  }
+  function canyon(G, sandM) {
+    const GY = -1.52, st = strata(), a0 = Math.atan2(E.sunDir.x, E.sunDir.z);
+    const mk = (col, em) => new T.MeshStandardMaterial({ map: st.map, roughness: 1, color: col, emissive: em, flatShading: true });
+    const far = mk('#a06a82', '#2c1236'), mid = mk('#7c424f', '#220e1e'), near = mk('#4e2434', '#150815');   // hazier and paler with distance; the near row is almost a silhouette against the sun
+    const put = (g, m, az, r, sx = 1, sz = 1) => { const o = new T.Mesh(g, m); o.position.set(Math.sin(az) * r, GY - 1, Math.cos(az) * r); o.scale.set(sx, 1, sz); o.rotation.y = rnd(0, TAU); G.add(o); return o; };
+    // the hero trio: a broad mesa, a slim totem spire and a wide butte, the sun setting in the gap between them
+    put(butte(10, 50, 5, 1), mid, a0 - .22, 96); put(butte(4.6, 64, 6, 2), mid, a0 - .1, 104, 1, 1); put(butte(12, 34, 3, 3), mid, a0 + .16, 90, 1.2, .9);
+    put(butte(7, 28, 3, 4), near, a0 + .46, 78); put(butte(6, 38, 4, 5), near, a0 - .46, 80);
+    // rings of mesas, paler and hazier with distance
+    for (let i = 0; i < 14; i++) { const a = i / 14 * TAU + rnd(-.12, .12); put(butte(rnd(12, 26), rnd(20, 42), 3 + (i % 3), 10 + i), far, a, rnd(128, 150), rnd(.9, 1.5), rnd(.8, 1.2)); }
+    for (let i = 0; i < 12; i++) { const a = i / 12 * TAU + rnd(-.15, .15); put(butte(rnd(7, 15), rnd(14, 34), 2 + (i % 3), 30 + i), mid, a, rnd(100, 120), rnd(.9, 1.4)); }
+    for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + rnd(-.2, .2); put(butte(rnd(4, 9), rnd(8, 22), 2 + (i % 2), 50 + i), near, a, rnd(68, 88), rnd(.9, 1.3)); }
+    // a natural stone arch on the far side of the stage
+    const arch = new T.Mesh(new T.TorusGeometry(12, 3.4, 8, 18, Math.PI), mid); arch.position.set(Math.sin(a0 + 2.2) * 84, GY - 1.4, Math.cos(a0 + 2.2) * 84); arch.rotation.y = a0 + 2.2; arch.scale.z = 2.4; G.add(arch);
+    // hoodoo spires: a narrow stack with a wide cap, scattered at mid range
+    const hood = new T.MeshStandardMaterial({ map: st.map, roughness: 1, color: '#9a5a48', emissive: '#240e14', flatShading: true });
+    for (let i = 0; i < 12; i++) {
+      const a = rnd(0, TAU), r = rnd(30, 56), s = rnd(.8, 1.7), g = new T.Group(); g.position.set(Math.sin(a) * r, GY, Math.cos(a) * r); g.rotation.y = rnd(0, TAU);
+      [[1.5, 1.8, 2.0, 0], [1.0, 1.2, 1.7, 2.0], [1.3, 1.5, 1.4, 3.6], [2.0, 1.4, .8, 4.7]].forEach(([rb, rt, hh, y]) => { const c = new T.Mesh(new T.CylinderGeometry(rt * s, rb * s, hh * s * 1.3, 8, 1), hood); c.position.y = (y + hh / 2) * s * 1.3; c.rotation.y = rnd(0, TAU); g.add(c); });
+      G.add(g);
+    }
+    // dunes: low wind-carved sand swells that break up the flat floor
+    for (let i = 0; i < 16; i++) { const a = rnd(0, TAU), r = rnd(16, 48), d = new T.Mesh(new T.SphereGeometry(1, 16, 8), sandM); d.position.set(Math.sin(a) * r, GY - .05, Math.cos(a) * r); d.scale.set(rnd(5, 12), rnd(.5, 1.3), rnd(4, 8)); d.rotation.y = rnd(0, TAU); d.receiveShadow = true; G.add(d); }
+  }
+
+  /* ---------- the camp round the stage: hanging lanterns on the fence, barrels, crates, hay, a wagon wheel, a hitching rail, a signpost; and vultures circling high above ---------- */
+  function camp(G) {
+    const GY = -1.52, F = 5.9, wood = new T.MeshStandardMaterial({ color: '#6a4528', roughness: .9, flatShading: true }), iron = new T.MeshStandardMaterial({ color: '#2a2724', metalness: .8, roughness: .5 }), hay = new T.MeshStandardMaterial({ color: '#c8a24c', roughness: 1, flatShading: true });
+    const add = (geo, mat, x, y, z, ry = 0, rz = 0, rx = 0, par = G) => { const o = new T.Mesh(geo, mat); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; o.receiveShadow = true; par.add(o); return o; };
+    // lanterns on the corner posts and four mid posts: a glowing glass box, a little roof, and a flickering halo sprite
+    const lanM = new T.MeshBasicMaterial({ color: hdr('#ff8a30', 1.7) }), glowM = new T.SpriteMaterial({ map: ENV.glowTex(), color: hdr('#ff9a40', 1.5), transparent: true, opacity: .8, depthWrite: false, blending: T.AdditiveBlending, fog: false });
+    E.lanterns = [];
+    [[F, F], [F, -F], [-F, F], [-F, -F], [F / 3, F], [-F / 3, -F], [F, -F / 3], [-F, F / 3]].forEach(([x, z], i) => {
+      add(new T.BoxGeometry(.13, .19, .13), lanM, x, .78, z); add(new T.ConeGeometry(.1, .08, 4), iron, x, .92, z, Math.PI / 4); add(new T.BoxGeometry(.15, .03, .15), iron, x, .67, z);
+      const s = new T.Sprite(glowM.clone()); s.position.set(x, .78, z); s.scale.setScalar(1.15); G.add(s); E.lanterns.push({ s, ph: i * 1.7 });
+    });
+    // barrels (banded), crates, hay bales, a wagon wheel, a hitching rail: all low, all outside the fence, nothing near the board
+    const barrel = (x, z, s = 1) => { add(new T.CylinderGeometry(.3 * s, .3 * s, .85 * s, 12), wood, x, GY + .42 * s + .02, z); [-.27, .27].forEach(o => add(new T.TorusGeometry(.31 * s, .022, 4, 16), iron, x, GY + (.42 + o) * s + .02, z, 0, 0, Math.PI / 2)); };
+    [[-8.6, 7.1], [-9.2, 6.1], [-8.0, 6.0]].forEach(([x, z], i) => barrel(x, z, i === 1 ? .9 : 1));
+    const crate = (x, y, z, ry) => add(new T.BoxGeometry(.8, .8, .8), wood, x, GY + y + .4, z, ry);
+    crate(8.8, 0, -7.4, .2); crate(9.7, 0, -7.0, -.15); crate(9.2, .8, -7.3, .5); crate(8.4, 0, -8.5, .9);
+    [[-8.3, -7.6, 0], [-7.4, -8.2, .5]].forEach(([x, z, ry]) => add(new T.CylinderGeometry(.46, .46, .9, 14), hay, x, GY + .46, z, ry, Math.PI / 2));
+    const wheel = new T.Group(); wheel.position.set(9.6, GY + .62, -6.0); wheel.rotation.set(.1, .6, .22); G.add(wheel);
+    add(new T.TorusGeometry(.6, .05, 6, 20), wood, 0, 0, 0, 0, 0, 0, wheel); [0, 1, 2, 3].forEach(k => add(new T.BoxGeometry(1.2, .06, .06), wood, 0, 0, 0, 0, k * Math.PI / 4, 0, wheel)); add(new T.CylinderGeometry(.1, .1, .14, 8), iron, 0, 0, 0, 0, 0, Math.PI / 2, wheel);
+    add(new T.BoxGeometry(.16, 1.1, .16), wood, -7.4, GY + .55, -9.4); add(new T.BoxGeometry(.16, 1.1, .16), wood, -9.2, GY + .55, -9.0); add(new T.BoxGeometry(2.1, .1, .1), wood, -8.3, GY + .95, -9.2, .22);
+    // a crooked signpost
+    const sc = document.createElement('canvas'); sc.width = 256; sc.height = 96; const sx = sc.getContext('2d'); sx.fillStyle = '#7a5230'; sx.fillRect(0, 0, 256, 96);
+    for (let i = 0; i < 60; i++) { sx.fillStyle = 'rgba(40,20,8,' + (.05 + Math.random() * .12) + ')'; sx.fillRect(0, Math.random() * 96, 256, 1 + Math.random() * 2); }
+    sx.strokeStyle = '#2a170a'; sx.lineWidth = 6; sx.strokeRect(5, 5, 246, 86); sx.fillStyle = '#26150a'; sx.font = '900 40px Impact, "Arial Black", sans-serif'; sx.textAlign = 'center'; sx.textBaseline = 'middle'; sx.fillText('SHOWDOWN', 128, 52);
+    const sTex = new T.CanvasTexture(sc); sTex.encoding = T.sRGBEncoding; sTex.anisotropy = 4;
+    const sign = new T.Group(); sign.position.set(9.0, GY, 7.4); sign.rotation.y = .5; G.add(sign); add(new T.BoxGeometry(.14, 1.7, .14), wood, 0, .85, 0, 0, .05, 0, sign); add(new T.BoxGeometry(1.25, .48, .06), new T.MeshStandardMaterial({ map: sTex, roughness: .9 }), .15, 1.38, 0, 0, -.05, 0, sign);
+    // vultures riding the thermals: black silhouettes (a body and two flapping wings) circling at different heights
+    const wg = new T.BufferGeometry(); wg.setAttribute('position', new T.BufferAttribute(new Float32Array([0, 0, .22, 1.2, .12, .1, 1.0, .05, -.18, 0, 0, .22, 1.0, .05, -.18, 0, 0, -.22]), 3)); wg.computeVertexNormals();
+    const bm = new T.MeshBasicMaterial({ color: '#160c16', side: T.DoubleSide, fog: false }); E.vultures = [];
+    for (let i = 0; i < 6; i++) {
+      const g = new T.Group(), body = new T.Mesh(new T.ConeGeometry(.12, .55, 5), bm); body.rotation.x = Math.PI / 2; g.add(body); const wr = new T.Mesh(wg, bm), wl = new T.Mesh(wg, bm); wl.scale.x = -1; g.add(wr, wl); g.scale.setScalar(rnd(1.5, 2.3)); G.add(g);
+      E.vultures.push({ g, wr, wl, cx: rnd(-12, 12), cz: rnd(-12, 12), R: rnd(15, 34), y: rnd(12, 24), a: rnd(0, TAU), w: rnd(.07, .13) * (i % 2 ? 1 : -1), ph: rnd(0, 6) });
+    }
+  }
+  const REDUCED = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function campStep(dt, t) {
+    E.lanterns.forEach(l => { const f = .9 + .1 * Math.sin(t * 9 + l.ph) + .06 * Math.sin(t * 23 + l.ph * 2) + (ENV.vn(t * 3 + l.ph, 4, 8) - .5) * .12; l.s.scale.setScalar(1.15 * f); l.s.material.opacity = .62 + .3 * f; });
+    E.vultures.forEach(v => { v.a += dt * v.w; v.g.position.set(v.cx + Math.sin(v.a) * v.R, v.y + Math.sin(t * .3 + v.ph) * 1.2, v.cz + Math.cos(v.a) * v.R); v.g.rotation.y = Math.atan2(Math.cos(v.a) * v.w, -Math.sin(v.a) * v.w); v.g.rotation.z = v.w > 0 ? -.18 : .18; const fl = Math.sin(t * 1.6 + v.ph) * .22 + Math.sin(t * .5 + v.ph * 2) * .1; v.wr.rotation.z = fl; v.wl.rotation.z = -fl; });
+    // distant, silent heat-lightning inside the thunderhead: a soft double pulse every 8-17 s (off for reduced motion)
+    const B = E.bolt || (E.bolt = { next: t + 5, t0: -99 }); if (t > B.next) { B.t0 = t; B.next = t + 8 + Math.random() * 9; }
+    const k = t - B.t0, fl = REDUCED || k > 1.2 ? 0 : Math.max(0, (Math.sin(k * 26) * .5 + .5) * Math.exp(-k * 4.2) * (k < .55 ? 1 : .35)) * .8;
+    E.sky.material.uniforms.uFlash.value = fl; E.hemi.intensity = .5 + .2 * fl;
+  }
+
   /* ---------- wind FX: drifting sand streaks, low dust swirls at the stage edges, rolling tumbleweeds ---------- */
   function windFx(G) {
     // sand streaks skimming the ground outside the stage, aligned with the wind
@@ -182,6 +284,7 @@
     E.rim = new T.DirectionalLight('#ff6a5a', .85); E.rim.position.set(11, 3.4, -12); G.add(E.rim);
     // 6. a broken skyline just in front of the mesas: gutted walls, a leaning steeple, a derrick, a snapped arch (flat silhouettes the haze washes into)
     const sil = new T.MeshBasicMaterial({ color: '#4a2733' }), bx = (w, h, d, x, y, z, ry, par, rz = 0) => { const o = new T.Mesh(new T.BoxGeometry(w, h, d), sil); o.position.set(x, y, z); o.rotation.set(0, ry, rz); par.add(o); return o; };
+    const winM = new T.MeshBasicMaterial({ color: hdr('#ffae4a', 1.9) }), winG = new T.PlaneGeometry(.38, .55);
     for (let i = 0; i < 15; i++) {
       const a = i / 15 * TAU + rnd(-.12, .12), r = rnd(58, 74), g = new T.Group(); g.position.set(Math.sin(a) * r, GY, Math.cos(a) * r); g.rotation.y = a + Math.PI; G.add(g); const kind = i % 5;
       if (kind === 0) { for (let s = 0; s < 7; s++) { const h = rnd(3, 11) * (s === 3 ? .35 : 1); bx(2.2, h, 1.2, (s - 3) * 2.3, h / 2, 0, 0, g); } }   // a gutted row of facades with jagged tops
@@ -189,6 +292,9 @@
       else if (kind === 2) { [-4, 4].forEach((x, k) => bx(1.4, k ? 6 : 9, 1.4, x, (k ? 6 : 9) / 2, 0, 0, g)); bx(9.2, 1.1, 1.3, 0, 8.4, 0, 0, g, .22); }   // a snapped arch
       else if (kind === 3) { for (let k = 0; k < 4; k++) bx(.3, 14, .3, (k % 2 ? 1 : -1) * 1.6 + (k > 1 ? .4 : 0), 7, (k < 2 ? -1 : 1) * 1.6, 0, g, (k % 2 ? -1 : 1) * .12); bx(3.4, .6, 3.4, 0, 14.2, 0, 0, g); }   // an oil derrick
       else { for (let s = 0; s < 5; s++) { const h = rnd(2, 6); bx(rnd(2, 4), h, 1.4, (s - 2) * 3, h / 2, rnd(-1, 1), rnd(-.2, .2), g); } bx(10, .5, 2.2, 0, 6.4, 0, 0, g, -.3); }   // broken shacks with a fallen roof
+      // lit windows glowing warm in the dark facades (one shared emissive material, so every pane merges into a single mesh) and a glowing clock face on the steeple
+      if (kind === 0 || kind === 4) g.children.slice().forEach(b => { const q = b.geometry.parameters; if (!q || q.height < 3) return; const nr = Math.floor((q.height - 1.2) / 1.9); for (let r = 0; r < nr; r++) for (let c = 0; c < 2; c++) { if (Math.random() < .35) continue; const w = new T.Mesh(winG, winM); w.position.set(b.position.x + (c ? .5 : -.5) * q.width * .45, 1.4 + r * 1.9, b.position.z + q.depth / 2 + .02); g.add(w); } });
+      if (kind === 1) { const cf = new T.Mesh(new T.CircleGeometry(.9, 16), winM); cf.position.set(0, 6.6, 1.52); g.add(cf); }
     }
   }
   const _sv = new T.Vector3(), _sx = new T.Vector3(), _sy = new T.Vector3(), _sz = new T.Vector3(), _sm = new T.Matrix4(), _sf = new T.Vector3();
@@ -209,7 +315,7 @@
     if (!G) build(ctx); else if (!G.parent) ctx.scene.add(G); if (!E.env) E.env = envMap(ctx.renderer, E.sunDir); const sc = ctx.scene;   // (a disposed world is re-attached; its PMREM probe is rebuilt)
     saved = { fog: sc.fog, env: sc.environment, bg: ctx.bgScene.background, exp: ctx.S.grade.exposure.value, bloom: [ctx.S.grade.bloom.strength, ctx.S.grade.bloom.radius, ctx.S.grade.bloom.threshold], hl: ENV.hlCols };
     ctx.stoneObjs.forEach(o => { o.visible = false; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = false; E0.dust.visible = false; }
-    G.visible = true; WIND.on = 1; sc.fog = new T.FogExp2(FOG, .0095); sc.environment = E.env; ctx.bgScene.background = new T.Color('#2a1626');
+    G.visible = true; WIND.on = 1; sc.fog = new T.FogExp2(FOG, .0084); sc.environment = E.env; ctx.bgScene.background = new T.Color('#2a1626');
     ctx.S.grade.exposure.value = 1.0; ctx.S.grade.bloom.strength = .5; ctx.S.grade.bloom.radius = .55; ctx.S.grade.bloom.threshold = 1.0;
     ENV.hlCols = { colors: { capture: '#ff2a60', select: '#fff0a8', check: '#ff2a2a', last: '#ffcf6a', move: '#2fe6ff' }, k: { capture: 2.3, select: 1.2, check: 2.6, last: .8, move: 1.7 } };
   }
@@ -230,7 +336,7 @@
     // tumbleweeds roll downwind in their lanes, bouncing, and loop round
     E.weeds.forEach(w => { w.s += dt * (1.2 + wk * 9); if (w.s > 55) w.s = -55; const x = wd.x * w.s + px * w.lane, z = wd.z * w.s + pz * w.lane; w.g.position.set(x, -1.52 + w.r + Math.abs(Math.sin(t * 2.6 + w.ph)) * (.15 + wk * .6), z); w.g.rotation.x += dt * (1.2 + wk * 9) / w.r * wd.z; w.g.rotation.z -= dt * (1.2 + wk * 9) / w.r * wd.x; });
     // the windmill faces into the wind and spins with it
-    sunsetStep(dt, t, camera);
+    sunsetStep(dt, t, camera); campStep(dt, t);
     if (E.fan) { E.fanHead.rotation.y = Math.atan2(-wd.x, -wd.z); E.fan.rotation.z += dt * wk * 9; }
     if (S.hlGroup) S.hlGroup.children.forEach(g => { const u = g.userData, f = (.78 + .22 * Math.sin(t * 8 + u.ph) + (ENV.vn(t * 9 + u.ph, 1, 4) - .5) * .35) * u.a * 1.2; u.gl.material.opacity = .42 * f; u.bars.forEach(b => b.material.color.copy(u.base).multiplyScalar(.55 + .6 * f)); });
   }

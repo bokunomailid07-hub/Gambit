@@ -118,6 +118,11 @@
      file: clip name; t / sub: the caption shown in the manga tag (t omitted = the callout alone); badge: the burst badge on the tag (default 斬! for blades, BANG! for guns); start: seconds to skip (default: auto-trims leading
      silence); end: where playback stops; strike: the moment in the file that lands ON the kill (default = end of the last spoken word); gain: clip loudness. A missing or undecodable file is logged under [vox] and that capture gets foley + the badge only. */
   const CLIP_DIR = 'assets/audio/western/';
+  /* Pawn one-liners (cold, calm, deadpan). lag = seconds of silence after the Action Pose snap before the clip starts, so a short line lands right on the shot / release instead of filling the whole hold.
+     pawn_1  "Tonight's the night."  short: speech ~0.1-2.55 s, quiet room tone after it (cut at 2.7 s); a cold 0.45 s beat first, then the line ends ON the kill.
+     pawn_2  "This'll do the job. Cut you into exactly the right size pieces."  phrases .7-3.35 s and 4.55-7.15 s, a click at 0-.2 s (so playback starts at .55 s); the last word lands ON the kill. */
+  const PAWN_LINES = [{ file: 'pawn_1.mp3', t: "Tonight's the night.", start: .05, end: 2.7, strike: 2.55, lag: .45 },
+                      { file: 'pawn_2.mp3', t: "This'll do the job. Cut you into exactly the right size pieces.", start: .55, end: 7.35, strike: 7.15 }];
   const CUSTOM_CAPTURE_CLIPS = {
     // one clip per archetype (the black knight has none: foley + callout badge only)
     'white:king': [{ file: 'gunslinger_2.mp3', t: 'I like the way you die, boy.' }],
@@ -128,7 +133,9 @@
     'black:rook': [{ file: 'heavy_gunman_1.mp3', t: 'Hasta la vista, baby.', start: 5.4 }],
     'white:bishop': [{ file: 'bishop_2.mp3', t: 'Botiya nochne wala geedarr...' }],
     'black:bishop': [{ file: 'bishop_1.mp3', t: 'Hum kutton se baat nahi karte.' }],
-    'white:knight': [{ file: 'bandicam 2026-12-02 18-41-00-699.mp3', t: 'Itami wo shiranu mono ni, hontou no heiwa wa wakaran.', sub: 'Those who do not know pain cannot understand true peace.' }]
+    'white:knight': [{ file: 'bandicam 2026-12-02 18-41-00-699.mp3', t: 'Itami wo shiranu mono ni, hontou no heiwa wa wakaran.', sub: 'Those who do not know pain cannot understand true peace.' }],
+    'white:pawn': PAWN_LINES,   // both pawns share the same two cold lines; the rotation never repeats the last one
+    'black:pawn': PAWN_LINES
   };
   const CLIPS = {};   // file -> Promise<{ buf, dur, s, e, norm } | null>  (a failure is NOT cached, so a later capture retries)
   let decoder = null;
@@ -266,10 +273,10 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
     if (!(pool && pool.length && voxOn && AU.isOn())) { vlog(pool && pool.length ? 'voice not played (sound/voices off)' : 'no recorded clip for this piece', '- foley + badge only'); return 0; }
     const c = pool[pick(key + ':clip', pool.length)], data = await loadClip(c.file); if (my !== token) return 0;
     if (!data) { vlog('clip unavailable (' + c.file + ') - foley + badge only, no voice'); return 0; }
-    const r = playClip(c, data, .05, key); if (!r) return 0;
-    plan = { key, A, c, len: r.len, strikeIn: r.strikeIn, t0: r.t0, c0: clock(), token: my, el: null, V };
-    if (c.t) { plan.el = showTag(A, V, { t: c.t, sub: c.sub || '' }, r.len + .6); }
-    return Math.min(MAX_STANDOFF, r.strikeIn + .05);
+    const lag = c.lag || 0, r = playClip(c, data, .05 + lag, key); if (!r) return 0;   // lag: a short line waits a cold beat so it lands right before the kill
+    plan = { key, A, c, len: r.len, strikeIn: r.strikeIn + lag, t0: r.t0, c0: clock(), token: my, el: null, V };
+    if (c.t) { const show = () => { if (plan && plan.token === my && !plan.el) plan.el = showTag(A, V, { t: c.t, sub: c.sub || '' }, r.len + .6); }; if (lag > 0) setTimeout(show, lag * 1000); else show(); }
+    return Math.min(MAX_STANDOFF, r.strikeIn + lag + .05);
   }
   function impact(A, hs = .06) {
     const key = A && (A.team + ':' + A.type), V = VOICE[key]; if (!V) return; const k = K(), sword = A.team === 'white' && A.type !== 'pawn', my = token;
@@ -294,15 +301,11 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hud); else hud();
   document.addEventListener('vg-theme', () => { hush(); setTimeout(() => { if (document.documentElement.getAttribute('data-vg-theme') === 'western') preloadClips(); }, 50); });
-  /* ================= AMBIENCE: a lonely whistle over the desert wind =================
-     Theme 2 only. Low-to-medium wind noise (a rumble + a mid howl whose pitch and level ride the shared arena gusts, VG.WIND) with a faint synthesized cowboy
-     whistle phrase every so often, echoing off a far canyon wall. Everything sits behind a ducking gain: capture SFX and the recorded one-liners push it down and it
+  /* ================= AMBIENCE + SCORE: the desert wind under a dark, adventurous whistle theme (the score itself is below) =================
+     Theme 2 only. Low-to-medium wind noise (a rumble + a mid howl whose pitch and level ride the shared arena gusts, VG.WIND) with a synthesized cowboy
+     whistle-led score ("Dusk Gallop", see THE SCORE below) echoing off a far canyon wall. Everything sits behind a ducking gain: capture SFX and the recorded one-liners push it down and it
      swells back afterwards. It starts only while the sound is ON and Theme 2 is showing, and fades out and stops the moment Theme 1 (or mute) takes over. */
   const AMB = { on: false, g: null, duck: null, n: null, wt: 0, tick: 0, whistleAt: 0 };
-  const PHRASES = [   // (midi note, beats): D minor pentatonic, a slow Western call; a 0 note is a rest
-    [[81, 1.5], [79, .5], [77, 1], [74, 3]], [[74, .75], [77, .75], [79, 1.5], [77, .5], [74, .5], [72, 3]],
-    [[86, 1.5], [84, .5], [81, 1], [79, .5], [77, .5], [74, 3.2]], [[79, 1], [81, 1], [84, 2], [81, .5], [79, .5], [77, 3]],
-    [[74, 1], [79, 1], [81, 1.5], [86, 2.5], [84, 1], [81, 3]]];
   const mf = m => 440 * Math.pow(2, (m - 69) / 12);
   function ambDuck(depth = .5, hold = 1.2) {
     if (!AMB.on || !AMB.duck) return; const k = K(), c = k && k.ctx; if (!c) return; const t = c.currentTime, g = AMB.duck.gain;
@@ -317,30 +320,87 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
     const lo = src(190, .6, 'lowpass'), mid = src(620, 1.4, 'bandpass'), hi = src(2300, .8, 'bandpass');   // rumble, howl, sand hiss
     const wh = c.createGain(); wh.gain.value = 1; const dl = c.createDelay(1.2); dl.delayTime.value = .46; const fb = c.createGain(); fb.gain.value = .38; const dlp = c.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 2200;
     wh.connect(out); wh.connect(dl); dl.connect(dlp); dlp.connect(fb); fb.connect(dl); dlp.connect(out);   // canyon echo
-    AMB.n = { lo, mid, hi, wh, src: [lo.s, mid.s, hi.s], dl };
-    AMB.whistleAt = c.currentTime + 4 + Math.random() * 4; AMB.wt = 0;
+    const mus = c.createGain(); mus.gain.value = .65; mus.connect(out); const send = c.createGain(); send.gain.value = .22; mus.connect(send); send.connect(dl);   // the score bus (drone, bass, drums, guitar) with a light send into the canyon echo
+    AMB.n = { lo, mid, hi, wh, mus, src: [lo.s, mid.s, hi.s], dl };
+    MUS.t = c.currentTime + .4; MUS.bar = 0; MUS.prev = ''; MUS.last = 0; MUS.boost = false;
     AMB.tick = setInterval(ambTick, 120);
   }
-  function whistle(c, wh) {   // one phrase: portamento between notes, delayed vibrato, a breathy edge
-    const ph = PHRASES[Math.floor(Math.random() * PHRASES.length)], beat = .62 + Math.random() * .14, shift = [0, -2, 2, -5][Math.floor(Math.random() * 4)]; let t = c.currentTime + .05, last = 0;
-    ph.forEach(([m, b], i) => {
-      const f = mf(m + shift), dur = b * beat, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter(), v = c.createOscillator(), vg = c.createGain();
-      o.type = 'sine'; o2.type = 'triangle'; lp.type = 'lowpass'; lp.frequency.value = 3400;
-      o.frequency.setValueAtTime(last || f * .97, t); o.frequency.exponentialRampToValueAtTime(f, t + .07); o2.frequency.value = f * 2.002;
-      v.frequency.value = 5.1 + Math.random() * .8; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(f * .0045, t + Math.min(.45, dur * .7)); v.connect(vg); vg.connect(o.frequency);
-      const tail = i === ph.length - 1 ? 1.1 : .09, pk = .07 * (.85 + .15 * Math.sin(i * 1.9));
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(pk, t + .09); g.gain.setValueAtTime(pk, t + dur - .06); g.gain.linearRampToValueAtTime(0, t + dur + tail);
-      const o2g = c.createGain(); o2g.gain.value = .07; o2.connect(o2g); o2g.connect(lp); o.connect(lp); lp.connect(g); g.connect(wh);
-      [o, o2, v].forEach(x => { x.start(t); x.stop(t + dur + tail + .1); });
-      const nz = c.createBufferSource(), nf = c.createBiquadFilter(), ng = c.createGain(); nz.buffer = K().noiseBuf; nz.loop = true; nf.type = 'bandpass'; nf.frequency.value = f * 1.6; nf.Q.value = 3; ng.gain.setValueAtTime(0, t); ng.gain.linearRampToValueAtTime(.012, t + .08); ng.gain.linearRampToValueAtTime(0, t + dur + tail * .5); nz.connect(nf); nf.connect(ng); ng.connect(wh); nz.start(t, Math.random()); nz.stop(t + dur + tail + .1);
-      last = f; t += dur;
-    });
-    return ph.reduce((s, x) => s + x[1] * beat, 0);
+  /* ================= THE SCORE: "Dusk Gallop" =================
+     A dark, adventurous Western theme in A minor / E phrygian-dominant at 92 BPM, built entirely from Web Audio (no samples): a brooding low drone, a deep heartbeat tom, a galloping palm-muted
+     bass-and-chug figure (the Morricone / Leone ride), twangy baritone-guitar plucks drenched in the canyon echo, and the lead: a lonely, breathy cowboy whistle that scoops into its notes and
+     rides a delayed vibrato. Chords per bar: Am | G | F | E (the Andalusian descent that ends on the tense dominant), eight bars per phrase. Each phrase is either BROODING (drone, heartbeat, sparse
+     twang, the slow "Lonesome" whistle line) or GALLOPING (the full ride with "The Call" or "The Chase" on whistle), so the score breathes instead of looping. Everything runs through the ambience
+     bus below, so the capture SFX and the recorded one-liners duck it exactly as they did the old whistle. */
+  const BPM = 92, SPB = 60 / BPM, BAR = 4 * SPB;
+  const PROG = [[45, 'm'], [43, 'M'], [41, 'M'], [40, 'M']];   // bass roots (A2 G2 F2 E2) and chord quality, repeated across the 8-bar phrase
+  const TRI = { m: [0, 3, 7], M: [0, 4, 7] };
+  // whistle lines: [midi, beats] per bar, 8 bars each; a 0 is a rest. Range A4..E6 (a whistle's natural register).
+  const LINES = {
+    call: [[[0, 1], [76, 1], [81, 1.5], [79, .5]], [[76, 2], [74, 1], [71, 1]], [[72, 1], [77, 1.5], [76, .5], [72, 1]], [[71, 1], [76, 1], [80, 2]],
+           [[0, .5], [81, .5], [84, 1.5], [83, .5], [81, 1]], [[79, 1], [76, 1], [74, 2]], [[72, 1.5], [74, .5], [77, 1], [76, 1]], [[76, .75], [80, .75], [83, 1.5], [0, 1]]],
+    lone: [[[81, 3], [79, 1]], [[76, 2], [79, 2]], [[77, 3], [76, 1]], [[80, 4]], [[0, 1], [84, 2], [81, 1]], [[83, 1.5], [79, .5], [76, 2]], [[77, 1], [72, 1], [77, 2]], [[80, 2], [76, 2]]],
+    chase: [[[76, .5], [76, .5], [81, 1], [79, .5], [76, .5], [72, 1]], [[74, .5], [74, .5], [79, 1], [76, .5], [74, .5], [71, 1]], [[72, .5], [72, .5], [77, 1], [76, .5], [72, .5], [69, 1]], [[71, .5], [76, .5], [80, 1], [83, 1], [80, 1]],
+            [[81, 1.5], [84, .5], [88, 1], [84, 1]], [[83, 1], [79, 1], [76, 1], [79, 1]], [[84, 1], [81, 1], [77, 1], [72, 1]], [[80, 1.5], [83, .5], [80, 1], [0, 1]]]
+  };
+  const noiseSrc = (c, dest, t, f, q, type, dur, vel) => { const k = K(), s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); s.buffer = k.noiseBuf; fl.type = type; fl.frequency.value = f; fl.Q.value = q; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + dur); s.connect(fl); fl.connect(g); g.connect(dest); s.start(t, Math.random()); s.stop(t + dur + .05); };
+  function tom(c, dest, t, vel, f0 = 105) {   // a deep floor-tom / taiko thump: a pitch-dropping sine and a soft skin noise burst
+    const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f0 * 1.7, t); o.frequency.exponentialRampToValueAtTime(f0 * .5, t + .24); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .5, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + .5);
+    o.connect(g); g.connect(dest); o.start(t); o.stop(t + .55); noiseSrc(c, dest, t, 420, .8, 'lowpass', .07, vel * .25);
+  }
+  function bassHit(c, dest, t, m, dur, vel) {   // a round, muted plucked bass
+    const f = mf(m), o = c.createOscillator(), o2 = c.createOscillator(), og = c.createGain(), lp = c.createBiquadFilter(), g = c.createGain(); o.type = 'sine'; o2.type = 'triangle'; o.frequency.value = f; o2.frequency.value = f * 2; og.gain.value = .22; lp.type = 'lowpass'; lp.frequency.value = 520;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .2, t + .006); g.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(lp); o2.connect(og); og.connect(lp); lp.connect(g); g.connect(dest); o.start(t); o2.start(t); o.stop(t + dur + .05); o2.stop(t + dur + .05);
+  }
+  function chug(c, dest, t, m, vel) {   // a palm-muted rhythm guitar chug: a short, dark sawtooth stab
+    const f = mf(m), o = c.createOscillator(), lp = c.createBiquadFilter(), g = c.createGain(); o.type = 'sawtooth'; o.frequency.value = f; lp.type = 'lowpass'; lp.Q.value = 1.4; lp.frequency.setValueAtTime(f * 5, t); lp.frequency.exponentialRampToValueAtTime(f * 1.3, t + .1);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .05, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + .13); o.connect(lp); lp.connect(g); g.connect(dest); o.start(t); o.stop(t + .17);
+  }
+  function twang(c, dests, t, m, dur, vel) {   // a reverb-soaked baritone-guitar pluck: a bright saw + square that closes down, a tiny pitch scoop on the attack
+    const f = mf(m), o = c.createOscillator(), o2 = c.createOscillator(), o2g = c.createGain(), lp = c.createBiquadFilter(), g = c.createGain(); o.type = 'sawtooth'; o2.type = 'square'; o2g.gain.value = .35; o2.frequency.value = f * 1.004;
+    o.frequency.setValueAtTime(f * .985, t); o.frequency.linearRampToValueAtTime(f, t + .05); lp.type = 'lowpass'; lp.Q.value = 2.2; lp.frequency.setValueAtTime(f * 6, t); lp.frequency.exponentialRampToValueAtTime(Math.max(260, f * 1.1), t + dur * .8);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .07, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(lp); o2.connect(o2g); o2g.connect(lp); lp.connect(g); dests.forEach(d => g.connect(d)); o.start(t); o2.start(t); o.stop(t + dur + .05); o2.stop(t + dur + .05);
+  }
+  function drone(c, dest, t, m, dur) {   // the low pad under the chord: root, fifth and octave, a slow swell, a dark lowpass
+    [m, m + 7, m + 12].forEach((mm, i) => { const o = c.createOscillator(), lp = c.createBiquadFilter(), g = c.createGain(); o.type = 'sawtooth'; o.frequency.value = mf(mm); o.detune.value = (i - 1) * 6; lp.type = 'lowpass'; lp.frequency.value = 300; lp.Q.value = .7;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.024 - i * .005, t + .9); g.gain.setValueAtTime(.024 - i * .005, t + dur - .1); g.gain.linearRampToValueAtTime(0, t + dur + .9); o.connect(lp); lp.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 1); });
+  }
+  function whNote(c, wh, t, m, dur, last, tail) {   // one whistle note: a scoop up from the previous pitch, delayed vibrato, a breathy edge
+    const f = mf(m), o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter(), v = c.createOscillator(), vg = c.createGain();
+    o.type = 'sine'; o2.type = 'triangle'; lp.type = 'lowpass'; lp.frequency.value = 3600; o.frequency.setValueAtTime(last || f * .95, t); o.frequency.exponentialRampToValueAtTime(f, t + (last ? .06 : .1)); o2.frequency.value = f * 2.002;
+    v.frequency.value = 5.2 + Math.random() * .6; vg.gain.setValueAtTime(0, t); vg.gain.setValueAtTime(0, t + .18); vg.gain.linearRampToValueAtTime(f * .0055, t + Math.min(.6, dur * .8)); v.connect(vg); vg.connect(o.frequency);
+    const pk = .11; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(pk, t + .06); g.gain.setValueAtTime(pk, t + Math.max(.07, dur - .08)); g.gain.linearRampToValueAtTime(0, t + dur + tail);
+    const o2g = c.createGain(); o2g.gain.value = .08; o2.connect(o2g); o2g.connect(lp); o.connect(lp); lp.connect(g); g.connect(wh); [o, o2, v].forEach(x => { x.start(t); x.stop(t + dur + tail + .1); });
+    noiseSrc(c, wh, t, f * 1.6, 3, 'bandpass', Math.min(dur + tail * .5, 1.6), .016);
+    return f;
+  }
+  const MUS = { t: 0, bar: 0, mode: 'brood', line: 'lone', last: 0, prev: '', boost: false };
+  function nextPhrase() {   // brooding and galloping phrases alternate with a little chance: never two brooding in a row at the start, and the same line is never played twice running
+    const gallop = MUS.prev === '' ? false : MUS.mode === 'brood' ? true : Math.random() < .55;
+    MUS.mode = gallop ? 'gallop' : 'brood'; const pool = gallop ? ['call', 'chase'] : ['lone']; let l = pool[Math.floor(Math.random() * pool.length)]; if (l === MUS.line && pool.length > 1) l = pool.find(x => x !== l); MUS.line = l; MUS.prev = MUS.mode;
+  }
+  function schedBar(c, t0) {
+    const n = AMB.n; if (!n) return; if (MUS.boost) { MUS.boost = false; MUS.bar = 0; MUS.prev = 'x'; MUS.mode = 'brood'; }
+    if (MUS.bar === 0) nextPhrase();
+    const b = MUS.bar, [root, q] = PROG[b % 4], tri = TRI[q], gal = MUS.mode === 'gallop', mus = n.mus, echo = [mus, n.wh];
+    drone(c, mus, t0, root + 12, BAR);
+    if (gal) {   // the gallop: bass + chug on the long-short-short figure of every beat, the tom on each beat, offbeat rim ticks, a tom fill on the last bar's last beat
+      for (let beat = 0; beat < 4; beat++) [[0, 1], [.5, .5], [.75, .72]].forEach(([o, vel]) => { const t = t0 + (beat + o) * SPB; bassHit(c, mus, t, root, .2, vel * (beat === 0 && o === 0 ? 1.15 : 1)); chug(c, mus, t, root + 12, vel); });
+      [0, 1, 2, 3].forEach(beat => tom(c, mus, t0 + beat * SPB, beat % 2 ? .42 : .7)); [1, 3].forEach(beat => noiseSrc(c, mus, t0 + (beat + .5) * SPB, 2100, 4, 'bandpass', .05, .06));
+      if (b === 7) [[3, .9], [3.5, .6], [3.75, .75]].forEach(([beat, v], i) => tom(c, mus, t0 + beat * SPB, v, 90 - i * 6));
+      [0, 1.5, 3].forEach((beat, i) => twang(c, echo, t0 + beat * SPB, root + 24 + tri[i % 3] + (i === 2 ? 12 : 0), 1.1, i === 0 ? 1 : .7));
+    } else {   // brooding: a long low bass note, the heartbeat tom, and sparse twang
+      bassHit(c, mus, t0, root, BAR * .9, .9); tom(c, mus, t0, .55, 80); tom(c, mus, t0 + 2 * SPB, .32, 80); if (b % 2) tom(c, mus, t0 + 2.5 * SPB, .22, 80);
+      twang(c, echo, t0, root + 24, 1.8, .8); if (b % 2 === 0) twang(c, echo, t0 + 2.5 * SPB, root + 24 + tri[2], 1.5, .55);
+    }
+    // the whistle line for this bar
+    let tt = t0; LINES[MUS.line][b].forEach(([m, beats], i, arr) => { const dur = beats * SPB; if (m) { const rest = i === arr.length - 1 && b % 4 === 3 ? 1.2 : .12; MUS.last = whNote(c, n.wh, tt, m, dur, MUS.last, rest); } else MUS.last = 0; tt += dur; });
+    if (b === 7) MUS.last = 0; MUS.bar = (b + 1) % 8;
   }
   function ambTick() {
     const k = K(), c = k && k.ctx; if (!AMB.on || !c || !AMB.n) return; const WD = VG.WIND || { k: .15, gust: 0 }, t = c.currentTime, n = AMB.n;
     n.lo.g.gain.setTargetAtTime(.2 + .5 * WD.k, t, .3); n.mid.g.gain.setTargetAtTime(.035 + .3 * WD.gust * WD.gust + .12 * WD.k, t, .25); n.mid.fl.frequency.setTargetAtTime(430 + 720 * WD.gust, t, .3); n.hi.g.gain.setTargetAtTime(.01 + .075 * WD.gust, t, .3);
-    if (c.currentTime >= AMB.whistleAt) { const len = whistle(c, n.wh); AMB.whistleAt = c.currentTime + len + 9 + Math.random() * 13; }
+    if (MUS.t < c.currentTime - .2) MUS.t = c.currentTime + .1;   // (resumed after a stall: restart the bar grid)
+    while (MUS.t < c.currentTime + 1.6) { schedBar(c, MUS.t); MUS.t += BAR; }   // look-ahead scheduler: each bar's notes are queued on the audio clock about 1.6 s early
   }
   function ambStop() {
     if (!AMB.on) return; AMB.on = false; clearInterval(AMB.tick); clearTimeout(AMB.dt); const k = K(), c = k && k.ctx, n = AMB.n, g = AMB.g; AMB.n = null; AMB.g = null; AMB.duck = null;
@@ -350,7 +410,7 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
   function ambWant() { return AU.isOn() && document.documentElement.getAttribute('data-vg-theme') === 'western' && !document.hidden; }
   setInterval(() => { const want = ambWant(); if (want && !AMB.on) ambStart(); else if (!want && AMB.on) ambStop(); }, 500);
   document.addEventListener('vg-theme', e => { if (e.detail !== 'western') ambStop(); });
-  VG.ambience = { get on() { return AMB.on; }, start: ambStart, stop: ambStop, duck: ambDuck, whistleNow() { if (AMB.on) AMB.whistleAt = 0; } };
+  VG.ambience = { get on() { return AMB.on; }, start: ambStart, stop: ambStop, duck: ambDuck, whistleNow() { if (AMB.on) MUS.boost = true; }, score: MUS } ;   // whistleNow(): the next bar starts a fresh galloping phrase
 
   VG.vox = { cue, impact, finish: impact, hush, setClock: f => { clock = f || (() => { const k = K(); return k && k.ctx ? k.ctx.currentTime : 0; }); }, setOn, get on() { return voxOn; }, VOICE, CUSTOM_CAPTURE_CLIPS, preloadClips, loadClip, selfTest, synthVoice: false };
 })();

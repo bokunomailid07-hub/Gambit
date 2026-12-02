@@ -97,15 +97,15 @@
     await react(A, V, o);
   }
 
-  /* ================= VICTIM AFTERMATH: how the target goes down depends on what hit it (all-ages: no blood, and the victim never makes a sound) =================
-     gun       standard gunfire: flinch, clutch the chest, hunch and stagger, fold forward and collapse
-     heavy     shotgun / sniper / launcher: launched along the shot vector (airtime), lands, slides and settles
-     blade     saber / blades / xiphos: clutch the struck zone, stagger to a knee, topple onto the wounded side
-     pierce    bow: a sharp pinned jerk backwards, a held stagger, then collapse onto the back
-     obliterate  ONLY when a King or Bishop lands the kill: no body collapse, the target bursts to light at once
-     every path ends in the sparkle dissolve. */
-  const FXK = { 'black:king': 'obliterate', 'white:king': 'obliterate', 'black:bishop': 'obliterate', 'white:bishop': 'obliterate', 'black:pawn': 'gun', 'black:queen': 'heavy', 'black:rook': 'heavy', 'black:knight': 'heavy', 'white:queen': 'blade', 'white:rook': 'blade', 'white:knight': 'blade', 'white:pawn': 'pierce' };
-  const ZONE = { 'white:queen': 'neck', 'white:rook': 'shoulder', 'white:knight': 'neck' };   // every blade now cuts at neck / collar height
+  /* ================= VICTIM AFTERMATH: how the target goes down depends on what struck it (all-ages: no blood, and the victim never makes a sound) =================
+     SWORD + ARROW (every white attacker)  kneel: sparkle burst at the strike, clutch the struck neck / chest and stagger, drop onto BOTH knees (pelvis lowers, torso slumps forward),
+                                           tip forward onto the face, hold ~.5 s, then fade away in gentle dispersing sparkles
+     GUNSHOT (every black attacker)        backfall: muzzle flash + impact sparkles, the chest snaps back with the arms flailing, the body is driven backward and falls flat on its back
+                                           (heavy = a longer airborne knock-back for the shotguns and the launcher; revolvers / rifle / SMG fall with a crisp staggered back-fall), hold ~.5 s, then fade
+     Nothing disintegrates instantly any more: every regular kill ends in the slow sparkle fade (SPK.dissolve) after the body has come to rest. */
+  const FXK = { 'white:king': 'kneel', 'white:queen': 'kneel', 'white:rook': 'kneel', 'white:bishop': 'kneel', 'white:knight': 'kneel', 'white:pawn': 'kneel',
+                'black:king': 'backfall', 'black:queen': 'backfall', 'black:rook': 'heavy', 'black:bishop': 'heavy', 'black:knight': 'heavy', 'black:pawn': 'backfall' };
+  const ZONE = { 'white:king': 'neck', 'white:queen': 'neck', 'white:rook': 'neck', 'white:bishop': 'neck', 'white:knight': 'neck', 'white:pawn': 'chest' };   // every blade cuts at neck / collar height; the arrow lands in the chest
   const UPV = v3(0, 1, 0), BOARD = 4.3;
   const hitFrame = (A, V) => {   // world direction of the hit (attacker -> victim) in the victim's own frame (+z forward, +x its left)
     const yaw = V.yaw || 0, d = V.pos.clone().sub(A.pos).setY(0); if (d.lengthSq() < 1e-6) d.set(Math.sin(yaw + PI), 0, Math.cos(yaw + PI)); d.normalize();
@@ -121,39 +121,39 @@
     return ws > 0 ? { L: near, R: { p: far.p.clone().setX(-Math.abs(far.p.x) * .6 - .03), d: far.d, r: 0, two: 0 } } : { R: near, L: { p: far.p.clone().setX(Math.abs(far.p.x) * .6 + .03), d: far.d, r: 0, two: 0 } };
   };
   async function react(A, V, o = {}) {
-    const key = A.team + ':' + A.type, kind = o.fx || FXK[key] || 'gun', F = hitFrame(A, V), ws = Math.random() < .5 ? -1 : 1, dist = o.dist || .5, cg = V.ch.group;
+    const key = A.team + ':' + A.type, kind = o.fx || FXK[key] || 'backfall', F = hitFrame(A, V), ws = Math.random() < .5 ? -1 : 1, cg = V.ch.group, yaw = V.yaw || 0, fwd = v3(Math.sin(yaw), 0, Math.cos(yaw));
     const dust = (k = 1) => SFX.dust(V.pos.clone().setY(.05), { n: Math.round(5 * k), size: .38, up: .14, spread: .4 * k, life: .8 });   // a puff of boards-dust where the body lands (silent)
+    const lay = (fx, fz, dur, th = 1.5, e = ease.i) => tw(dur, p => tilt(V, fx, fz, th * p), e);
+    // arms thrown out from the impact: the hands wobble outward-and-up (all-ages comic flail, no sound)
+    const flail = (dur, amp = 1) => tw(dur, p => { const k = Math.sin(p * PI * 4.5) * .06 * amp * (1 - .5 * p), P = V.pose; P.R.p.set(-.3 - k * .6, .12 + k, .03); P.L.p.set(.3 + k * .6, .12 - k, .03); P.R.d.set(-.85, .4 + k * 2, .12).normalize(); P.L.d.set(.85, .4 - k * 2, .12).normalize(); P.R.two = P.L.two = 0; }, ease.lin);
+    // the gentle ending shared by every kill: a soft dispersing sparkle wash while the resting body fades smoothly away
+    const fade = at => { SPK.burst(at, { n: 34, spread: 1.2, up: 1.6, life: 1.4, size: .11, g: .3, cols: o.cols }); return SPK.dissolve(V, { dur: 1.0, cols: o.cols }); };
     V.stag = 0; V.noRun = 1; ensure(V);
-    const lay = (fx, fz, dur, th = 1.5, e = ease.i) => tw(dur, p => tilt(V, fx, fz, th * p), e), rel = () => poseTo(V, { R: 'rest', L: 'rest' }, .25);
     try {
-      if (kind === 'obliterate') {
-        SPK.burst(body(V, .55), { n: 120, spread: 4, up: 3.4, life: 1.3, size: .2, g: 1.2, cols: o.cols }); X.ring(V.pos, 'white', .15, 3.2, .5, .1);
-        await Promise.all([slideTo(V, F.d, .18, .3), SPK.dissolve(V, { dur: .75, obliterate: true, cols: o.cols })]);
-      } else if (kind === 'gun') {
-        await Promise.all([poseTo(V, clutch('chest', ws), .1, ease.o), bodyTo(V, { crouch: .28, lean: .3, twist: ws * .15 }, .14, ease.o), slideTo(V, F.d, .3, .22)]);   // flinch, clutch
-        await Promise.all([bodyTo(V, { crouch: .6, lean: .5 }, .26, ease.io), slideTo(V, F.d, .15, .26, ease.io)]);                                           // hunch and stagger
-        const fx = -F.fx + ws * .55, fz = -F.fz;
-        await Promise.all([lay(fx, fz, .36), bodyTo(V, { crouch: .3, lean: 0 }, .36), tw(.36, p => { V.stag = .7 * p; })]); dust(1); await wait(.12);       // fold forward and collapse
-        await SPK.dissolve(V, { dur: .85 });
-      } else if (kind === 'heavy') {
-        const D = .75 + dist * .9, air = .48 + dist * .12, hmax = .28 + dist * .22;
-        tw(.12, p => { V.stag = p; });
-        await Promise.all([slideTo(V, F.d, D, air, ease.o), tw(air, p => { V.zx = hmax * 4 * p * (1 - p); tilt(V, F.fx, F.fz, .3 + 1.2 * ease.i(p)); })]);   // airtime along the shot vector
-        V.zx = 0; tilt(V, F.fx, F.fz, 1.5); dust(1.6);
-        await Promise.all([slideTo(V, F.d, .3 + dist * .18, .4), tw(.4, p => { tilt(V, F.fx, F.fz, 1.5 - .09 * Math.sin(p * PI)); V.stag = 1 - p; })]); await wait(.14);   // slide and settle
-        await SPK.dissolve(V, { dur: .85 });
-      } else if (kind === 'blade') {
-        const zone = o.zone || ZONE[key] || 'ribs';
-        await Promise.all([poseTo(V, clutch(zone, ws), .1, ease.o), bodyTo(V, { crouch: .3, lean: .26, twist: ws * .25 }, .15, ease.o), slideTo(V, F.d, .3, .2)]);   // clutch the struck zone
-        await Promise.all([bodyTo(V, { crouch: .75, lean: .36 }, .36, ease.io), slideTo(V, F.d, .08, .36, ease.io)]); await wait(.14);                             // stagger to a knee
-        await Promise.all([lay(ws, .35, .42), bodyTo(V, { crouch: .25, lean: 0 }, .42)]); dust(1); await wait(.1);                                                // topple onto the wounded side
-        await SPK.dissolve(V, { dur: .85 });
-      } else {   // pierce: pinned
-        await Promise.all([slideTo(V, F.d, .7, .12), poseTo(V, clutch('chest', ws), .1, ease.o), tw(.12, p => { tilt(V, F.fx, F.fz, .3 * p); })]);
-        await Promise.all([bodyTo(V, { crouch: .2, lean: -.1 }, .3), tw(.3, p => { tilt(V, F.fx, F.fz, .3 + .08 * Math.sin(p * 9)); })]);                         // held, pinned stagger
-        await lay(F.fx, F.fz, .4, 1.5); dust(1.2); await wait(.12); await SPK.dissolve(V, { dur: .85 });
+      if (kind === 'kneel') {   // SWORD / ARROW: clutch + stagger -> both knees -> face-first -> hold -> fade
+        const zone = o.zone || ZONE[key] || 'neck';
+        await Promise.all([poseTo(V, clutch(zone, ws), .1, ease.o), bodyTo(V, { crouch: .3, lean: .24, twist: ws * .2, chestPitch: .12 }, .14, ease.o), slideTo(V, F.d, .3, .26), tw(.26, p => { V.stag = .45 * Math.sin(p * PI); })]);   // the cut lands: clutch the neck / chest and stagger a step
+        await wait(.1);
+        await Promise.all([tw(.6, p => { V.kneel = p; }, ease.io), bodyTo(V, { crouch: 0, lean: .5, twist: ws * .1, chestPitch: .18 }, .6, ease.io), slideTo(V, F.d, .06, .6, ease.io)]);   // pelvis lowers, shins fold under, down onto both knees, torso slumping
+        dust(.8); await wait(.28);                                                                                                                                                  // kneeling and slumped, hands still at the wound
+        const slack = { R: { p: v3(-.2, 0, .16), d: v3(0, -1, .15).normalize(), r: 0, two: 0 }, L: { p: v3(.2, 0, .16), d: v3(0, -1, .15).normalize(), r: 0, two: 0 } };
+        await Promise.all([tw(.55, p => { V.prone = p; }, ease.i), poseTo(V, slack, .45), bodyTo(V, { lean: .32, chestPitch: .0, twist: 0 }, .55, ease.io)]);                       // tips forward onto the face
+        dust(1.2); await wait(.5);                                                                                                                                                  // lies face-down on the square
+        await fade(V.pos.clone().addScaledVector(fwd, .35).setY(.22));
+      } else {   // GUNSHOT: chest snaps back, arms flail -> driven backward -> flat on the back -> hold -> fade (heavy = launcher / shotguns throw the body further)
+        const heavy = kind === 'heavy', D = heavy ? 1.1 : .5, air = heavy ? .56 : .36;
+        await Promise.all([bodyTo(V, { lean: -.42, chestPitch: -.3, crouch: 0, twist: ws * .12 }, .1, ease.o), poseTo(V, { R: { p: v3(-.3, .14, .03), d: v3(-.85, .4, .12).normalize(), r: 0, two: 0 }, L: { p: v3(.3, .14, .03), d: v3(.85, .4, .12).normalize(), r: 0, two: 0 } }, .09, ease.o),
+                           slideTo(V, F.d, heavy ? .4 : .2, .12), tw(.12, p => { V.stag = p; })]);                                                                                      // the kinetic jolt: chest arches back, arms thrown out
+        if (!heavy) await Promise.all([flail(.2, 1), tw(.2, p => { tilt(V, F.fx, F.fz, .22 * ease.o(p)); }, ease.o), slideTo(V, F.d, .2, .2)]);                                            // a crisp backward stagger step
+        await Promise.all([slideTo(V, F.d, D, air, ease.o), flail(air, 1.2),
+                           tw(air, p => { V.zx = (heavy ? .4 : .08) * 4 * p * (1 - p); tilt(V, F.fx, F.fz, (heavy ? .3 : .22) + (1.5 - (heavy ? .3 : .22)) * ease.i(p)); })]);                 // loses footing, driven backward and down
+        V.zx = 0; tilt(V, F.fx, F.fz, 1.5); dust(heavy ? 1.8 : 1.2); shake(heavy ? .3 : .15);
+        await Promise.all([bodyTo(V, { lean: 0, chestPitch: 0, twist: 0 }, .3, ease.o), tw(.4, p => { tilt(V, F.fx, F.fz, 1.5 - .07 * Math.sin(p * PI)); V.stag = 1 - p; }), slideTo(V, F.d, heavy ? .3 : .1, .4),
+                           poseTo(V, { R: { p: v3(-.42, .04, .05), d: v3(-1, 0, .1).normalize(), r: 0, two: 0 }, L: { p: v3(.42, .04, .05), d: v3(1, 0, .1).normalize(), r: 0, two: 0 } }, .3)]);   // lands flat, arms slack
+        await wait(.5);                                                                                                                                                              // ground hold
+        await fade(V.pos.clone().addScaledVector(F.d, .55).setY(.2));
       }
-    } finally { cg.quaternion.identity(); cg.position.set(0, 0, 0); V.zx = 0; V.stag = 0; }
+    } finally { cg.quaternion.identity(); cg.position.set(0, 0, 0); V.zx = 0; V.stag = 0; V.kneel = 0; V.prone = 0; }
   }
   // calm finisher hold, the camera eases back, weapons lowered, a composed walk onto the square
   async function aftermath(A, B, back, o = {}) {
@@ -316,20 +316,46 @@
   }
   // the composed Samurai follow-through: blade held out past the target, weight settled low, a still beat before the guard comes down
   async function samuraiHold(A, t = .35) { await bodyTo(A, { lunge: .5, crouch: .3, lean: .08, twist: .45 }, .22, ease.o); await wait(t); }
-  // Hooded Elf Archer (white pawn): arrow nocked, the bow drawn slowly to full with the elbow lifting back and the string creaking, a long held breath, one release
+  // a glowing bolt of light with a comet tail: shaft + head + additive halo, shedding sparkles all the way; cb fires on arrival (owns and frees all its GPU resources)
+  let _halo = null;
+  function glowArrow(p0, p1, dur, col, cb) {
+    const T = X.T, c = new T.Color(col), hot = c.clone().lerp(new T.Color('#ffffff'), .55).multiplyScalar(3.2), glow = c.clone().multiplyScalar(3.6);
+    if (!_halo) { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 30); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.3, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); _halo = new T.CanvasTexture(cv); _halo.encoding = T.sRGBEncoding; }
+    const g = new T.Group(), mb = k => new T.MeshBasicMaterial({ color: k, transparent: true, blending: T.AdditiveBlending, depthWrite: false });
+    const shaft = new T.Mesh(new T.CylinderGeometry(.012, .012, .62, 6), mb(hot)), head = new T.Mesh(new T.ConeGeometry(.04, .13, 6), mb(hot)), tail = new T.Mesh(new T.ConeGeometry(.05, 1.5, 8, 1, true), mb(glow));
+    shaft.rotation.x = head.rotation.x = Math.PI / 2; head.rotation.x = Math.PI / 2; head.position.z = .37; tail.rotation.x = -Math.PI / 2; tail.position.z = -1.05; tail.material.opacity = .55; tail.material.side = T.DoubleSide;
+    const halo = new T.Sprite(new T.SpriteMaterial({ map: _halo, color: glow, blending: T.AdditiveBlending, transparent: true, depthWrite: false })); halo.scale.setScalar(.7); halo.position.z = .3;
+    g.add(shaft, head, tail, halo); g.position.copy(p0); X.scene.add(g); const dir = p1.clone().sub(p0).normalize(); g.quaternion.setFromUnitVectors(v3(0, 0, 1), dir); let acc = 0;
+    X.addFx({ max: dur, upd: (dt, k) => {
+      g.position.lerpVectors(p0, p1, Math.min(1, k * k * .35 + k * .65)); halo.scale.setScalar(.55 + .25 * Math.sin(k * 40)); tail.material.opacity = .55 * (1 - .4 * k);
+      acc += dt; if (acc > .012) { acc = 0; SPK.burst(g.position.clone(), { n: 3, cols: [col, '#ffffff'], spread: .35, up: .1, life: .45, size: .09, g: .3 }); }
+    }, done: () => { X.scene.remove(g); [shaft, head, tail].forEach(m => { m.geometry.dispose(); m.material.dispose(); }); halo.material.dispose(); cb && cb(); } });
+  }
+  // Hooded Elf Archer (white pawn), Hawkeye style: a slow, held draw; arrow one (emerald) streaks in; the hand snaps to the quiver, re-nocks and re-draws in a blink;
+  // arrow two (gold-white) flies a heartbeat later and lands the kill with the full impact, then the usual kneel and fade
   async function archer(A, V, B) {
     await closeIn(A, V, 2.7); await lockOn(A, V, .45);   // calm approach first, weapons relaxed; the engagement (lock-on + combat pose) only starts at striking range
-    A.nock = 1; A.strung = 1; A.draw = 0; A.elbowR = 0;
-    const ramp = tw(.14 + .6, p => { const k = ease.io(p); A.draw = k; A.elbowR = .9 * k; });   // the draw swells through the snap and the tension hold
+    const COL = ['#bff5c8', '#ffd36a', '#5be7ff', '#ff9ad6'], E1 = '#5dffa0', E2 = '#ffe08a';
+    A.nock = 1; A.strung = 1; A.draw = 0; A.elbowR = 0; A.glow = 0;
+    const ramp = tw(.14 + .6, p => { const k = ease.io(p); A.draw = k; A.elbowR = .9 * k; A.glow = k; });   // the draw swells and the arrowhead heats up through the snap and the tension hold
     const back = await actionPose(A, V, { R: 'draw', L: 'aim' }, { stance: 1, crouch: .2, lean: -.04, twist: -.3 }, { hold: .55, after: .06, snd: () => AW.bowDraw(.7) });
     await ramp;
-    const m = A.ch.muzzle('R') || body(A, .62), tp = body(V, .6);
-    A.nock = 0; A.strung = 0; A.draw = 0;   // release: the string snaps back and vibrates
-    AW.twang(1); AW.arrowWhoosh(1); SPK.tracer(m, tp, '#bff5c8', .03); shake(.1);
-    poseTo(A, { R: 'release' }, .06, ease.o); tw(.4, p => { A.elbowR = .9 * (1 - ease.o(p)); });
-    await wait(.07); phase(2);
-    await connect(A, V, { at: tp, size: 1, hs: 55, dist: .5, cols: ['#bff5c8', '#ffd36a', '#5be7ff', '#ff9ad6'], snd: () => AW.thunk(1) });
-    A.elbowR = 0; await aftermath(A, B, back, { hold: .4 });
+    const loose = (col, tp, dur, cb) => { const m = A.ch.muzzle('R') || body(A, .62); A.nock = 0; A.strung = 0; A.draw = 0; AW.twang(1); AW.arrowWhoosh(1); SPK.muzzle(m, tp.clone().sub(m).normalize(), col, .7); glowArrow(m, tp, dur, col, cb); shake(.1);
+      poseTo(A, { R: 'release' }, .05, ease.o); tw(.3, p => { A.elbowR = .9 * (1 - ease.o(p)); }); };
+    // arrow one: lands at the chest and rocks the target back a step (not the kill)
+    const t1 = body(V, .5); let hit1; const landed = new Promise(r => { hit1 = r; });
+    loose(E1, t1, .13, () => { SPK.impact(t1, E1, .6, { shake: .2 }); SPK.burst(t1, { n: 22, cols: [E1, '#ffffff', '#5be7ff'], spread: 1.8, up: 1.6, life: .7, size: .12 }); AW.thunk(.6); hs(45);
+      const d = V.pos.clone().sub(A.pos).setY(0).normalize(), p0 = V.pos.clone(); V.noRun = 1; tw(.3, p => { V.pos.x = p0.x + d.x * .22 * ease.o(p); V.pos.z = p0.z + d.z * .22 * ease.o(p); V.stag = .7 * Math.sin(Math.min(1, p * 1.2) * PI * .8); }, ease.o).then(() => { V.stag = 0; }); hit1(); });
+    await landed; phase(2);
+    // quiver -> nock -> redraw in a blink (the second arrow is already burning)
+    await poseTo(A, { R: 'quiv' }, .09, ease.o); A.nock = 1; A.strung = 1; A.glow = 1; SPK.burst(A.ch.muzzle('R') || body(A, .62), { n: 10, cols: [E2, '#ffffff'], spread: .8, up: .6, life: .4, size: .09 });
+    await Promise.all([poseTo(A, { R: 'draw' }, .15, ease.o), tw(.15, p => { A.draw = ease.o(p); A.elbowR = .9 * ease.o(p); A.glow = 1 + .4 * p; })]);
+    await wait(.05); face(A, V.pos);
+    // arrow two: gold-white, straight through the neck line, lands with the full impact
+    const t2 = body(V, .62), done2 = new Promise(r => { loose(E2, t2, .12, r); });
+    await done2; shake(.2);
+    await connect(A, V, { at: t2, size: 1.3, hs: 60, dist: .5, cols: COL.concat([E1, E2]), snd: () => AW.thunk(1) });
+    A.elbowR = 0; A.glow = 0; A.nock = 0; A.strung = 0; A.draw = 0; await aftermath(A, B, back, { hold: .4 });
   }
 
   const KILL = { 'black:king': gunslinger, 'black:queen': marksman, 'black:rook': enforcer, 'black:bishop': heavy, 'black:knight': wildcard, 'black:pawn': mobster, 'white:king': duelist, 'white:queen': vigilante, 'white:rook': champion, 'white:bishop': officer, 'white:knight': shinobi, 'white:pawn': archer };
