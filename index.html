@@ -1,0 +1,348 @@
+﻿<title>Void Gambit</title>
+<meta name="claude:viewport-fit-sides" content="cover"><link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout concept: one live stage up top (arena + glass board), then a spec sheet that follows whichever piece is selected.
+     Dark-first, single committed look: silver-ice neutrals, with red (Umbra) and blue (Lumen) as the only saturated colors. */
+  :root {
+    color-scheme: dark;
+    --bg: #04060b; --panel: #0a0e17; --panel2: #101624; --line: rgba(190, 206, 236, .14); --line2: rgba(190, 206, 236, .26);
+    --fg: #e9edf7; --mut: #8d98b1; --ice: #cfe0ff;
+    --red: #ff3a52; --red-d: #6e0d1b; --blue: #3bb9ff; --blue-d: #0f4a82;
+    --tc: var(--blue);
+    --f-disp: 'Chakra Petch', 'Segoe UI', system-ui, sans-serif; --f-body: 'Inter', system-ui, sans-serif; --f-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  }
+  .team-black { --tc: var(--red); }
+  .team-white { --tc: var(--blue); }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 400 15px/1.55 var(--f-body); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  header.top { padding-block: 28px 18px; }
+  .kicker { font: 500 12px/1 var(--f-mono); letter-spacing: .16em; text-transform: uppercase; color: var(--mut); }
+  h1 { font: 700 clamp(36px, 7vw, 64px)/1 var(--f-disp); margin: 12px 0 10px; letter-spacing: .01em; text-wrap: balance; }
+  .lede { max-width: 62ch; color: #b8c2d8; margin: 0 0 16px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 10px; }
+  .tag { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line2); border-radius: 999px; font: 500 12px/1 var(--f-mono); color: var(--fg); background: rgba(255, 255, 255, .03); }
+  .tag i { width: 9px; height: 9px; border-radius: 50%; display: block; }
+  .tag.lumen i { background: var(--blue); box-shadow: 0 0 10px var(--blue); } .tag.umbra i { background: var(--red); box-shadow: 0 0 10px var(--red); }
+
+  .stage { position: relative; aspect-ratio: 16 / 9; max-height: 78vh; width: 100%; border: 1px solid var(--line2); border-radius: 14px; overflow: hidden; background: #02030a; }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; }
+  .stage canvas:active { cursor: grabbing; }
+  .hud { position: absolute; left: 12px; right: 12px; top: 10px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; flex-wrap: wrap; }
+  .chip { font: 500 11px/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; padding: 7px 10px; border-radius: 999px; background: rgba(4, 6, 12, .62); border: 1px solid var(--line); color: #c9d3ea; backdrop-filter: blur(6px); }
+  .chip.live i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--tc); margin-right: 7px; box-shadow: 0 0 8px var(--tc); animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .loading { position: absolute; inset: 0; display: grid; place-items: center; font: 500 13px var(--f-mono); letter-spacing: .12em; color: var(--mut); background: #02030a; transition: opacity .5s; }
+  .loading.gone { opacity: 0; pointer-events: none; }
+
+  .console { display: grid; gap: 12px; margin-top: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 10px; overflow: hidden; background: var(--panel); }
+  .seg button, .btn, select {
+    font: 500 13px/1 var(--f-body); color: var(--fg); background: transparent; border: 0; padding: 11px 14px; cursor: pointer; min-height: 40px;
+  }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--tc) 22%, var(--panel2)); color: #fff; box-shadow: inset 0 -2px 0 var(--tc); }
+  .seg button:hover:not([aria-pressed="true"]) { background: rgba(255, 255, 255, .05); }
+  .btn { border: 1px solid var(--line2); border-radius: 10px; background: var(--panel); }
+  .btn.primary { background: color-mix(in srgb, var(--tc) 30%, var(--panel2)); border-color: var(--tc); }
+  .btn:hover:not(:disabled) { border-color: var(--tc); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn[aria-pressed="true"] { border-color: var(--tc); box-shadow: 0 0 0 1px var(--tc) inset; }
+  select { border: 1px solid var(--line2); border-radius: 10px; background: var(--panel); padding-right: 8px; }
+  :focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
+  .lbl { font: 500 11px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--mut); margin-right: 4px; }
+  .hint { font-size: 13px; color: var(--mut); margin: 0; }
+
+  .now { display: grid; grid-template-columns: auto 1fr; gap: 14px 18px; align-items: start; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  .phases { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; min-width: min(100%, 340px); }
+  .ph { padding: 9px 8px; border-radius: 8px; border: 1px solid var(--line); font: 500 11px/1.2 var(--f-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--mut); text-align: center; transition: .12s; }
+  .ph.on { color: #fff; border-color: var(--tc); background: color-mix(in srgb, var(--tc) 30%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--tc) 50%, transparent); }
+  .cap { margin: 0; color: #c1cbe0; font-size: 14px; min-height: 3.2em; }
+  .cap b { color: #fff; font-weight: 600; }
+
+  section.block { padding-block: 40px 8px; }
+  h2 { font: 600 clamp(24px, 4vw, 34px)/1.1 var(--f-disp); margin: 0 0 6px; text-wrap: balance; }
+  h3 { font: 600 17px/1.2 var(--f-disp); margin: 0 0 8px; letter-spacing: .02em; }
+  .sub { color: var(--mut); margin: 0 0 22px; max-width: 64ch; }
+
+  .spec { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .portrait { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: radial-gradient(circle at 50% 30%, #121a2b, #070a12 70%); }
+  .portrait figure { margin: 0; display: grid; gap: 6px; text-align: center; cursor: pointer; padding: 6px; border-radius: 8px; border: 1px solid transparent; }
+  .portrait figure.sel { border-color: var(--tc); background: rgba(255, 255, 255, .03); }
+  .portrait img { width: 100%; height: 190px; object-fit: contain; }
+  .portrait figcaption { font: 500 11px/1.3 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
+  .role { display: inline-block; font: 500 11px/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--tc); margin-bottom: 8px; }
+  .spec h2 { margin-bottom: 4px; }
+  .arch { color: var(--mut); margin: 0 0 14px; font-style: italic; }
+  .spec p { margin: 0 0 12px; max-width: 66ch; }
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
+  .card { padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); min-width: 0; }
+  .card h4 { margin: 0 0 6px; font: 500 11px/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--tc); }
+  .card p { margin: 0; font-size: 14px; color: #c3cde2; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  table.cue { width: 100%; border-collapse: collapse; min-width: 620px; font-size: 13.5px; }
+  .cue th { text-align: left; font: 500 11px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--mut); padding: 12px; border-bottom: 1px solid var(--line2); }
+  .cue td { padding: 12px; vertical-align: top; border-bottom: 1px solid var(--line); color: #c3cde2; }
+  .cue tr:last-child td { border-bottom: 0; }
+  .cue td:first-child { font: 600 13px var(--f-disp); color: var(--fg); white-space: nowrap; letter-spacing: .02em; }
+  .cue td.t { font: 400 12px var(--f-mono); color: var(--mut); white-space: nowrap; }
+  .cue tr.on td { background: color-mix(in srgb, var(--tc) 16%, transparent); }
+  ul.ip { margin: 0; padding-left: 18px; color: #c3cde2; } ul.ip li { margin: 0 0 6px; }
+
+  .lineup { padding: 18px 14px 12px; border: 1px solid var(--line); border-radius: 12px; background: radial-gradient(ellipse at 50% 100%, #162036, #070a12 70%); overflow-x: auto; }
+  .lineup .strip { display: flex; align-items: flex-end; gap: 6px; min-width: 700px; justify-content: space-around; }
+  .lineup figure { margin: 0; text-align: center; }
+  .lineup figcaption { font: 500 10.5px/1.3 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); margin-top: 6px; }
+  .lineup + .lineup { margin-top: 12px; }
+  .lineup .team { font: 600 13px var(--f-disp); letter-spacing: .06em; margin: 0 0 8px; }
+  .sil { background: #dfe6f5; border-radius: 12px; padding: 14px; display: flex; gap: 12px; align-items: flex-end; justify-content: space-around; flex-wrap: wrap; }
+  .sil img { filter: brightness(0); }
+
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .sw { display: grid; gap: 4px; font: 400 11px/1.2 var(--f-mono); color: var(--mut); width: 64px; }
+  .sw i { height: 34px; border-radius: 6px; border: 1px solid var(--line2); display: block; }
+  .sound { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .sound .card h4 { color: var(--ice); }
+  footer { padding-block: 40px 56px; color: var(--mut); font-size: 13px; }
+
+  .spec > *, .now > *, .two > * { min-width: 0; }
+  @media (max-width: 860px) {
+    .spec { grid-template-columns: minmax(0, 1fr); } .two { grid-template-columns: minmax(0, 1fr); } .sound { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .now { grid-template-columns: minmax(0, 1fr); } .stage { aspect-ratio: 4 / 3; max-height: 80vh; } .phases { min-width: 0; }
+  }
+  @media (max-width: 560px) {
+    .cards, .sound { grid-template-columns: minmax(0, 1fr); } .seg button { padding: 11px 10px; }
+    .phases { grid-template-columns: repeat(2, minmax(0, 1fr)); } .portrait img { height: 150px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .chip.live i { animation: none; } }
+  .modebar { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; }
+  .gpanel { margin: 10px 0 18px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); position: relative; }
+  .gtop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; } .grow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .gstatus { margin: 0; font: 600 17px/1.3 var(--f-sans, system-ui); } .gstatus.check { color: #ff6a5a; } .gstatus.over { color: #ffd98a; } .ghint { margin: 8px 0 6px; color: #b8c2d8; font-size: 14px; }
+  .glegend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: #aeb8cf; margin-bottom: 10px; } .glegend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .gcols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; } .gcols h4 { margin: 4px 0; font: 500 11px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--tc); }
+  .gmoves { margin: 0; padding: 0; list-style: none; max-height: 150px; overflow: auto; font: 13px/1.6 var(--f-mono); color: #d3dbec; columns: 2; } .gcap { margin: 2px 0 10px; font-size: 20px; letter-spacing: 2px; min-height: 26px; }
+  .gpromo { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(4, 5, 8, .82); border-radius: 12px; z-index: 5; } .gpromo[hidden] { display: none; } .pp { text-align: center; } .pp p { margin: 0 0 10px; font-weight: 600; } .pp .btn { margin: 4px; } .gl { font-size: 20px; }
+  @media (max-width: 640px) { .gcols { grid-template-columns: minmax(0, 1fr); } .gmoves { columns: 1; } }</style>
+
+<div class="wrap team-white" id="app">
+  <header class="top">
+    <div class="kicker">Set 1 Â· The Stone Chamber</div>
+    <h1>Void Gambit</h1>
+    <p class="lede">A real-time 3D chess set in a living chess match in a torchlit stone chamber: heavy, articulated stone statues that march, glare and shatter their victims into rubble, with sound built from real-world acoustics. The camera sits above and behind the team you pick, both armies face each other across a weathered stone board, and the whole scene can be orbited. Choose Play chess to play a full two-player game under the strict rules of chess, with every legal move highlighted on the board, or stay in Showcase to watch each piece's move and kill beat by beat.</p>
+    <div class="legend"><span class="tag lumen"><i></i>Lumen Vanguard Â· white marble Â· pale eyes</span><span class="tag umbra"><i></i>Umbra Dominion Â· black basalt Â· crimson eyes</span></div>
+  </header>
+
+  <div class="stage" id="stageBox">
+    <canvas id="stage" aria-label="Animated chess arena: a stone chessboard in a torchlit medieval chamber"></canvas>
+    <div class="hud"><span class="chip live"><i></i>Live arena</span><span class="chip" id="modeLbl">Full board Â· drag to orbit</span></div>
+    <div class="loading" id="loading">Forging piecesâ€¦</div>
+  </div>
+
+  <div class="modebar"><span class="lbl">Mode</span><div class="seg" role="group" aria-label="Mode"><button id="mShow" aria-pressed="true">Showcase</button><button id="mPlay" aria-pressed="false">Play chess</button></div></div>
+  <section class="gpanel" id="gamePanel" hidden aria-label="Chess game">
+    <div class="gtop"><p class="gstatus" id="gStatus" role="status" aria-live="polite">White (Lumen) to move</p>
+      <div class="grow"><button class="btn" id="gNew">New game</button><button class="btn" id="gUndo" disabled>Undo</button><button class="btn" id="gFlip">Flip view</button><button class="btn" id="gSoundBtn">Sound off</button><label class="lbl"><input type="checkbox" id="gFollow"> Turn the camera each move</label></div></div>
+    <p class="ghint" id="gHint">Click one of your pieces to see where it can go.</p>
+    <div class="glegend"><span><i style="background:#ffd98a"></i>selected piece</span><span><i style="background:#ffb347"></i>legal move</span><span><i style="background:#ff2a1a"></i>capture</span><span><i style="background:#ff1e1e"></i>king in check</span><span><i style="background:#c9a35a"></i>last move</span></div>
+    <div class="gcols"><div><h4>Moves</h4><ol id="gMoves" class="gmoves"></ol></div><div><h4>Captured by Umbra (white pieces)</h4><p class="gcap" id="gCapW">â€”</p><h4>Captured by Lumen (black pieces)</h4><p class="gcap" id="gCapB">â€”</p></div></div>
+    <div class="gpromo" id="gPromo" hidden></div>
+  </section>  <div class="console" id="showConsole">
+    <div class="row">
+      <span class="lbl">Team</span>
+      <div class="seg" role="group" aria-label="Team"><button id="tWhite" aria-pressed="true">Lumen Â· white</button><button id="tBlack" aria-pressed="false">Umbra Â· black</button></div>
+      <span class="lbl" style="margin-left:10px">Piece</span>
+      <div class="seg" role="group" aria-label="Piece" id="tabs"></div>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="bMove">Play move</button>
+      <button class="btn primary" id="bCap">Play capture</button>
+      <label class="lbl" for="victim" style="margin-left:6px">Victim</label>
+      <select id="victim"><option value="pawn">Pawn</option><option value="knight">Knight</option><option value="bishop">Bishop</option><option value="rook">Rook</option><option value="queen">Queen</option></select>
+      <button class="btn" id="bBoard">Full board</button>
+      <button class="btn" id="bReel" aria-pressed="false">Demo reel</button>
+      <button class="btn" id="bSound" aria-pressed="false">Sound off</button>
+    </div>
+    <div class="now">
+      <div class="phases" id="phases"><div class="ph">Anticipation</div><div class="ph">Strike</div><div class="ph">Impact</div><div class="ph">Aftermath</div></div>
+      <p class="cap" id="cap">Select a piece, then play its move or its capture. The beat sheet below lights up in time with the animation. Sound is off until you turn it on.</p>
+    </div>
+  </div>
+
+  <section class="block" id="specBlock"><div class="spec" id="spec"></div></section>
+
+  <section class="block">
+    <h2>Rig and animation</h2>
+    <p class="sub">Every humanoid is a jointed skeleton, not an image. Weapon poses are authored in chest space and solved with two-bone IK, so motion starts in the shoulders and travels down the arm.</p>
+    <div class="two">
+      <div class="card"><h4>Shoulder, elbow, wrist, fingers</h4><p>A swing sets a target for the weapon. The chest and shoulders drive the hand toward it on a slow spring, the elbow bends by IK, and the wrist follows on a faster, springier joint, so the blade lags and then whips through. Each hand has four fingers and a thumb that curl around the hilt, and the off-hand follows the hilt line on two-handed pieces.</p></div>
+      <div class="card"><h4>Heavy, grounded idles</h4><p>At rest the chest and shoulders breathe, the weight sits over planted feet, the grip stays tight and the weapon hand drifts by a few millimeters. Capes and manes sway with movement; the stone is rigid, so only the joints move.</p></div>
+      <div class="card"><h4>Facing and gaze</h4><p>Pieces stand facing the enemy lines. Each head turns on a spring to lock onto the nearest opposing piece, and a duel turns the attacker and victim toward each other.</p></div>
+      <div class="card"><h4>Camera</h4><p>The default view is an upper diagonal three-quarter angle behind your side. Drag to orbit, scroll to zoom and double-click the stage to reset. The columns, arches, torches and walls turn with the board; only the far haze behind them stays fixed.</p></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>Roster lineup</h2>
+    <p class="sub">Relative scale as it will appear on the board. Pawns stay the smallest silhouette; the King is the tallest. Below it, the same figures as flat black shapes at phone size: if each one still reads, the set is readable.</p>
+    <div id="lineups"></div>
+  </section>
+
+  <section class="block">
+    <h2>Arena and board</h2>
+    <p class="sub">A weathered stone board inside a subterranean gothic chamber, lit by flickering torches and cool shafts of moonlight, like the wizards-chess hall of the films.</p>
+    <div class="two">
+      <div class="card"><h4>Stone board</h4><p>Sixty-four chiselled slabs, worn ivory limestone against dark slate, each with its own grain, cracks and chipped edges, laid over dark mortar. A heavy carved border etched with glowing runes, a stepped plinth, corner pillars and low gothic arches frame it.</p></div>
+      <div class="card"><h4>Torchlit markers</h4><p>The selected square, legal moves and captures are inlays set into the mortar grooves, not neon panels: pale gold for the selection, warm amber for a move, crimson ember for a capture, all flickering with the firelight.</p></div>
+      <div class="card"><h4>Chamber and light</h4><p>A ring of ribbed columns joined by pointed arches, rough-hewn walls, a stone-flagged floor fading into mist, standing torches and wall braziers with flickering point lights, rising embers and ash, and cool moonlight shafts from high arched windows.</p></div>
+      <div class="card"><h4>Team palette</h4><p>White pieces are pale marble with warm gold or ice-blue eye-slits; black pieces are dark basalt with iron trim and crimson eye-slits.</p><div class="swatches" id="sw"></div></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>Sound design: the physics</h2>
+    <p class="sub">Every effect in this page is synthesized live from oscillators, filtered noise and envelopes, with no samples. Stone, iron and fire carry sound here: the effects model what the statues, the slabs and the player's own helmet pick up, which lets each effect keep a physical logic while staying readable. Turn sound on and play any piece.</p>
+    <div class="sound">
+      <div class="card"><h4>Hover</h4><p>A ducted-fan model: a blade-pass fundamental with three harmonics through a low-pass, plus air noise. Pitch climbs with speed and relaxes as the craft slows.</p></div>
+      <div class="card"><h4>Footsteps</h4><p>A heavy low-frequency thump falling from about 110 Hz to 38 Hz, a filtered noise body, and a metallic clank at 2.5 kHz for armor resonance.</p></div>
+      <div class="card"><h4>Hooves</h4><p>Pitch-dropped impacts in a four-beat gait, alternating strength, each with a bright clack on top. The landing adds a sub-bass boom.</p></div>
+      <div class="card"><h4>Arc-blade</h4><p>Two detuned sawtooth oscillators whose beat frequency makes the throb. Swings use a Doppler pass: pitch rises as the blade closes, then falls as it passes. The King runs lowest and grittiest; the Queen higher and cleaner.</p></div>
+      <div class="card"><h4>Laser</h4><p>A fast exponential chirp from 2.6 kHz down to 260 Hz plus a high-passed crack. The charge-up is an exponential rise with tremolo, like a capacitor filling.</p></div>
+      <div class="card"><h4>Impacts</h4><p>Cleave: ringing metal partials. Shatter: dozens of random glass pings. Vaporize and dissolve: crackle bursts and falling blips. Everything shares one synthetic hall for the spatial tail.</p></div>
+    </div>
+  </section>
+
+  <footer>Void Gambit is a working title. All designs, names and sounds on this page are original to the project.</footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/MaskPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/BufferGeometryUtils.js"></script>
+<!-- every local script is an ES module so they load in this order: audio, stone statues (js/statues.js), scene, sequencer, stone shatter (js/shatter_fx.js), choreography (moves.js), info, then boot -->
+<script type="module" src="audio.js?v=95"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/board_stone.js?v=95"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=95"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/game.js?v=95"></script><script type="module" src="info.js?v=95"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
+<script>
+(function () {
+  const TYPES = ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn'];
+  const st = { type: 'king', team: 'white', victim: 'pawn', kind: 'cap', reel: 0 };
+  const $ = id => document.getElementById(id);
+
+  const INFO = new Proxy({}, { get: (_, k) => window.INFO[k] });   // info.js is a module that runs after this script
+  const uri = (t, team, w, h, y, ref) => VG.scene.snapshot(t, team, w || 300, h || 360, y == null ? .6 : y, ref);
+
+  function renderTabs() {
+    const tabs = $('tabs'); tabs.innerHTML = '';
+    TYPES.forEach(t => { const b = document.createElement('button'); b.textContent = INFO[t].role; b.dataset.t = t; b.setAttribute('aria-pressed', t === st.type); tabs.appendChild(b); });
+  }
+  function syncTabs() { [...$('tabs').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.t === st.type)); }
+
+  function renderSpec() {
+    const d = INFO[st.type];
+    const cuesRows = d.cues.map((c, i) => `<tr data-i="${i}"><td>${['Anticipation', 'Strike', 'Impact', 'Aftermath'][i]}</td><td class="t">${c[0]}</td><td>${c[1]}</td><td>${c[2]}</td></tr>`).join('');
+    $('spec').innerHTML = `
+      <div class="portrait" aria-label="Both teams">
+        <figure data-team="white" class="${st.team === 'white' ? 'sel' : ''}"><img alt="${d.name}, Lumen" src="${uri(st.type, 'white', 300, 380)}"><figcaption>Lumen Â· blue</figcaption></figure>
+        <figure data-team="black" class="${st.team === 'black' ? 'sel' : ''}"><img alt="${d.name}, Umbra" src="${uri(st.type, 'black', 300, 380)}"><figcaption>Umbra Â· red</figcaption></figure>
+      </div>
+      <div>
+        <span class="role">${d.role}</span>
+        <h2>${d.name}</h2>
+        <p class="arch">${d.arch}</p>
+        <p>${d.design}</p>
+        <div class="cards">
+          <div class="card"><h4>Movement</h4><p>${d.move}</p></div>
+          <div class="card"><h4>Capture</h4><p>${d.kill}</p></div>
+          <div class="card"><h4>VFX</h4><p>${d.vfx}</p></div>
+          <div class="card"><h4>SFX</h4><p>${d.sfx}</p></div>
+        </div>
+        <h3>Capture cue sheet</h3>
+        <div class="tablewrap"><table class="cue"><thead><tr><th>Beat</th><th>Time</th><th>VFX</th><th>SFX</th></tr></thead><tbody id="cueBody">${cuesRows}</tbody></table></div>
+        <h3 style="margin-top:20px">Originality checks</h3>
+        <ul class="ip">${d.ip.map(x => `<li>${x}</li>`).join('')}</ul>
+      </div>`;
+    $('spec').querySelectorAll('figure').forEach(f => f.addEventListener('click', () => setTeam(f.dataset.team)));
+  }
+
+  function renderLineups() {
+    const L = $('lineups'); L.innerHTML = '';
+    ['white', 'black'].forEach(team => {
+      const box = document.createElement('div'); box.className = 'lineup';
+      box.innerHTML = `<p class="team" style="color:${team === 'white' ? 'var(--blue)' : 'var(--red)'}">${VG.R.PAL[team].name}</p><div class="strip">${TYPES.map(t => `<figure><img alt="${INFO[t].name}, ${VG.R.PAL[team].name}" style="height:230px;width:auto" src="${uri(t, team, 230, 300, .7, 1.75)}"><figcaption>${INFO[t].role}</figcaption></figure>`).join('')}</div>`;
+      L.appendChild(box);
+    });
+    const sil = document.createElement('div'); sil.className = 'sil'; sil.setAttribute('aria-label', 'Silhouette test at phone size');
+    sil.innerHTML = TYPES.map(t => `<img alt="${INFO[t].role} silhouette" style="height:92px;width:auto" src="${uri(t, 'white', 140, 180, .7, 1.75)}">`).join('');
+    L.appendChild(sil);
+  }
+  function renderSwatches() {
+    $('sw').innerHTML = ['white', 'black'].map(team => { const P = VG.R.PAL[team]; return [['armor', P.armor], ['shade', P.armorD], ['trim', P.trim], ['glow', P.glow]].map(([n, c]) => `<div class="sw"><i style="background:${c}"></i>${team === 'white' ? 'L' : 'U'} ${n}</div>`).join(''); }).join('');
+  }
+
+  function setPhase(i) {
+    [...$('phases').children].forEach((el, k) => el.classList.toggle('on', k === i));
+    const rows = $('cueBody') && $('cueBody').children; if (rows) [...rows].forEach((r, k) => r.classList.toggle('on', st.kind === 'cap' && k === i));
+    const d = INFO[st.type], names = ['Anticipation', 'Strike', 'Impact', 'Aftermath'];
+    if (i < 0) { return; }
+    $('cap').innerHTML = st.kind === 'cap' ? `<b>${names[i]}.</b> ${d.cues[i][1]} <span style="color:var(--mut)">Sound: ${d.cues[i][2]}</span>` : `<b>${names[i]}.</b> ${d.moveBeats[i]}`;
+  }
+
+  function setTeam(team) {
+    st.team = team; $('app').className = 'wrap team-' + team;
+    $('tWhite').setAttribute('aria-pressed', team === 'white'); $('tBlack').setAttribute('aria-pressed', team === 'black');
+    $('spec').querySelectorAll('figure').forEach(f => f.classList.toggle('sel', f.dataset.team === team));
+    if (VG.scene.mode === 'duel') { stopReel(); VG.scene.stage(st.type, st.team, st.victim); } else VG.scene.setView(team);
+  }
+  function setType(t) {
+    st.type = t; syncTabs(); renderSpec(); stopReel(); setPhase(-1);
+    VG.scene.stage(st.type, st.team, st.victim); $('modeLbl').textContent = INFO[t].role + ' Â· duel stage Â· drag to orbit';
+    $('cap').textContent = INFO[t].name + ' is staged. Press Play move or Play capture.';
+  }
+  function board() { stopReel(); VG.scene.muster(st.team); $('modeLbl').textContent = 'Full board Â· drag to orbit'; setPhase(-1); $('cap').textContent = 'Full board: all 32 pieces idle. Pick a piece to stage a duel.'; }
+
+  let reelTok = 0;
+  function stopReel() { reelTok++; st.reel = 0; $('bReel').setAttribute('aria-pressed', 'false'); }
+  async function reel() {
+    if (st.reel) { stopReel(); VG.scene.cancel(); board(); return; }
+    st.reel = 1; const tok = ++reelTok; $('bReel').setAttribute('aria-pressed', 'true'); let i = TYPES.indexOf(st.type);
+    while (tok === reelTok) {
+      st.type = TYPES[i % 6]; st.team = Math.floor(i / 6) % 2 ? 'black' : 'white'; st.kind = 'cap';
+      st.victim = ['pawn', 'knight', 'bishop', 'rook', 'pawn', 'queen'][i % 6];
+      $('app').className = 'wrap team-' + st.team; $('tWhite').setAttribute('aria-pressed', st.team === 'white'); $('tBlack').setAttribute('aria-pressed', st.team === 'black'); $('victim').value = st.victim;
+      syncTabs(); renderSpec(); $('modeLbl').textContent = INFO[st.type].role + ' Â· demo reel';
+      VG.scene.stage(st.type, st.team, st.victim); await new Promise(r => setTimeout(r, 700)); if (tok !== reelTok) return;
+      await VG.scene.playCapture(); if (tok !== reelTok) return; i++;
+    }
+  }
+
+  function play(kind) { stopReel(); st.kind = kind; renderSpecKeep(); $('modeLbl').textContent = INFO[st.type].role + ' Â· ' + (kind === 'cap' ? 'capture' : 'move'); kind === 'cap' ? VG.scene.playCapture() : VG.scene.playMove(); }
+  function renderSpecKeep() { /* spec already shows the selected piece */ }
+
+  function init() {
+    renderTabs(); renderSpec(); renderLineups(); renderSwatches();
+    $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setType(b.dataset.t); });
+    $('tWhite').onclick = () => setTeam('white'); $('tBlack').onclick = () => setTeam('black');
+    $('bMove').onclick = () => play('move'); $('bCap').onclick = () => play('cap');
+    $('victim').onchange = e => { st.victim = e.target.value; if (VG.scene.mode === 'duel') { stopReel(); VG.scene.stage(st.type, st.team, st.victim); } else VG.scene.muster(st.team); };
+    $('bBoard').onclick = board; $('bReel').onclick = reel;
+    $('bSound').onclick = () => {
+      const on = VG.audio.isOn(); if (on) VG.audio.disable(); else VG.audio.enable();
+      $('bSound').setAttribute('aria-pressed', !on); $('bSound').textContent = on ? 'Sound off' : 'Sound on';
+    };
+    VG.scene.onPhase = setPhase;
+    VG.scene.onBusy = b => { $('bMove').disabled = b; $('bCap').disabled = b; };
+    VG.scene.init($('stage'));
+    VG.ready = true; $('loading').hidden = true;
+  }
+  window.__vgBoot = () => Promise.resolve().then(init);
+})();
+</script>
