@@ -4,3 +4,4 @@ mobile/android/
 mobile/package-lock.json
 *.jks
 *.keystore
+.claude/
