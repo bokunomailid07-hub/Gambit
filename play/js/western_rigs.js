@@ -18,13 +18,20 @@
 
   /* ---------- materials: standard PBR plus height-based darkening, sand bounce and a crimson-to-gold sunset rim ---------- */
   const RIM = { value: new T.Color('#ffa457') }, RIM2 = { value: new T.Color('#ff3b4e') }, RIMK = { value: 1 }, mcache = {};
+  /* 3-step cel ramp for MeshToonMaterial (NearestFilter, 3 texels): deep sunset shadow -> warm mid shadow -> lit base. r147's toon chunk only reads the .r channel, so rimify() widens it to .rgb and the
+     shadow bands carry colour (plum-crimson, then warm amber-brown) instead of just darkening. */
+  const TOON_G = (() => { const t = new T.DataTexture(new Uint8Array([112, 72, 94, 255, 192, 142, 122, 255, 255, 247, 236, 255]), 3, 1, T.RGBAFormat); t.minFilter = t.magFilter = T.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; })();
+  const TOON_CHUNK = T.ShaderChunk.lights_toon_pars_fragment.replace(/vec3\(\s*texture2D\(\s*gradientMap,\s*coord\s*\)\.r\s*\)/, 'texture2D( gradientMap, coord ).rgb');
   function rimify(m) {
+    const toon = !!m.isMeshToonMaterial;
     m.onBeforeCompile = sh => {
       sh.uniforms.uRim = RIM; sh.uniforms.uRim2 = RIM2; sh.uniforms.uRimK = RIMK;
+      if (toon) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_toon_pars_fragment>', TOON_CHUNK);
       // height is taken after skinning so GLB (skinned) bodies darken / rim by their POSED height, exactly like the rigid procedural parts
       sh.vertexShader = 'varying float vHy;\n' + sh.vertexShader.replace('#include <skinning_vertex>', '#include <skinning_vertex>\nvHy = (modelMatrix * vec4(transformed, 1.0)).y;');
       sh.fragmentShader = 'uniform vec3 uRim; uniform vec3 uRim2; uniform float uRimK; varying float vHy;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', [
         'float rimf = pow(1.0 - clamp(dot(normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0), normalize(vViewPosition)), 0.0, 1.0), 2.6);',
+        toon ? 'rimf = smoothstep(0.30, 0.36, rimf) * 0.62;' : '',   // toon: a crisp, quantised sunset rim line instead of a soft PBR glow
         'float aoh = mix(0.46, 1.0, smoothstep(0.0, 0.95, vHy));',
         'gl_FragColor.rgb *= aoh;',
         'vec3 rc = mix(uRim2, uRim, smoothstep(0.05, 0.8, vHy));',
@@ -32,10 +39,19 @@
         'gl_FragColor.rgb += vec3(0.30, 0.12, 0.04) * (1.0 - smoothstep(0.0, 0.3, vHy)) * 0.2;',
         '#include <dithering_fragment>'].join('\n'));
     };
-    m.customProgramCacheKey = () => 'wrim3'; return m;
+    m.customProgramCacheKey = () => toon ? 'wrim3t' : 'wrim3'; return m;
   }
-  function mat(col, o = {}) { const k = col + '|' + (o.r == null ? .85 : o.r) + '|' + (o.m || 0) + '|' + (o.e || '') + '|' + (o.two ? 'D' : ''); return mcache[k] || (mcache[k] = rimify(new T.MeshStandardMaterial({ color: col, roughness: o.r == null ? .85 : o.r, metalness: o.m || 0, emissive: o.e || '#000000', emissiveIntensity: o.ei || 1, envMapIntensity: o.env == null ? .7 : o.env, side: o.two ? T.DoubleSide : T.FrontSide }))); }
-  const fresh = (col, o = {}) => rimify(new T.MeshStandardMaterial({ color: col, roughness: o.r == null ? .6 : o.r, metalness: o.m || 0, emissive: o.e || '#000000', emissiveIntensity: o.ei || 1 }));   // per-instance material (glows are animated)
+  /* skin / cloth / hair / leather / wood -> MeshToonMaterial + the 3-step ramp. Only metal (weapon steel, buckles: metalness >= .3) stays PBR, with its highlight kept subtle (capped metalness, rough, low env). */
+  const metalP = o => (o.m || 0) >= .3;
+  function toonOrMetal(col, o, rDef) {
+    const e = o.e || '#000000', ei = o.ei || 1, side = o.two ? T.DoubleSide : T.FrontSide;
+    if (metalP(o)) return new T.MeshStandardMaterial({ color: col, roughness: Math.max(o.r == null ? rDef : o.r, .52), metalness: Math.min(o.m, .55), emissive: e, emissiveIntensity: ei, envMapIntensity: o.env == null ? .35 : o.env, side });
+    return new T.MeshToonMaterial({ color: col, gradientMap: TOON_G, emissive: e, emissiveIntensity: ei, side });
+  }
+  function mat(col, o = {}) { const k = col + '|' + (o.r == null ? .85 : o.r) + '|' + (o.m || 0) + '|' + (o.e || '') + '|' + (o.two ? 'D' : ''); return mcache[k] || (mcache[k] = rimify(toonOrMetal(col, o, .85))); }
+  const fresh = (col, o = {}) => { const m = rimify(toonOrMetal(col, o, .6)); m.userData.rtOwned = true; return m; };   // per-instance material (glows are animated); rtOwned = freed with the piece (ch.dispose)
+  /* the inverted-hull ink line (the 'ink' mesh baked into every body .glb by wg_toon.py): flat charcoal, unlit, front-faces only (the hull's winding is flipped, so only its far side shows = the outline) */
+  let _ink = null; const inkMat = () => _ink || (_ink = new T.MeshBasicMaterial({ color: '#15100f', side: T.FrontSide, fog: true }));
   let _pin = null, _wood = null;
   const pinMat = () => _pin || (_pin = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#25262c'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#80869a'; [10, 42].forEach(i => x.fillRect(i, 0, 3, 64)); const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(3, 2); t.encoding = T.sRGBEncoding; t.anisotropy = 4; return rimify(new T.MeshStandardMaterial({ map: t, roughness: .78 })); })());
   const woodMat = () => _wood || (_wood = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#b9854c'; x.fillRect(0, 0, 128, 128); for (let i = 0; i < 46; i++) { x.strokeStyle = i % 3 ? 'rgba(110,68,30,.35)' : 'rgba(235,190,120,.25)'; x.lineWidth = 1 + Math.random() * 2; x.beginPath(); const y0 = Math.random() * 128; x.moveTo(0, y0); for (let q = 1; q <= 4; q++) x.lineTo(q * 32, y0 + Math.sin(q * 1.7 + i) * 6); x.stroke(); } const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.encoding = T.sRGBEncoding; return rimify(new T.MeshStandardMaterial({ map: t, roughness: .55 })); })());
@@ -57,26 +73,26 @@
   const mir = p => ({ p: v3(-p.p.x, p.p.y, p.p.z), d: v3(-p.d.x, p.d.y, p.d.z), r: -p.r, two: p.two });
   const mirT = t => { const o = {}; Object.keys(t).forEach(k => { o[k] = mir(t[k]); }); return o; };
   const RP = { // right-hand tables per weapon style (rest = the idle weapon-ready guard)
-    pistol: { rest: P(-.15, -.12, .16, 0, -.12, .99), ready: P(-.12, -.1, .2, 0, .1, 1), aim: P(-.08, -.015, .275, .02, .02, 1), wind: P(-.17, -.24, -.03, 0, -.3, .95), up: P(-.13, .03, .18, 0, .9, .45) },
+    pistol: { rest: P(-.15, -.27, .06, 0, -.92, .38), ready: P(-.12, -.1, .2, 0, .1, 1), aim: P(-.08, -.015, .275, .02, .02, 1), wind: P(-.17, -.24, -.03, 0, -.3, .95), up: P(-.13, .03, .18, 0, .9, .45) },
     pistolUp: { rest: P(-.15, .06, .16, 0, .92, .4), ready: P(-.12, -.1, .2, 0, .1, 1), aim: P(-.08, -.015, .275, .02, .02, 1), wind: P(-.17, -.24, -.03, 0, -.3, .95), up: P(-.13, .03, .18, 0, .9, .45) },
-    rifle: { rest: P(-.08, -.08, .16, .1, .2, .97, 0, 1), ready: P(-.07, -.1, .13, .1, .1, 1, 0, 1), aim: P(-.05, -.045, .14, 0, .02, 1, 0, 1), wind: P(-.08, -.2, .06, .3, .1, .95, 0, 1), up: P(-.07, -.05, .1, .2, .8, .6, 0, 1) },
-    rifle1: { rest: P(-.3, -.02, .18, -.55, 0, .83), ready: P(-.12, -.08, .2, 0, .05, 1), aim: P(-.08, -.02, .275, 0, .02, 1), wind: P(-.14, -.2, .05, .1, 0, .98), up: P(-.12, .0, .15, .2, .8, .6) },
-    launcher: { rest: P(-.115, .06, .0, 0, .1, 1, 0, 1), ready: P(-.115, .065, -.005, 0, .05, 1, 0, 1), aim: P(-.115, .07, -.01, 0, .03, 1, 0, 1), wind: P(-.115, .055, .0, 0, .15, 1, 0, 1) },
-    rapier: { rest: P(-.1, -.06, .27, 0, .03, 1), ready: P(-.12, -.07, .24, .02, .08, 1), wind: P(-.14, -.04, .06, 0, .04, 1), hit: P(-.07, -.015, .3, 0, .02, 1), low: P(-.1, -.22, .16, .1, -.5, .85), cutUp: P(-.1, .15, .22, .1, .75, .62), hi: P(-.2, .16, .0, -.4, .78, .2), cross: P(.08, -.17, .24, .6, -.55, .55), salute: P(-.1, .14, .16, .0, .95, .3) },
+    rifle: { rest: P(-.15, -.25, .07, .05, -.72, .69), ready: P(-.07, -.1, .13, .1, .1, 1, 0, 1), aim: P(-.05, -.045, .14, 0, .02, 1, 0, 1), wind: P(-.08, -.2, .06, .3, .1, .95, 0, 1), up: P(-.07, -.05, .1, .2, .8, .6, 0, 1) },
+    rifle1: { rest: P(-.16, -.24, .05, 0, -.72, .69), ready: P(-.12, -.08, .2, 0, .05, 1), aim: P(-.08, -.02, .275, 0, .02, 1), wind: P(-.14, -.2, .05, .1, 0, .98), up: P(-.12, .0, .15, .2, .8, .6) },
+    launcher: { rest: P(-.13, -.19, .08, 0, -.55, .83, 0, 1), ready: P(-.115, .065, -.005, 0, .05, 1, 0, 1), aim: P(-.115, .07, -.01, 0, .03, 1, 0, 1), wind: P(-.115, .055, .0, 0, .15, 1, 0, 1) },
+    rapier: { rest: P(-.15, -.26, .04, 0, -.82, .57), ready: P(-.12, -.07, .24, .02, .08, 1), wind: P(-.14, -.04, .06, 0, .04, 1), hit: P(-.07, -.015, .3, 0, .02, 1), low: P(-.1, -.22, .16, .1, -.5, .85), cutUp: P(-.1, .15, .22, .1, .75, .62), hi: P(-.2, .16, .0, -.4, .78, .2), cross: P(.08, -.17, .24, .6, -.55, .55), salute: P(-.1, .14, .16, .0, .95, .3) },
     katana: { rest: P(-.02, -.2, .15, .45, -.72, -.52, 0, 1), wind: P(.09, -.25, .04, .6, -.25, -.75), draw: P(-.02, -.1, .2, .2, -.05, .98), hit: P(-.09, -.03, .25, -.7, 0, .75, 0, 1), after: P(-.12, -.08, .22, -.8, -.2, .6, 0, 1), raise: P(-.1, .12, .18, -.2, .85, .5, 0, 1), ready: P(-.07, -.06, .24, 0, .08, 1, 0, 1) },
-    ninja: { rest: P(-.17, -.1, -.02, -.35, .15, -.92), ready: P(-.12, -.1, .2, 0, .05, 1), wind: P(-.16, -.2, -.06, 0, 0, .98), hit: P(-.09, -.02, .27, 0, 0, 1), raise: P(-.12, .16, .1, 0, .85, .5), chop: P(-.08, -.14, .25, 0, -.5, .85) },
-    spear: { rest: P(-.12, -.1, .12, .25, -.55, .8), ready: P(-.1, -.1, .14, 0, .12, 1), wind: P(-.14, -.02, -.02, 0, .1, 1), hit: P(-.06, -.03, .26, 0, -.1, 1), leap: P(-.08, .1, .2, 0, -.5, .85) },
-    arrow: { rest: P(.04, .05, .02, .8, 0, .55), quiv: P(-.08, .1, -.12, 0, .55, .85), ready: P(.135, 0, .075, .35, 0, .94), draw: P(.09, .07, -.002, .95, 0, .31), release: P(-.01, .08, -.04, .95, 0, .31) },
-    mob: { rest: P(-.15, -.1, .16, 0, -.1, .99), ready: P(-.12, -.1, .2, 0, .1, 1), aim: P(-.08, -.015, .275, .02, .02, 1), wind: P(-.17, -.24, -.03, 0, -.3, .95), side: P(-.4, .05, .1, -.95, 0, .31, -.9) }
+    ninja: { rest: P(-.16, -.25, -.02, -.1, -.55, -.83), ready: P(-.12, -.1, .2, 0, .05, 1), wind: P(-.16, -.2, -.06, 0, 0, .98), hit: P(-.09, -.02, .27, 0, 0, 1), raise: P(-.12, .16, .1, 0, .85, .5), chop: P(-.08, -.14, .25, 0, -.5, .85) },
+    spear: { rest: P(-.15, -.25, .05, .05, -.8, .6), ready: P(-.1, -.1, .14, 0, .12, 1), wind: P(-.14, -.02, -.02, 0, .1, 1), hit: P(-.06, -.03, .26, 0, -.1, 1), leap: P(-.08, .1, .2, 0, -.5, .85) },
+    arrow: { rest: P(-.15, -.25, .03, 0, -.3, .95), quiv: P(-.08, .1, -.12, 0, .55, .85), ready: P(.135, 0, .075, .35, 0, .94), draw: P(.09, .07, -.002, .95, 0, .31), release: P(-.01, .08, -.04, .95, 0, .31) },
+    mob: { rest: P(-.15, -.25, .06, 0, -.85, .52), ready: P(-.12, -.1, .2, 0, .1, 1), aim: P(-.08, -.015, .275, .02, .02, 1), wind: P(-.17, -.24, -.03, 0, -.3, .95), side: P(-.4, .05, .1, -.95, 0, .31, -.9) }
   };
   const FREE = { rest: P(.14, -.25, .03, 0, 0, 1), ready: P(.15, -.15, .06, 0, 0, 1), guard: P(.17, .06, -.12, 0, 0, 1), balance: P(.2, -.02, -.06, 0, 0, 1), aim: P(.08, -.015, .27, 0, 0, 1), hip: P(.12, -.24, .0, 0, 0, 1), hat: P(.075, .16, .09, 0, 0, 1) };
   const LP = { // left-hand tables (weapon in the left hand, or a free hand: only p matters)
     pistol: mirT(RP.pistol),
-    dagger: { rest: P(.14, -.22, .08, 0, -.2, .95), ready: P(.13, -.09, .18, 0, .1, 1), hit: P(.08, -.02, .26, 0, .05, 1), cross: P(-.02, -.12, .22, -.6, -.3, .7), guard: P(.15, .0, .14, -.1, .2, 1) },
+    dagger: { rest: P(.15, -.25, .03, 0, -.85, .5), ready: P(.13, -.09, .18, 0, .1, 1), hit: P(.08, -.02, .26, 0, .05, 1), cross: P(-.02, -.12, .22, -.6, -.3, .7), guard: P(.15, .0, .14, -.1, .2, 1) },
     shield: { rest: P(.15, -.1, .16, .25, 0, 1), brace: P(.11, -.03, .2, 0, 0, 1), hit: P(.12, -.04, .22, 0, 0, 1), up: P(.13, .02, .2, 0, .15, 1) },
-    bow: { rest: P(.15, -.2, .1, 0, -.3, .95), ready: P(.16, 0, .15, .35, 0, .94), aim: P(.385, .05, .09, .95, 0, .31) },
+    bow: { rest: P(.15, -.26, .05, 0, -.45, .9), ready: P(.16, 0, .15, .35, 0, .94), aim: P(.385, .05, .09, .95, 0, .31) },
     free: FREE,
-    duel: Object.assign({}, FREE, { rest: P(.19, -.09, -.1, 0, 0, 1) })
+    duel: Object.assign({}, FREE, { rest: P(.15, -.25, .02, 0, 0, 1) })
   };
   const STAG = { R: P(-.27, -.04, .03, -.7, .45, .3), L: P(.27, -.04, .03, .7, .45, .3) };
 
@@ -132,17 +148,17 @@
       shield() { const g = new T.Group(), rm = mat(C.accent, { m: .7, r: .4 }); mk(cyl(u(.125), u(.125), u(.022), 22), mat(C.trim || '#b9bfca', { m: .7, r: .45 }), 0, 0, u(.02), g, { rx: PI / 2 }); mk(tor(u(.122), u(.012), 24), rm, 0, 0, u(.032), g); mk(sph(u(.034), 10, 6), rm, 0, 0, u(.035), g, { sz: .6 }); mk(box(u(.02), u(.15), u(.008)), rm, 0, 0, u(.034), g); mk(box(u(.15), u(.02), u(.008)), rm, 0, 0, u(.034), g); return { g, gripR: [0, 0, -u(.0)], tip: [0, 0, u(.04)], base: [0, 0, u(.04)] }; },
       // recurve bow (held in the left hand): bendable limbs and a string that follows the drawing hand
       bow(riser) {   // riser = the machined GLB riser (weapons.glb), else the old wooden grip; the limbs + string stay procedural so they can flex
-        const g = new T.Group(), wd = riser ? mat('#2b2e31', { r: .45, m: .2 }) : mat('#7a5230', { r: .5 }), wd2 = mat('#4a301a', { r: .6 }), ell = u(.082), bd = [.2, .16, -.3], SEG = 3;
+        const g = new T.Group(), wd = riser ? mat('#8a5a2e', { r: .5 }) : mat('#7a5230', { r: .5 }), wd2 = mat('#4a301a', { r: .6 }), ell = u(.05), bd = [.13, .12, .1, .02, -.3], SEG = 5;
         if (riser) g.add(riser.g); else { mk(box(u(.026), u(.11), u(.03)), wd2, 0, 0, 0, g); mk(box(u(.03), u(.05), u(.034)), mat('#23201a', { r: .8 }), 0, 0, 0, g); mk(box(u(.008), u(.012), u(.05)), brass, 0, u(.03), u(.02), g); }
-        const limbs = [1, -1].map(sd => { const root = new T.Group(); root.position.y = sd * u(.055); g.add(root); const segs = []; let par = root; for (let i = 0; i < SEG; i++) { const sg = new T.Group(); if (i) sg.position.y = sd * ell; par.add(sg); mk(box(u(.024 - .005 * i), ell * 1.05, u(.013 - .002 * i)), i === SEG - 1 ? acc : wd, 0, sd * ell / 2, 0, sg); segs.push(sg); par = sg; } mk(sph(u(.008), 6, 5), accE, 0, sd * ell, 0, par); return { segs, sd }; });
+        const limbs = [1, -1].map(sd => { const root = new T.Group(); root.position.y = sd * u(.055); g.add(root); const segs = []; let par = root; for (let i = 0; i < SEG; i++) { const sg = new T.Group(); if (i) sg.position.y = sd * ell; par.add(sg); mk(box(u(.03 - .0048 * i), ell * 1.05, u(.018 - .0022 * i)), i === SEG - 1 ? acc : wd, 0, sd * ell / 2, 0, sg); segs.push(sg); par = sg; } mk(sph(u(.008), 6, 5), accE, 0, sd * ell, 0, par); return { segs, sd }; });
         const sm_ = mat('#efe8d0', { r: .5 }), s1 = mk(box(u(.0035), u(.0035), 1), sm_, 0, 0, 0, g), s2 = mk(box(u(.0035), u(.0035), 1), sm_, 0, 0, 0, g), tips = [v3(0, 0, 0), v3(0, 0, 0)], nock = v3(0, 0, 0), _a = v3(0, 0, 0);
         const place = (m, a, b) => { m.position.copy(a).add(b).multiplyScalar(.5); _a.copy(b).sub(a); const L = Math.max(1e-4, _a.length()); m.scale.set(1, 1, L); m.quaternion.setFromUnitVectors(v3(0, 0, 1), _a.divideScalar(L)); };
         const upd = (draw, nockL, vib = 0) => {
-          limbs.forEach((lb, li) => { let th = 0, y = lb.sd * u(.055), z = 0; lb.segs.forEach((sg, i) => { const b = bd[i] * (i < 2 ? 1 + .55 * draw : 1 + .2 * draw); sg.rotation.x = -lb.sd * b; th += b; y += lb.sd * ell * Math.cos(th); z -= ell * Math.sin(th); }); tips[li].set(0, y, z); });
+          limbs.forEach((lb, li) => { let th = 0, y = lb.sd * u(.055), z = 0; lb.segs.forEach((sg, i) => { const b = bd[i] * (i < 3 ? 1 + .55 * draw : 1 + .2 * draw); sg.rotation.x = -lb.sd * b; th += b; y += lb.sd * ell * Math.cos(th); z -= ell * Math.sin(th); }); tips[li].set(0, y, z); });
           const brace = (tips[0].z + tips[1].z) / 2; if (nockL) nock.set(0, clamp(nockL.y, -u(.06), u(.06)), Math.min(nockL.z, brace)); else nock.set(0, 0, brace + vib);
           place(s1, tips[0], nock); place(s2, nock, tips[1]);
         };
-        upd(0, null); return { g, gripR: [0, 0, 0], update: upd, tip: [0, u(.3), 0], base: [0, -u(.3), 0] };
+        upd(0, null); g.traverse(m => { if (m.isMesh) m.userData.gw = true; }); return { g, gripR: [0, 0, 0], update: upd, tip: [0, u(.3), 0], base: [0, -u(.3), 0] };
       },
       // an emerald-tipped arrow; origin = the nock end where the right hand holds it. The head glows (animated per instance)
       arrow() {
@@ -165,22 +181,22 @@
     'white:king': { name: 'Gothic Noble Duelist', H: 1.6, skin: '#dfc3a6', hair: '#7a5a3c', accent: '#b01e34', accent2: '#c9cdd6', coat: 'frock', cape: 1, hat: 'tricorn', feather: '#ece8dc', hair_: 'long', pauld: 1, bracers: 1, greaves: 1, collar: 1, weapon: 'rapier', ws: 1.22, R: RP.rapier, Lt: LP.duel, gait: { step: .66, lift: .06, hipYaw: .14, sway: .7, swing: .25, lean: .06, bounce: 0, wt: 1.0, bend: .07 }, lead: 0, sash: 0, shoulder: 1.08, idle: { stance: .95, crouch: .34, lean: .07, twist: .36 } },
     'white:queen': { name: 'Masked Cape Vigilante', gw: { R: 'saber', L: 'parry' }, H: 1.6, skin: '#e3c9b0', hair: '#231c28', accent: '#8c1f3e', accent2: '#d8c8a0', coat: 'jacket', cape: 2, hat: 'wide', hatCol: '#cfc6b2', feather: '#f1eee4', mask: 'domino', collar: 1, bracers: 1, greaves: 1, weapon: 'rapier+dagger', ws: 1.2, R: RP.rapier, Lt: LP.dagger, gait: { step: .6, lift: .055, hipYaw: .12, sway: .6, swing: .22, lean: .08, bounce: .014, wt: .9, bend: .08 }, lead: 0, sash: 0, idle: { stance: 1.0, crouch: .38, lean: .08, twist: .4 } },
     'white:rook': { name: 'Frontier Marshal', gw: { R: 'xiphos' }, H: 1.392, skin: '#d0ae8c', hair: '#4a3020', accent: '#b07a34', accent2: '#e0b66a', coat: 'tabard', cape: 1, hat: 'wide', bracers: 1, weapon: 'broad blade', ws: 1.25, R: RP.spear, Lt: LP.free, gait: { step: .55, lift: .055, hipYaw: .09, sway: 1.0, swing: .2, lean: 0, bounce: .02, wt: 1.4, bend: .07 }, lead: 1, bulk: 1.14, shoulder: 1.1, idle: { stance: 1.0, crouch: .42, lean: .03, twist: .22 } },
-    'white:bishop': { name: 'Weathered Ronin Swordsman', gw: { R: 'katana' }, H: 1.488, skin: '#d0ae8a', hair: '#2a2018', accent: '#8e1f38', accent2: '#d8c88a', coat: 'frock', cape: 0, cloak: 1, hat: 'kasa', mask: 'none', scarf: 2, pauld: 1, bracers: 1, weapon: 'katana', ws: 1.2, R: RP.katana, Lt: LP.free, gait: { step: .6, lift: .05, hipYaw: .08, sway: .45, swing: .1, lean: .04, bounce: .004, wt: 1.1, crouch: .06, bend: .08 }, lead: 1, sash: 1, idle: { stance: 1.0, crouch: .44, lean: .06, twist: .32 } },
-    'white:knight': { name: 'Stealth Shinobi', gw: { R: 'ninjato', L: 'wakizashi', back: 'ninja_saya' }, H: 1.488, skin: '#c8a684', hair: '#101018', accent: '#2f6fe0', accent2: '#9ec4ff', col: { pants: '#2b2b32' }, coat: 'jacket', cape: 2, hat: 'kasa', mask: 'full', scarf: 2, pauld: 1, bracers: 1, greaves: 1, weapon: 'ninjato+kunai', ws: 1.25, R: RP.ninja, Lt: LP.dagger, gait: { step: .7, lift: .045, hipYaw: .1, sway: .5, swing: .3, lean: .13, bounce: .01, wt: .6, crouch: .1, bend: .09 }, lead: 0, sash: 1, idle: { stance: 1.0, crouch: .5, lean: .15, twist: .42 } },
-    'white:pawn': { name: 'Hooded Elf Archer', gw: { R: 'arrow', bow: 'bow_riser' }, H: 1.12, skin: '#efd8be', hair: '#e9e4c8', accent: '#1fbf70', accent2: '#ffd36a', coat: 'tunic', cloak: 1, hat: 'elfhood', ears: 1, quiver: 1, sash: 1, bracers: 1, weapon: 'bow', ws: 1.15, R: RP.arrow, Lt: LP.bow, bulk: .94, gait: { step: .55, lift: .085, hipYaw: .1, sway: .8, swing: .3, lean: .14, bounce: .05, wt: .6, bend: .09 }, lead: 0, idle: { stance: .75, crouch: .32, lean: .11, twist: .3 } },
+    'white:bishop': { name: 'Silver-Filigree Officer Duelist', gw: { R: 'officer_saber' }, H: 1.488, skin: '#d0ae8a', hair: '#2a2018', accent: '#b01e34', accent2: '#c9cdd6', coat: 'frock', cape: 1, hat: 'none', pauld: 1, bracers: 1, weapon: 'rapier', ws: 1.22, R: RP.rapier, Lt: LP.free, gait: { step: .6, lift: .05, hipYaw: .08, sway: .45, swing: .1, lean: .04, bounce: .004, wt: 1.1, crouch: .06, bend: .08 }, lead: 1, sash: 1, idle: { stance: 1.0, crouch: .44, lean: .06, twist: .32 } },
+    'white:knight': { name: 'Silver-Hood Stealth Shinobi', gw: { R: 'shinobi_blade', L: 'shinobi_blade_s' }, H: 1.488, skin: '#c8a684', hair: '#101018', accent: '#2a4aa0', accent2: '#9ec4ff', col: { pants: '#2b2b32' }, coat: 'jacket', cape: 0, hat: 'none', scarf: 0, pauld: 1, bracers: 1, greaves: 1, weapon: 'ninjato+kunai', ws: 1.25, R: RP.ninja, Lt: LP.dagger, gait: { step: .7, lift: .045, hipYaw: .1, sway: .5, swing: .3, lean: .13, bounce: .01, wt: .6, crouch: .1, bend: .09 }, lead: 0, sash: 1, idle: { stance: 1.0, crouch: .5, lean: .15, twist: .42 } },
+    'white:pawn': { name: 'Hooded Elf Archer', gw: { R: 'arrow', bow: 'bow_riser' }, H: 1.12, skin: '#efd8be', hair: '#e9e4c8', accent: '#1fbf70', accent2: '#ffd36a', coat: 'tunic', cloak: 1, hat: 'none', ears: 1, quiver: 1, sash: 1, bracers: 1, weapon: 'bow', ws: 1.3, R: RP.arrow, Lt: LP.bow, bulk: .94, gait: { step: .55, lift: .085, hipYaw: .1, sway: .8, swing: .3, lean: .14, bounce: .05, wt: .6, bend: .09 }, lead: 0, idle: { stance: .75, crouch: .32, lean: .11, twist: .3 } },
     'black:king': { name: 'Twin-Revolver Gunslinger', H: 1.6, skin: '#cfae8c', hair: '#2a2018', accent: '#c8262a', accent2: '#c9902a', coat: 'duster', cape: 0, hat: 'wide', hatBand: '#c9902a', mask: 'bandana', collar: 1, bandolier: 1, weapon: 'twin', ws: 1.3, R: RP.pistol, Lt: LP.pistol, gait: { step: .72, lift: .055, hipYaw: .16, sway: .9, swing: .2, lean: -.02, bounce: .01, wt: 1.1, spur: 1, bend: .07 }, lead: 0, sash: 0, shoulder: 1.1, idle: { stance: .95, crouch: .34, lean: .0, twist: .28 } },
     'black:queen': { name: 'Cold-Precision Marksman', gw: { R: 'sniper' }, H: 1.6, skin: '#dcc0a4', hair: '#2b2420', accent: '#4fd0ff', accent2: '#cfd6e0', coat: 'frock', cape: 0, hat: 'none', scarf: 2, collar: 1, bracers: 1, greaves: 1, weapon: 'carbine+pistol', ws: 1.25, R: RP.rifle1, Lt: LP.pistol, gait: { step: .6, lift: .05, hipYaw: .08, sway: .3, swing: .08, lean: .03, bounce: 0, wt: .9, bend: .08 }, lead: 0, idle: { stance: 1.0, crouch: .38, lean: .06, twist: .42 } },
     'black:rook': { name: 'Tactical Shotgun Enforcer', gw: { R: 'shotgun' }, H: 1.392, skin: '#b48868', hair: '#1c1612', accent: '#e0701a', accent2: '#ffb060', coat: 'duster', cape: 0, hat: 'none', fur: 1, bracers: 1, bandolier: 1, weapon: 'shotgun', ws: 1.28, R: RP.rifle, Lt: LP.free, gait: { step: .52, lift: .06, hipYaw: .08, sway: 1.1, swing: .12, lean: .05, bounce: .03, wt: 1.6, bend: .07 }, lead: 1, bulk: 1.18, shoulder: 1.12, idle: { stance: 1.0, crouch: .42, lean: .07, twist: .3 } },
-    'black:bishop': { name: 'Goggled Tinker-Gunner', gw: { R: 'carbine' }, H: 1.488, skin: '#d6b496', hair: '#2a1a12', accent: '#27c77a', accent2: '#c89a3c', coat: 'duster', cape: 0, hat: 'goggles', harness: 1, pack: 1, bracers: 1, greaves: 1, spiky: 1, weapon: 'carbine+blaster', ws: 1.3, R: RP.rifle1, Lt: LP.free, gait: { step: .56, lift: .05, hipYaw: .09, sway: .6, swing: .3, lean: .06, bounce: .02, wt: 1.0, scan: 1, bend: .08 }, lead: 0, sash: 0, idle: { stance: .9, crouch: .36, lean: .08, twist: .36 } },
-    'black:knight': { name: 'Chaotic Demo-Wildcard', gw: { R: 'launcher' }, H: 1.488, skin: '#d2aa8a', hair: '#2a1a14', accent: '#a04ed8', accent2: '#2fa04a', coat: 'duster', cape: 0, hat: 'wide', hatBand: '#a04ed8', mask: 'bandana', collar: 1, scarf: 0, vest: 1, vestCol: '#2f8f4a', tatter: 1, bracers: 1, greaves: 1, spiky: 1, weapon: 'launcher', ws: 1.45, R: RP.launcher, Lt: LP.free, gait: { step: .62, lift: .075, hipYaw: .13, sway: 1.0, swing: .38, lean: .06, bounce: .06, wt: 1.0, skip: 1, bend: .09 }, lead: 1, sash: 0, idle: { stance: .9, crouch: .4, lean: .08, twist: .36 } },
-    'black:pawn': { name: 'Living Wooden Mobster Dummy', gw: { R: 'tommy' }, H: 1.12, skin: '#b27b43', hair: '#2a1c10', accent: '#2f5bff', accent2: '#7fe8ff', col: { coat: '#2a2b31', coatD: '#16226a', pants: '#2a2b31', boots: '#0f0e10', leather: '#2b1d14' }, pin: 1, wood: 1, dummy: 1, coat: 'suit', cape: 0, hat: 'fedora', weapon: 'tommy', ws: 1.2, R: RP.mob, Lt: LP.free, bulk: 1.06, headScale: 1.22, headTilt: -.09, gait: { step: .46, lift: .034, hipYaw: .2, sway: 1.15, swing: .3, lean: -.03, bounce: .012, wt: .95, bend: .02, snap: 1, tilt: .07 }, lead: 0, idle: { stance: .75, crouch: .26, lean: -.02, twist: .3 } }
+    'black:bishop': { name: 'Weathered Cowboy Heavy Enforcer', gw: { R: 'pump_gun' }, H: 1.488, skin: '#d6b496', hair: '#2a1a12', accent: '#d2681e', accent2: '#ffb060', coat: 'duster', cape: 0, hat: 'none', fur: 1, bracers: 1, greaves: 1, weapon: 'shotgun', ws: 1.28, R: RP.rifle, Lt: LP.free, gait: { step: .56, lift: .05, hipYaw: .09, sway: .6, swing: .3, lean: .06, bounce: .02, wt: 1.0, scan: 1, bend: .08 }, lead: 0, sash: 0, idle: { stance: .9, crouch: .36, lean: .08, twist: .36 } },
+    'black:knight': { name: 'Chaotic Demo-Wildcard', cigar: 1, gw: { R: 'launcher' }, H: 1.488, skin: '#c4a07e', hair: '#1a1420', accent: '#7a35b8', accent2: '#2fa04a', coat: 'duster', cape: 0, hat: 'none', collar: 1, scarf: 0, bracers: 1, greaves: 1, weapon: 'launcher', ws: 1.45, R: RP.launcher, Lt: LP.free, gait: { step: .62, lift: .075, hipYaw: .13, sway: 1.0, swing: .38, lean: .06, bounce: .06, wt: 1.0, skip: 1, bend: .09 }, lead: 1, sash: 0, idle: { stance: .9, crouch: .4, lean: .08, twist: .36 } },
+    'black:pawn': { name: 'Living Wooden Mobster Dummy', gw: { R: 'tommy' }, H: 1.12, skin: '#b27b43', hair: '#2a1c10', accent: '#2f5bff', accent2: '#7fe8ff', col: { coat: '#2a2b31', coatD: '#16226a', pants: '#2a2b31', boots: '#0f0e10', leather: '#2b1d14' }, pin: 1, wood: 1, dummy: 1, coat: 'suit', cape: 0, hat: 'none', weapon: 'tommy', ws: 1.2, R: RP.mob, Lt: LP.free, bulk: 1.06, headScale: 1.22, headTilt: -.09, gait: { step: .46, lift: .034, hipYaw: .2, sway: 1.15, swing: .3, lean: -.03, bounce: .012, wt: .95, bend: .02, snap: 1, tilt: .07 }, lead: 0, idle: { stance: .75, crouch: .26, lean: -.02, twist: .3 } }
   };
   const WTYPE = { 'rapier': 'rapier', 'rapier+dagger': 'rapier', 'spear+shield': 'spear', 'katana': 'katana', 'ninjato+kunai': 'ninjato', 'bow': 'arrow', 'twin': 'revolver', 'carbine': 'carbine', 'carbine+pistol': 'carbine', 'shotgun': 'shotgun', 'revolver+blaster': 'revolver', 'carbine+blaster': 'carbine', 'launcher': 'launcher', 'revolver': 'revolver', 'tommy': 'tommy' };
 
   /* ---------- GLB bodies (Blender pipeline, tools/blender/wg_*.py): a sculpted skinned body + weapon replaces the procedural meshes of an archetype.
      The procedural driver groups (hips, legs, torso, chest, neck, head, arms) still run the IK / stride / pose tables; every frame each bone copies its driver's
      root-space rotation on top of its own rest rotation. Cloth / hair bones (kind[_tag]_NN) get their own spring chains. Missing file or loader = procedural fallback. ---------- */
-  const GLB_SRC = { 'white:king': 'models/western/white_king.glb?v=8', 'black:king': 'models/western/black_king.glb?v=7', 'white:queen': 'models/western/white_queen.glb?v=7', 'black:queen': 'models/western/black_queen.glb?v=7', 'white:rook': 'models/western/white_rook.glb?v=6', 'black:rook': 'models/western/black_rook.glb?v=6', _weapons: 'models/western/weapons.glb?v=1' }, GLB = {}; let _glbP = null;
+  const GLB_SRC = { 'white:king': 'models/western/white_king.glb?v=14', 'black:king': 'models/western/black_king.glb?v=12', 'white:queen': 'models/western/white_queen.glb?v=13', 'black:queen': 'models/western/black_queen.glb?v=14', 'white:rook': 'models/western/white_rook.glb?v=12', 'black:rook': 'models/western/black_rook.glb?v=13', 'white:bishop': 'models/western/white_bishop.glb?v=6', 'black:bishop': 'models/western/black_bishop.glb?v=6', 'white:knight': 'models/western/white_knight.glb?v=10', 'black:knight': 'models/western/black_knight.glb?v=12', 'white:pawn': 'models/western/white_pawn.glb?v=8', 'black:pawn': 'models/western/black_pawn.glb?v=6', _weapons: 'models/western/weapons.glb?v=4' }, GLB = {}; let _glbP = null;
   /* the roster weapon library (tools/blender/wg_weapon_lib.py): node W_<name> = one weapon at unit height, +z forward, origin = pivot; childless empties are sockets
      (grip = right hand, gripL = support hand, muzzle/tip/base/eject/back); 'pump' / 'blade' / 'saya' are sub-nodes the rig animates. null = use the procedural kind. */
   function glbW(name, H, C) {
@@ -189,14 +205,14 @@
     const g = new T.Group(); g.add(inner); const o = { g, nodes: {}, gripR: [0, 0, 0] }; let glowM = null;
     const wmat = m => {
       const n = (m.name || '').replace(/\.\d+$/, ''), e = m.userData || {};
-      if (n === 'glow') return glowM || (glowM = fresh(C.accent, { r: .3, e: C.accent, ei: 1.2 }));
+      if (n === 'glow') return glowM || ((glowM = fresh(C.accent, { r: .3, e: C.accent, ei: 1.2 })).userData.rtOwned = true, glowM);
       if (n === 'accent') return mat(C.accent, { r: .55 }); if (n === 'accent_two') return mat(C.accent, { r: .6, two: true });
       return e.hex ? mat(e.hex, { r: e.r, m: e.m, two: !!e.two, e: e.e, ei: e.ei }) : m;
     };
     const clean = s => s.replace(/[._]?\d+$/, '');
     inner.traverse(x => {
       if (x === inner) return;
-      if (x.isMesh) { x.material = Array.isArray(x.material) ? x.material.map(wmat) : wmat(x.material); x.castShadow = !!W.shadows; x.userData.gw = true; }
+      if (x.isMesh) { x.material = Array.isArray(x.material) ? x.material.map(wmat) : wmat(x.material); x.castShadow = !!W.shadows && (!VG.ThemeRuntime || VG.ThemeRuntime.shadowAllowed(x)); x.userData.gw = true; }
       else if (!x.children.length) o[clean(x.name)] = [x.position.x * H, x.position.y * H, x.position.z * H];
       else o.nodes[clean(x.name)] = x;
     });
@@ -210,10 +226,48 @@
     new T.GLTFLoader().load(GLB_SRC[k], g => { GLB[k] = g.scene; res(); }, null, e => { console.warn('[VG.W] GLB failed, procedural fallback for', k, e); res(); });
   }))));
   W.hasGLB = k => !!GLB[k];
+  /* theme unmount: free the GPU side of everything the Western rigs cache (source GLB geometries, toon / PBR palette materials, the cel ramp, ink + pin + wood materials, procedural geometry); CPU copies stay, three.js re-uploads on the next mount */
+  W.release = () => {
+    const RT = VG.ThemeRuntime; if (!RT) return; let n = 0; const dm = m => { if (m) { ['map', 'gradientMap'].forEach(k => m[k] && m[k].dispose && m[k].dispose()); m.dispose(); n++; } };
+    Object.keys(GLB).forEach(k => { if (GLB[k]) RT.disposeTree(GLB[k]); }); Object.keys(mcache).forEach(k => dm(mcache[k])); Object.keys(vcache).forEach(k => dm(vcache[k])); [_ink, _pin, _wood].forEach(dm); TOON_G.dispose(); Object.keys(gcache).forEach(k => gcache[k].dispose());
+  };
   /* cloth / hair spring chains found in a GLB body by bone name <kind>[_tag]_NN. windG = how strongly that kind catches the shared arena wind (VG.WIND).
      Hair (ribbon clumps from wg_kings.hair_volume) hangs on hair_L_NN / hair_NN / hair_R_NN chains: each is a spring chain fed by VG.WIND through windG (hair 1.25) plus its own gust flutter, so the outer hair layer follows the live arena wind and the cloth turn/accel dynamics. Wind-sway anchors for new batches: name a chain cape_, hair_, scarf_, bandana_, mask_, plume_, sash_, tassel_, tail_, skirt_ or fall_ in the rig builder and it is driven automatically. */
   const CLOTH = { cape: { gain: 1.15, k: 30, c: 4.4, snapG: 1.2, windG: 1.3 }, hair: { gain: 1.4, k: 20, c: 3.0, windG: 1.25 }, bandana: { gain: 1.7, k: 20, c: 2.8, turnG: 1.4, windG: 1.5 }, scarf: { gain: 1.6, k: 20, c: 3.0, turnG: 1.4, windG: 1.5 },
     mask: { gain: 1.5, k: 20, c: 2.8, windG: 1.4 }, plume: { gain: 1.2, k: 26, c: 3.2, windG: 1.2 }, sash: { gain: 1.2, k: 28, c: 3.6, windG: 1.1 }, tassel: { gain: 1.4, k: 24, c: 3, windG: 1.2 }, tail: { gain: 1.05, k: 34, windG: .8 }, skirt: { gain: .85, k: 38, windG: .55 }, fall: { gain: .7, k: 40, windG: .5 } };
+  /* A body .glb ships ~28 skinned meshes (one per palette slot / part) and SkeletonUtils.clone gives every one its OWN Skeleton: ~940 skeletons + bone textures + draw calls for 32 pieces. For each piece:
+     (1) ONE skeleton is shared by all its skinned meshes (bone matrices + bone texture are computed once per piece per frame);
+     (2) every plain colour part (toon / PBR without maps or emissive) is baked into ONE SkinnedMesh with a per-vertex colour attribute + one shared vertex-colour toon material (per side / roughness / metalness),
+         so a piece draws as ~5 meshes instead of ~28 (parts with an emissive glow, ink, and different shadow flags stay separate buckets).
+     The merged geometry is built once per piece type; all 8 pawns of a side share the same geometry and the same toon / ink material instances. */
+  const MERGED = {}, vcache = {};
+  const vcKey = x => { if (!(x.isMeshToonMaterial || (x.isMeshStandardMaterial && !x.map)) || x.map || x.emissiveMap || x.alphaMap || x.transparent || x.wireframe || (x.emissive && x.emissive.getHex() !== 0)) return null; return [x.type, x.side, x.roughness, x.metalness, x.envMapIntensity].join('|'); };
+  const vcMat = (x, k) => vcache[k] || (vcache[k] = (() => { const n = x.isMeshToonMaterial ? new T.MeshToonMaterial({ color: '#ffffff', vertexColors: true, gradientMap: TOON_G, side: x.side }) : new T.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: x.roughness, metalness: x.metalness, envMapIntensity: x.envMapIntensity, side: x.side }); n.name = 'vc'; return rimify(n); })());
+  function mergeSkinned(key, skinned) {
+    const BGU = T.BufferGeometryUtils; if (skinned.length < 2) return; const first = skinned[0], sk = first.skeleton; first.updateMatrixWorld(true);
+    const sameSk = m => m === first || (m.skeleton.bones.length === sk.bones.length && m.skeleton.bones.every((b, i) => b === sk.bones[i]) && m.skeleton.boneInverses.every((q, i) => q.equals(sk.boneInverses[i])));
+    const ok = skinned.map(m => m === first || (sameSk(m) && !Array.isArray(m.material) && m.bindMatrix.equals(first.bindMatrix) && m.parent === first.parent && (m.updateMatrixWorld(true), m.matrixWorld.equals(first.matrixWorld))));
+    skinned.forEach(m => { if (m !== first && sameSk(m)) m.bind(sk, m.bindMatrix); });   // (1) one shared skeleton
+    if (!BGU || !BGU.mergeBufferGeometries || Array.isArray(first.material)) return;
+    let plan = MERGED[key];
+    if (!plan) {   // (2) decide + build the merged geometries once per piece type
+      const buckets = new Map(); skinned.forEach((m, i) => { if (!ok[i]) return; const vk = vcKey(m.material), k = (vk ? 'vc|' + vk : 'm|' + m.material.uuid) + '|' + (m.castShadow ? 1 : 0) + (m.userData.ink ? 1 : 0) + '|' + m.renderOrder; (buckets.get(k) || buckets.set(k, []).get(k)).push({ i, vk }); });
+      plan = MERGED[key] = []; buckets.forEach(items => {
+        const ids = items.map(o => o.i), vk = items[0].vk; if (ids.length < 2) return; const geos = ids.map(i => skinned[i].geometry), idxd = !!geos[0].index;
+        const base = Object.keys(geos[0].attributes).filter(n => n !== 'color' && geos.every(g => g.attributes[n])), common = vk || geos.every(g => g.attributes.color) ? base.concat('color') : base;
+        if (!common.includes('skinIndex') || !common.includes('skinWeight') || geos.some(g => !!g.index !== idxd)) return;
+        const cl = ids.map(i => { const m = skinned[i], c = m.geometry.clone(); Object.keys(c.attributes).forEach(n => { if (!common.includes(n)) c.deleteAttribute(n); }); c.morphAttributes = {};
+          if (vk) { const n = c.attributes.position.count, col = new Float32Array(n * 3), cc = m.material.color; for (let q = 0; q < n; q++) { col[q * 3] = cc.r; col[q * 3 + 1] = cc.g; col[q * 3 + 2] = cc.b; } c.setAttribute('color', new T.BufferAttribute(col, 3)); } return c; });
+        const mg = BGU.mergeBufferGeometries(cl, false); cl.forEach(c => c.dispose());
+        if (mg) plan.push({ ids, geo: mg, mat: vk ? vcMat(skinned[ids[0]].material, vk) : skinned[ids[0]].material });
+      });
+    }
+    plan.forEach(b => {
+      const src = skinned[b.ids[0]], nm = new T.SkinnedMesh(b.geo, b.mat); nm.name = 'merged_' + (src.userData.ink ? 'ink' : b.mat.name || 'mat'); nm.frustumCulled = false; nm.castShadow = src.castShadow; nm.renderOrder = src.renderOrder; nm.userData = Object.assign({}, src.userData, { merged: true });
+      src.parent.add(nm); nm.position.copy(src.position); nm.quaternion.copy(src.quaternion); nm.scale.copy(src.scale); nm.updateMatrixWorld(true); nm.bind(sk, first.bindMatrix);
+      b.ids.forEach(i => { const m = skinned[i]; if (m.parent) m.parent.remove(m); });
+    });
+  }
   function glbBody(key, root, drv, chains) {
     const src = GLB[key]; if (!src) return null;
     const sc = T.SkeletonUtils.clone(src); sc.updateMatrixWorld(true);
@@ -222,8 +276,10 @@
     if (!bones.hips) return null;
     order.forEach(b => { R0[b.name] = b.getWorldQuaternion(new T.Quaternion()); });
     // palette slots -> the shared warm-rim materials (sRGB hex / roughness / metalness travel as material extras)
-    const fix = x => { const e = x.userData || {}; if (!e.hex) return x; const k = x.name + e.hex; return mm[k] || (mm[k] = mat(e.hex, { r: e.r, m: e.m, two: !!e.two, e: e.e, ei: e.ei })); };
-    meshes.forEach(m => { m.material = Array.isArray(m.material) ? m.material.map(fix) : fix(m.material); m.frustumCulled = false; m.castShadow = !!W.shadows; m.userData.part = true; m.userData.glb = true; });
+    const fix = x => { const e = x.userData || {}; if (/^ink(\.\d+)?$/.test(x.name || '')) return inkMat(); if (!e.hex) return x; const k = x.name + e.hex; return mm[k] || (mm[k] = mat(e.hex, { r: e.r, m: e.m, two: !!e.two, e: e.e, ei: e.ei })); };
+    const RT = VG.ThemeRuntime;   // shadow policy (js/theme_runtime.js): never ink hulls, hair, lashes / eyes or tiny parts
+    meshes.forEach(m => { const mn = Array.isArray(m.material) ? '' : (m.material.name || ''), isInk = /^ink/.test(m.name) || /^ink(\.\d+)?$/.test(mn); m.material = Array.isArray(m.material) ? m.material.map(fix) : fix(m.material); m.frustumCulled = false; if (isInk) m.userData.ink = true; m.castShadow = !!W.shadows && (RT ? RT.shadowAllowed(m, mn) : !isInk); m.userData.part = true; m.userData.glb = true; });
+    if (RT && !RT.flags.noSkinMerge) mergeSkinned(key, meshes.filter(m => m.isSkinnedMesh));
     // spring chains for every cloth / hair chain in the file
     const seg = {}, groups = {};
     order.forEach(b => { const mt = /^(.*)_(\d\d)$/.exec(b.name); if (mt && !drv[b.name]) (groups[mt[1]] = groups[mt[1]] || []).push(b.name); });
@@ -248,7 +304,7 @@
   }
 
   W.build = function (type, team) {
-    const def = DEFS[team + ':' + type], H = def.H, u = n => n * H, B = BASE[team], bulk = def.bulk || 1, K = def.col || {}, I = def.idle || {};
+    const def = DEFS[team + ':' + type], H = def.H, u = n => n * H, B = BASE[team], bulk = def.bulk || 1, K = def.col || {}, I = {}; Object.keys(def.idle || {}).forEach(k => { I[k] = def.idle[k] * ({ stance: .3, crouch: .2, lean: .5, twist: .25 }[k] || 1); });   /* disengaged: a relaxed stand, never a combat stance */
     const C = { coat: K.coat || B.coat, coatD: K.coatD || B.coatD, pants: K.pants || B.pants, boots: K.boots || B.boots, leather: K.leather || B.leather, metal: B.metal, trim: B.trim, wood: B.wood, accent: def.accent, accent2: def.accent2, skin: def.skin, hair: def.hair };
     const pin = def.pin ? pinMat() : null;
     const M = { coat: pin || mat(C.coat, { r: .88 }), coatD: mat(C.coatD, { r: .9 }), coatD2: mat(C.coatD, { r: .9, two: true }), pants: pin || mat(C.pants, { r: .88 }), boots: mat(C.boots, { r: .6 }), leather: mat(C.leather, { r: .62 }), metal: mat(C.metal, { m: .8, r: .38 }), skin: def.wood ? woodMat() : mat(C.skin, { r: .68 }), hair: mat(C.hair, { r: .7 }), acc: mat(C.accent, { r: .55 }), acc2: mat(C.accent2, { r: .4, m: .5 }), accE: mat(C.accent, { r: .4, e: C.accent, ei: 1.1 }), dark: mat('#17161a', { r: .8 }), brass: mat('#c89a3c', { m: .85, r: .32 }) };
@@ -280,6 +336,7 @@
       mk(sph(u(.054), 16, 12), M.skin, 0, u(.056), 0, head, { sy: 1.12, sz: .98 }); mk(sph(u(.04), 10, 8), M.skin, 0, u(.03), u(.01), head, { sy: .8, sz: .95 }); mk(box(u(.014), u(.022), u(.014)), M.skin, 0, u(.05), u(.054), head);
       [-1, 1].forEach(sd => { mk(box(u(.014), u(.006), u(.006)), M.dark, sd * u(.02), u(.066), u(.05), head); mk(box(u(.02), u(.004), u(.006)), M.hair, sd * u(.02), u(.076), u(.05), head, { rz: sd * .18 }); if (!def.ears) mk(sph(u(.012), 6, 5), M.skin, sd * u(.054), u(.056), 0, head, { sx: .5 }); });
       if (def.ears) [-1, 1].forEach(sd => { mk(cone(u(.013), u(.07), 4), M.skin, sd * u(.062), u(.066), -u(.006), head, { rz: -sd * (PI / 2 - .5), rx: -.25 }); mk(sph(u(.0075), 6, 5), M.accE, sd * u(.047), u(.066), u(.045), head); });   // pointed elf ears (+ emerald eyes)
+      if (def.cigar) { const cgk = new T.Group(); cgk.position.set(u(.03), u(.022), u(.124)); head.add(cgk); cigarTip = cgk; ember = fresh('#ff6a1a', { r: .5, e: '#ff5a10', ei: 1.2 }); emberMesh = mk(sph(u(.004), 6, 5), ember, 0, 0, 0, cgk); }   // a cigar for the GLB outlaw: only the glow + smoke anchor (the mesh itself is in the body file)
     } else {
       mk(sph(u(.054), 16, 12), M.skin, 0, u(.058), -u(.002), head, { sy: 1.08, sz: .98 });
       jaw = new T.Group(); jaw.position.set(0, u(.034), -u(.012)); head.add(jaw);
@@ -364,7 +421,7 @@
     // shinobi: two empty scabbards slung crossed on the back
     if (GW.back) [-1, 1].forEach(sd => { const s = glbW(GW.back, H, C); if (!s) return; const x = new T.Group(); x.position.set(sd * u(.045), u(.27), -u(.085)); x.rotation.z = sd * .42; torso.add(x); s.g.rotation.x = PI / 2 + .14; x.add(s.g); });
     // revolver holsters on the hips for the gunmen with a pistol; scabbard for blades is part of the katana
-    if (team === 'black' && (type === 'king' || type === 'bishop')) { [-1, 1].forEach(sd => { if (type !== 'king' && sd === 1) return; mk(box(u(.04), u(.08), u(.05)), M.leather, sd * u(.115), -u(.04), u(.0), hips); }); }
+    if (team === 'black' && type === 'king') { [-1, 1].forEach(sd => { mk(box(u(.04), u(.08), u(.05)), M.leather, sd * u(.115), -u(.04), u(.0), hips); }); }
     // tinker's wrist blaster is fixed to the left forearm
     let blaster = null; if (/blaster/.test(def.weapon)) { blaster = new T.Group(); blaster.position.set(0, -u(.07), u(.0)); arms[1].lo.add(blaster); mk(box(u(.05), u(.09), u(.045)), M.metal, 0, 0, u(.0), blaster); mk(cyl(u(.012), u(.012), u(.08), 8), M.brass, 0, -u(.07), 0, blaster); mk(tor(u(.02), u(.005), 10), M.accE, 0, -u(.03), 0, blaster, { rx: PI / 2 }); blaster.userData.muzzle = v3(0, -u(.115), 0); }
 
@@ -473,6 +530,10 @@
       const upd = ch.update; ch.update = (a, dt, t) => { upd(a, dt, t); body.sync(); if (body.weapon) body.weapon.visible = rW.g.visible; if (body.weaponL && lW) body.weaponL.visible = lW.g.visible; };
       body.sync();
     }
+    // GPU hygiene (VG.ThemeRuntime): a removed piece frees its skeleton bone-textures and any dissolve-cloned materials; geometries and toon materials are shared and stay cached
+    ch.dispose = () => { root.traverse(o => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); if (o.isMesh && o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.userData && m.userData.rtOwned) m.dispose(); }); }); };
+    // CPU: a piece that is standing still only re-solves its cloth / hair / breathing chains at ~30 Hz, staggered; active pieces keep the full rate (theme_runtime.js)
+    if (VG.ThemeRuntime) VG.ThemeRuntime.throttle(ch);
     return ch;
   };
   /* all roster entries (names) for the page */

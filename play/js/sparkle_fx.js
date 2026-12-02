@@ -16,6 +16,8 @@
 
   /* sparkle fountain: n star particles in a mix of colours; spread = sideways speed, up = lift speed */
   function burst(pos, o = {}) {
+    const PL = VG.ThemeRuntime && VG.ThemeRuntime.fx.sparkle;   // the mounted theme's pooled Points (one draw call for every sparkle, nothing allocated per burst)
+    if (PL) return PL.emit(pos, { n: o.n || 40, cols: o.cols || COLS, spread: o.spread, up: o.up, life: o.life || 1.1, size: o.size || .17, r: o.r || .08, g: o.g, k: 2.2 });
     const n = o.n || 40, cols = o.cols || COLS, g = new T.BufferGeometry(), p = new Float32Array(n * 3), c = new Float32Array(n * 3), vel = [];
     for (let i = 0; i < n; i++) {
       p.set([pos.x + rnd(-1, 1) * (o.r || .08), pos.y + rnd(-1, 1) * (o.r || .08), pos.z + rnd(-1, 1) * (o.r || .08)], i * 3); const col = new T.Color(cols[Math.floor(Math.random() * cols.length)]).multiplyScalar(2.2); c.set([col.r, col.g, col.b], i * 3);
@@ -61,9 +63,9 @@
   /* flash-step afterimages: translucent copies of the figure left behind along a dash */
   function afterimage(a, col = '#7fe9ff', n = 4, life = .32) {
     for (let i = 0; i < n; i++) setTimeout(() => {
-      if (a.dead) return; const g = a.ch && a.ch.glb && T.SkeletonUtils ? T.SkeletonUtils.clone(a.group) : a.group.clone(true), mt = new T.MeshBasicMaterial({ color: hdr(col, 1.6), transparent: true, opacity: .5, blending: T.AdditiveBlending, depthWrite: false });
+      if (a.dead) return; const g = a.ch && a.ch.glb && T.SkeletonUtils ? T.SkeletonUtils.clone(a.group) : a.group.clone(true), mt = ghostMaterial(col);
       g.traverse(o => { if (o.isMesh) { o.material = mt; o.castShadow = false; } else if (o.isSprite) o.visible = false; }); g.position.copy(a.group.position); g.quaternion.copy(a.group.quaternion); X.scene.add(g);
-      X.addFx({ max: life, upd: (dt, k) => { mt.opacity = .5 * (1 - k); g.scale.setScalar(1 + k * .03); }, done: () => { X.scene.remove(g); mt.dispose(); } });
+      X.addFx({ max: life, upd: (dt, k) => { mt.opacity = .5 * (1 - k); g.scale.setScalar(1 + k * .03); }, done: () => { X.scene.remove(g); mt.dispose(); g.traverse(o => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); }); } });
     }, i * 55);
   }
   /* rocket: a stick with a flame, a smoke trail, flying a shallow arc */
@@ -76,9 +78,12 @@
   function stagger(V, from, dist = .45, dur = .3) {
     const dir = V.pos.clone().sub(from).setY(0).normalize(), p0 = V.pos.clone(); return X.tween(dur, p => { const e = ease.o(p); V.pos.x = p0.x + dir.x * dist * e; V.pos.z = p0.z + dir.z * dist * e; V.stag = Math.sin(Math.min(1, p * 1.3) * Math.PI * .5); V.lean = -.0; });
   }
+  /* the see-through twin of a piece material (same shader hooks, so it shares the rim / toon program family); also used by the theme pre-warm to compile these variants before the first capture */
+  function fadeClone(old) { const c = old.clone(); c.onBeforeCompile = old.onBeforeCompile; c.customProgramCacheKey = old.customProgramCacheKey; c.transparent = true; c.userData.rtOwned = true; return c; }
+  const ghostMaterial = (col = '#7fe9ff') => new T.MeshBasicMaterial({ color: hdr(col, 1.6), transparent: true, opacity: .5, blending: T.AdditiveBlending, depthWrite: false });
   /* clean knock-out: the figure fades top-down in a shower of stars. Resolves when finished; the actor stays hidden afterwards */
   function dissolve(V, o = {}) {
-    const meshes = [], cl = old => { const c = old.clone(); c.onBeforeCompile = old.onBeforeCompile; c.customProgramCacheKey = old.customProgramCacheKey; c.transparent = true; return c; };
+    const meshes = [], cl = fadeClone;
     V.group.traverse(m => { if (m.isMesh) { m.material = Array.isArray(m.material) ? m.material.map(cl) : cl(m.material); meshes.push(m); } else if (m.isSprite) m.visible = false; });
     const box = new T.Box3().setFromObject(V.group), h = Math.max(.5, box.max.y - box.min.y), dur = o.dur || 1.0, cols = o.cols || COLS; let acc = 0;
     return new Promise(res => X.addFx({ max: dur, upd: (dt, k) => {
@@ -90,5 +95,5 @@
     }, done: () => { V.group.visible = false; res(); } }));
   }
   const _p = v3(0, 0, 0);
-  VG.SPK = { burst, muzzle, tracer, casing, impact, ribbon, afterimage, rocket, stagger, dissolve, COLS };
+  VG.SPK = { burst, muzzle, tracer, casing, impact, ribbon, afterimage, rocket, stagger, dissolve, fadeClone, ghostMaterial, COLS };
 })();

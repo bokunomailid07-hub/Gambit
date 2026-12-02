@@ -13,26 +13,27 @@
   const TH = VG.theme = {
     shadows: !coarse, shadowSize: coarse ? 1024 : 2048, list: LIST,
     get id() { return cur; }, get labels() { return LIST[cur].labels; },
-    attach(c) { ctx = c; },
+    attach(c) { ctx = c; if (VG.ThemeRuntime) VG.ThemeRuntime.attach(c); },
     // a checkmated king falls in the style of the active theme
     defeat(a, o) { return cur === 'western' && VG.WM ? VG.WM.defeat(a, o) : VG.SFX.shatter(a, o); },
     async set(id) {
       if (changing || id === cur || !LIST[id] || !ctx) return; changing = true;
       try {
         while (VG.scene.busy || (VG.game && VG.game.busy)) await new Promise(r => setTimeout(r, 100));   // never swap in the middle of an animation
-        if (id === 'western' && VG.W && VG.W.preload) await VG.W.preload();   // sculpted GLB bodies (procedural fallback if absent)
-        const was = cur; cur = id;
-        if (was === 'western') VG.WENV.leave(ctx);
-        if (id === 'western') VG.WENV.enter(ctx);
-        Object.assign(VG.SEQ, id === 'western' ? VG.SEQW : stoneSEQ);
-        if (VG.game && VG.game.active) VG.game.refreshActors(); else VG.scene.muster();
-        ui(); document.dispatchEvent(new CustomEvent('vg-theme', { detail: id }));
+        const was = cur, RT = VG.ThemeRuntime;
+        const activate = () => { cur = id; Object.assign(VG.SEQ, id === 'western' ? VG.SEQW : stoneSEQ); };
+        const rebuild = () => { const old = VG.S3.S.actors.slice(); if (VG.game && VG.game.active) VG.game.refreshActors(); else VG.scene.muster(); if (RT) RT.releaseActors(old, VG.S3.S.actors); ui(); document.dispatchEvent(new CustomEvent('vg-theme', { detail: id })); };
+        if (RT && RT.get(id)) await RT.switchTheme(was, id, ctx, { activate, rebuild });   // common container lifecycle: prepare(to) -> mount(to) -> rebuild pieces -> dispose(from) -> pre-warm(to)  (js/theme_runtime.js)
+        else {   // (fallback without the runtime)
+          if (id === 'western' && VG.W && VG.W.preload) await VG.W.preload();
+          activate(); if (was === 'western') VG.WENV.leave(ctx); if (id === 'western') VG.WENV.enter(ctx); rebuild();
+        }
       } finally { changing = false; }
     }
   };
   if (VG.W) VG.W.shadows = TH.shadows;
   VG.build = (type, team) => (cur === 'western' ? VG.W.build(type, team) : stoneBuild(type, team));
-  ENV.update = (S, dt, t) => { if (cur === 'western') VG.WENV.update(S, dt, t, VG.S3.camera); else stoneUpdate(S, dt, t); };
+  ENV.update = (S, dt, t) => { if (cur === 'western') VG.WENV.update(S, dt, t, VG.S3.camera); else stoneUpdate(S, dt, t); if (VG.ThemeRuntime) VG.ThemeRuntime.tick(S.hs > 0 ? dt * .04 : dt, t); };   // the runtime ticks the mounted theme's pooled effects (they slow with the hit-stop like every other effect)
 
   function ui() {
     const T0 = LIST[cur], k = document.querySelector('.kicker'); if (k) k.textContent = T0.kicker; const cv = $('stage'); if (cv) cv.setAttribute('aria-label', T0.aria);

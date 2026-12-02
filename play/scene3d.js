@@ -46,7 +46,7 @@
     const mp = new T.RenderPass(scene, camera); mp.clear = false; mp.clearDepth = true; composer.addPass(mp);
     bloom = new T.UnrealBloomPass(new T.Vector2(512, 512), .5, .6, 1.05); composer.addPass(bloom); const finalPass = new T.ShaderPass(FinalShader); composer.addPass(finalPass);
     S.grade = { bloom, exposure: finalPass.uniforms.exposure };   // per-theme lighting grade (js/themes.js)
-    VG.theme && VG.theme.attach({ scene, bgScene, renderer, S, stoneObjs, hl: hlGroup });
+    VG.theme && VG.theme.attach({ scene, bgScene, renderer, composer, bloom, S, stoneObjs, hl: hlGroup, fx: fxGroup });
     resize(); new ResizeObserver(resize).observe(canvas.parentElement || canvas); window.addEventListener('resize', resize);
     let lx = 0, ly = 0;
     canvas.addEventListener('pointerdown', e => { orb.drag = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
@@ -118,7 +118,7 @@
     for (let i = 0; i < tr.N; i++) { const p = tr.pts[Math.min(i, tr.pts.length - 1)] || { t: _tip, b: _base }, f = (1 - i / tr.N) * on * .9; pos.setXYZ(i * 2, p.t.x, p.t.y, p.t.z); pos.setXYZ(i * 2 + 1, p.b.x, p.b.y, p.b.z); col.setXYZ(i * 2, glow.r * f * 2, glow.g * f * 2, glow.b * f * 2); col.setXYZ(i * 2 + 1, glow.r * f * .3, glow.g * f * .3, glow.b * f * .3); }
     pos.needsUpdate = true; col.needsUpdate = true; tr.mesh.visible = on > .02;
   }
-  function removeActor(a) { a.dead = true; scene.remove(a.group); if (a.trail) { scene.remove(a.trail.mesh); a.trail = null; } }
+  function removeActor(a) { a.dead = true; scene.remove(a.group); if (a.trail) { scene.remove(a.trail.mesh); a.trail.mesh.geometry.dispose(); a.trail.mesh.material.dispose(); a.trail = null; } if (a.ch && a.ch.dispose) a.ch.dispose(); }   // a.ch.dispose: rigs that own GPU data (Theme 2 skeletons) free it here
 
   /* ---------- tween + fx helpers ---------- */
   const ease = { lin: t => t, io: t => (t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2), o: t => 1 - Math.pow(1 - t, 3), i: t => t * t * t };
@@ -193,7 +193,7 @@
   }
   // a defeated statue bursts into stone chunks (js/shatter_fx.js)
   function breakActor(a, kind, o = {}) { VG.SFX.shatter(a, o); }
-  function removeActorLater(a) { a.dead = true; setTimeout(() => { scene.remove(a.group); if (a.trail) { scene.remove(a.trail.mesh); a.trail = null; } }, 100); }
+  function removeActorLater(a) { a.dead = true; setTimeout(() => { scene.remove(a.group); if (a.trail) { scene.remove(a.trail.mesh); a.trail.mesh.geometry.dispose(); a.trail.mesh.material.dispose(); a.trail = null; } if (a.ch && a.ch.dispose) a.ch.dispose(); }, 100); }
 
   /* ---------- thumbnails (portraits, lineup) rendered once with a second small renderer ---------- */
   let snapR = null, snapEnv = null;
