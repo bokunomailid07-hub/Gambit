@@ -1,0 +1,9 @@
+{
+  "appId": "com.voidgambit.app",
+  "appName": "Void Gambit",
+  "webDir": "www",
+  "backgroundColor": "#0c0d12",
+  "android": {
+    "allowMixedContent": false
+  }
+}

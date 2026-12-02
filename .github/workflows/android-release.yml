@@ -1,0 +1,115 @@
+name: Android release
+
+# Builds an installable Android APK from the web game in play/ (wrapped with Capacitor).
+#  - Push a tag like v1.0.0  -> builds the APK and publishes it as a GitHub Release.
+#  - Run it by hand (Actions tab -> Android release -> Run workflow) -> builds the APK and attaches it to the run as an artifact.
+# Signing: add the repository secrets below to sign with your own key. Without them the job signs with a throwaway key.
+#   ANDROID_KEYSTORE_BASE64   base64 of your .jks keystore file
+#   ANDROID_KEYSTORE_PASSWORD keystore password
+#   ANDROID_KEY_ALIAS         key alias
+#   ANDROID_KEY_PASSWORD      key password
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Prepare the web app (bundle Three.js so the app works offline)
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          mkdir -p www
+          cp -r ../play/. www/
+          BASE="https://cdn.jsdelivr.net/npm/three@0.147.0/"
+          grep -oh "${BASE}[^\"' ]*" www/index.html | sort -u | while read -r url; do
+            rel="${url#"$BASE"}"
+            mkdir -p "www/vendor/$(dirname "$rel")"
+            curl -fsSL "$url" -o "www/vendor/$rel"
+          done
+          sed -i "s#${BASE}#vendor/#g" www/index.html
+          if grep -q "cdn.jsdelivr.net" www/index.html; then echo "unbundled CDN reference left in index.html"; exit 1; fi
+          find www/vendor -type f | sort
+
+      - name: Create the Android project
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npx cap add android
+          npx cap sync android
+
+      - name: Set version
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then NAME="${GITHUB_REF_NAME#v}"; else NAME="0.0.${GITHUB_RUN_NUMBER}-dev"; fi
+          sed -i -E "s/versionCode [0-9]+/versionCode ${GITHUB_RUN_NUMBER}/; s/versionName \"[^\"]*\"/versionName \"${NAME}\"/" app/build.gradle
+          echo "APP_VERSION=${NAME}" >> "$GITHUB_ENV"
+          grep -nE "versionCode|versionName" app/build.gradle
+
+      - name: Build release APK
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Sign the APK
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          UNSIGNED=app/build/outputs/apk/release/app-release-unsigned.apk
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          if [ -n "${KS_B64:-}" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            KS="$RUNNER_TEMP/release.jks"; SPASS="$KS_PASS"; ALIAS="$KS_ALIAS"; KPASS="$KEY_PASS"
+          else
+            echo "::warning::No signing secrets set - signing with a throwaway key. Updates over a previous install will not work."
+            KS="$RUNNER_TEMP/throwaway.jks"; SPASS=throwaway; ALIAS=voidgambit; KPASS=throwaway
+            keytool -genkeypair -keystore "$KS" -storepass "$SPASS" -keypass "$KPASS" -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Void Gambit"
+          fi
+          "$BT/zipalign" -p -f 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
+          OUT="$GITHUB_WORKSPACE/VoidGambit-${APP_VERSION}.apk"
+          "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$SPASS" --ks-key-alias "$ALIAS" --key-pass "pass:$KPASS" --out "$OUT" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --print-certs "$OUT"
+          echo "APK_PATH=$OUT" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoidGambit-apk
+          path: ${{ env.APK_PATH }}
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.APK_PATH }}
+          generate_release_notes: true
