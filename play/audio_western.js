@@ -111,127 +111,90 @@
   /* ================= VOICES: post-kill finishers =================
      Right after the hit-stop sparkle burst the winner delivers a one-liner. Archetypes with a recorded clip in CUSTOM_CAPTURE_CLIPS play that real .mp3
      (no text-to-speech anywhere), layered with a little Web Audio foley (a blade ring or a hammer click, a sparkle shimmer) and the manga callout tag.
-     Archetypes without a clip (or when a file is missing / fails to decode) fall back to a short synthesized vocal (a glottal sawtooth through F1/F2/F3 formant
-     band-passes: a kiai for swordsmen, a cold chuckle or a battle shout for gunmen) plus the tag with their written line.
-     One finisher at a time: a new one cuts the previous clip, yell and tag. Voices can be switched off from the Theme 2 HUD. */
+     Archetypes without a clip (or when a file is missing / fails to decode) get foley and the manga callout badge only: there is NO synthesized or text-to-speech voice.
+     One finisher at a time: a new one cuts the previous clip and tag. Voices can be switched off from the Theme 2 HUD. */
 
   /* ---- recorded one-liners: play/assets/audio/western/<file> ----
      file: clip name; t / sub: the caption shown in the manga tag (t omitted = the callout alone); badge: the burst badge on the tag (default 斬! for blades, BANG! for guns); start: seconds to skip (default: auto-trims leading
-     silence); max: longest playback in seconds; gain: clip loudness. A missing or undecodable file is skipped silently and the synthesized fallback plays. */
+     silence); end: where playback stops; strike: the moment in the file that lands ON the kill (default = end of the last spoken word); gain: clip loudness. A missing or undecodable file is logged under [vox] and that capture gets foley + the badge only. */
   const CLIP_DIR = 'assets/audio/western/';
   const CUSTOM_CAPTURE_CLIPS = {
-    'white:bishop': [{ file: 'ronin_1.mp3', t: 'Omae wa mou shindeiru.', sub: 'You are already finished.' }],   // Samurai / Ronin
+    'white:bishop': [{ file: 'ronin_1.mp3', t: 'Omae wa mou shindeiru.', sub: 'You are already finished.', strike: 2.95 }],   // the line ends ~2.9 s and lands on the cut; 'Nani?!' (3.35-4.0 s) plays through the hit; speech starts 0.9 s   // Samurai / Ronin
     'black:king': [{ file: 'gunslinger_1.mp3', t: 'Well, do ya, punk?' }, { file: 'gunslinger_2.mp3', t: 'I like the way you die, boy.' }],   // Twin-Revolver Gunslinger
-    'black:rook': [{ file: 'heavy_gunman_1.mp3', t: 'Hasta la vista, baby.', start: 5.25 }],   // Heavy Gunman (shotgun enforcer)
+    'black:rook': [{ file: 'heavy_gunman_1.mp3', t: 'Hasta la vista, baby.', start: 5.4 }],   // Heavy Gunman (shotgun enforcer)
     'black:bishop': [{ file: 'bishop_1.mp3', t: 'Hum kutton se baat nahi karte.' }, { file: 'bishop_2.mp3', t: 'Botiya nochne wala geedarr...' }]   // Bishop one-liners (Hindi)
   };
-  const CLIPS = {};   // file -> Promise<{ buf, start } | null>
+  const CLIPS = {};   // file -> Promise<{ buf, dur, s, e, norm } | null>  (a failure is NOT cached, so a later capture retries)
   let decoder = null;
+  const vlog = (...a) => { try { console.log('[vox]', ...a); } catch (e) { } };
+  const clipUrl = file => new URL(CLIP_DIR + encodeURIComponent(file), document.baseURI).href;   // encoded: safe for spaces / parentheses in a file name
+  /* Each clip is analysed once on load: 50 ms RMS windows, speech = windows above 12% of the loudest window, gaps under .25 s are one phrase, phrases under .15 s are noise.
+     s / e = where the FIRST phrase starts and the LAST phrase ends (the spoken line); norm = gain that brings the speech to a steady loudness.
+     CUSTOM_CAPTURE_CLIPS may override per clip:  start (seconds into the file where playback begins), end (where it stops), strike (the moment in the file that must land ON the kill:
+     default = the end of the last phrase), gain.  Playback is never capped shorter than the line itself. */
   function loadClip(file) {
     if (CLIPS[file]) return CLIPS[file];
-    return (CLIPS[file] = (async () => {
+    const p = (async () => {
+      const url = clipUrl(file); let stage = 'fetch';
       try {
-        const r = await fetch(CLIP_DIR + file); if (!r.ok) return null; const ab = await r.arrayBuffer();
+        const r = await fetch(url); vlog('fetch', file, '->', r.status, url); if (!r.ok) throw new Error('HTTP ' + r.status); const ab = await r.arrayBuffer(); stage = 'decode';
         const k = K(); const ctx = (k && k.ctx) || decoder || (decoder = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100));
-        const buf = await new Promise((res, rej) => { const p = ctx.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
-        // auto-trim: start .25 s before the first 100 ms window that reaches half the clip's peak loudness
-        const d = buf.getChannelData(0), w = Math.max(1, Math.round(buf.sampleRate * .1)), env = []; let pk = 0;
-        for (let i = 0; i < d.length; i += w) { let s = 0; const e = Math.min(d.length, i + w); for (let j = i; j < e; j++) s += d[j] * d[j]; const v = Math.sqrt(s / (e - i)); env.push(v); pk = Math.max(pk, v); }
-        const first = env.findIndex(v => v >= pk * .5); return { buf, start: Math.max(0, first * .1 - .25) };
-      } catch (e) { return null; }
-    })());
+        const buf = await new Promise((res, rej) => { const q = ctx.decodeAudioData(ab, res, rej); if (q && q.then) q.then(res, rej); });
+        stage = 'analyse'; const d = buf.getChannelData(0), W50 = Math.max(1, Math.round(buf.sampleRate * .05)), env = []; let pk = 0, sp = 0;
+        for (let i = 0; i < d.length; i += W50) { let s = 0; const e = Math.min(d.length, i + W50); for (let j = i; j < e; j++) { s += d[j] * d[j]; const a = Math.abs(d[j]); if (a > sp) sp = a; } const v = Math.sqrt(s / (e - i)); env.push(v); pk = Math.max(pk, v); }
+        const th = pk * .12, raw = []; let st = -1, last = -1;
+        env.forEach((v, i) => { if (v >= th) { if (st < 0) st = i; last = i; } else if (st >= 0 && i - last > 5) { raw.push([st, last + 1]); st = -1; } }); if (st >= 0) raw.push([st, last + 1]);
+        const segs = raw.filter(g => (g[1] - g[0]) * .05 >= .15).map(g => [+(g[0] * .05).toFixed(2), +(g[1] * .05).toFixed(2)]); if (!segs.length) segs.push([0, +buf.duration.toFixed(2)]);
+        let ss = 0, sn = 0; segs.forEach(g => { for (let i = Math.round(g[0] / .05); i < Math.round(g[1] / .05) && i < env.length; i++) { ss += env[i] * env[i]; sn++; } });
+        const rms = Math.sqrt(ss / Math.max(1, sn)), out = { buf, dur: buf.duration, segs, s: segs[0][0], e: segs[segs.length - 1][1], norm: Math.min(4, .12 / Math.max(.02, rms), 1.8 * .95 / Math.max(.05, sp)) };
+        vlog('decoded', file, buf.duration.toFixed(2) + 's', '| speech', JSON.stringify(segs), '| first word', out.s + 's', '| last word ends', out.e + 's', '| speech RMS', rms.toFixed(3), '-> gain x' + out.norm.toFixed(2)); return out;
+      } catch (e) { vlog('FAILED at', stage, file, e && e.message || e); delete CLIPS[file]; return null; }
+    })();
+    return (CLIPS[file] = p);
   }
   function preloadClips() { Object.values(CUSTOM_CAPTURE_CLIPS).forEach(l => l.forEach(c => loadClip(c.file))); }
   let curSrc = null;
-  function playClip(c, data, d) {
-    const k = K(); if (!AU.isOn() || !k.ctx) return 0; const ctx = k.ctx;
-    if (!voxBus) { voxBus = ctx.createGain(); voxBus.gain.value = 1; voxBus.connect(k.bus); }
+  // starts the clip now (+d seconds). Returns the resolved timing, or null if it could not start.
+  function playClip(c, data, d, key) {
+    const k = K(); if (!AU.isOn() || !k || !k.ctx) { vlog('play skipped: sound off or no audio context'); return null; } const ctx = k.ctx;
+    if (ctx.state !== 'running') { vlog('audioContext was', ctx.state, '- resuming'); ctx.resume && ctx.resume(); }
+    if (!voxBus) { voxBus = ctx.createGain(); voxBus.gain.value = 1; const cp = ctx.createDynamicsCompressor(); cp.threshold.value = -14; cp.knee.value = 8; cp.ratio.value = 10; cp.attack.value = .003; cp.release.value = .15; voxBus.connect(cp); cp.connect(k.bus); }
+    const trimmedStart = Math.max(0, data.s - .12), off = Math.min(Math.max(0, c.start != null ? c.start : trimmedStart), Math.max(0, data.dur - .3));
+    const end = Math.min(data.dur, c.end != null ? c.end : data.e + .18), len = end - off, strikeIn = Math.max(0, (c.strike != null ? c.strike : data.e) - off);
+    if (len <= .05) { vlog('play skipped: nothing left after offset', off, 'of', data.dur); return null; }
     const out = ctx.createGain(); out.connect(voxBus); curOut = out; const src = ctx.createBufferSource(); src.buffer = data.buf; src.connect(out); curSrc = src;
-    const off = c.start != null ? c.start : data.start, len = Math.min(c.max || 8.5, data.buf.duration - off), t0 = ctx.currentTime + d, g = c.gain || 1.15;
-    out.gain.setValueAtTime(0, t0); out.gain.linearRampToValueAtTime(g, t0 + .03); out.gain.setValueAtTime(g, t0 + Math.max(.05, len - .25)); out.gain.linearRampToValueAtTime(0, t0 + len);
-    src.start(t0, off, len + .05); return len;
+    const t0 = ctx.currentTime + d, g = (c.gain || 1) * data.norm * .95;
+    out.gain.setValueAtTime(0, t0); out.gain.linearRampToValueAtTime(g, t0 + .02); out.gain.setValueAtTime(g, t0 + Math.max(.04, len - .16)); out.gain.linearRampToValueAtTime(0, t0 + len);
+    src.onended = () => vlog('clip ended', c.file, '| at ctx', ctx.currentTime.toFixed(2)); src.start(t0, off, len + .05);
+    vlog('PLAY', JSON.stringify({ clipKey: key, triggerBeat: 'action-pose', file: c.file, duration: +data.dur.toFixed(2), startOffset: +off.toFixed(2), trimmedStart: +trimmedStart.toFixed(2), firstWord: data.s, lastWordEnds: data.e, endOffset: +end.toFixed(2), playLen: +len.toFixed(2), strikeIn: +strikeIn.toFixed(2), gain: +g.toFixed(2), ctxState: ctx.state, currentTime: +ctx.currentTime.toFixed(3) }));
+    return { len, strikeIn, off, end, t0 };
   }
-  const VOW = { i: [300, 2300, 3000], e: [480, 1900, 2600], a: [780, 1200, 2700], o: [500, 850, 2600], u: [330, 800, 2400], '@': [550, 1500, 2500] };
-  // yell presets: f0 -> f1 pitch drop, vowel glide v0 -> v1, grit = waveshaper drive, breath = aspiration noise, n bursts (laughs / chuckles)
-  const Y = {
-    kiai:     { f0: 230, f1: 150, dur: .32, v0: 'i', v1: 'a', grit: 2, breath: .15, gain: .5 },
-    duelist:  { f0: 165, f1: 118, dur: .28, v0: 'e', v1: 'a', grit: 1.4, breath: .22, gain: .45 },
-    vigil:    { f0: 330, f1: 240, dur: .28, v0: 'e', v1: 'a', grit: 1, breath: .25, gain: .42 },
-    champ:    { f0: 175, f1: 118, dur: .7, v0: 'o', v1: 'a', grit: 4, breath: .15, gain: .58 },
-    ronin:    { f0: 150, f1: 92, dur: .42, v0: 'i', v1: 'a', grit: 3, breath: .2, gain: .55 },
-    shinobi:  { f0: 240, f1: 165, dur: .18, v0: 'i', v1: 'a', grit: 1.5, breath: .5, gain: .4, hiss: 1 },
-    archer:   { f0: 270, f1: 205, dur: .22, v0: 'a', v1: 'a', grit: .5, breath: .45, gain: .34 },
-    chuckle:  { f0: 104, f1: 92, dur: .09, v0: 'e', v1: '@', grit: 2, breath: .35, gain: .45, n: 3, gap: .13, step: -.04 },
-    exhale:   { f0: 200, f1: 170, dur: .2, v0: 'u', v1: 'u', grit: .3, breath: .8, gain: .3 },
-    shout:    { f0: 132, f1: 88, dur: .66, v0: 'o', v1: 'a', grit: 6, breath: .2, gain: .6 },
-    tinker:   { f0: 205, f1: 215, dur: .13, v0: 'a', v1: 'a', grit: 1.5, breath: .25, gain: .42, n: 2, gap: .16, step: .22 },
-    manic:    { f0: 315, f1: 265, dur: .08, v0: 'a', v1: 'a', grit: 2.5, breath: .3, gain: .42, n: 6, gap: .105, step: -.035 },
-    wiseguy:  { f0: 140, f1: 120, dur: .1, v0: 'e', v1: '@', grit: 1.5, breath: .3, gain: .42, n: 2, gap: .14, step: -.06 }
-  };
-  // per-archetype voice: speech pitch / rate, preferred languages and register, the yell, a caption accent, and the dialogue pool.
-  // A line is either a plain string, or { t: caption, sub: subtitle, say: [[lang, text], ...] } when it mixes Japanese and English.
-  const JA = (t, sub, say) => ({ t, sub, say });
+  // console self-test:  await VG.vox.selfTest()  -> loads every mapped clip and reports its timing (call after clicking the page so audio is unlocked)
+  async function selfTest() {
+    const rows = []; for (const [key, l] of Object.entries(CUSTOM_CAPTURE_CLIPS)) for (const c of l) { const d = await loadClip(c.file); const off = d ? (c.start != null ? c.start : Math.max(0, d.s - .12)) : 0, end = d ? Math.min(d.dur, c.end != null ? c.end : d.e + .18) : 0;
+      rows.push({ key, file: c.file, ok: !!d, duration: d ? +d.dur.toFixed(2) : 0, speech: d && d.segs, startOffset: +off.toFixed(2), endOffset: +end.toFixed(2), playLen: +(end - off).toFixed(2), strikeIn: d ? +((c.strike != null ? c.strike : d.e) - off).toFixed(2) : 0 }); }
+    const k = K(); return { soundOn: AU.isOn(), audioContext: k && k.ctx ? k.ctx.state : 'none', synthVoicePath: 'removed', clips: rows };
+  }
+
+  // per-archetype caption identity (name + accent colour) and the callout badge shown with the manga tag. No voice lines here: spoken lines only ever come from the .mp3 clips above.
   const VOICE = {
-    'white:king':   { name: 'Gothic Noble Duelist', langs: ['en-GB', 'en'], g: 'm', pitch: .8, rate: .92, yell: 'duelist', col: '#d9a520',
-      lines: ['You were outmatched before you drew steel.', 'A tragic lack of elegance.', 'Kneel—and know your place.'] },
-    'white:queen':  { name: 'Masked Cape Vigilante', langs: ['en-US', 'en'], g: 'f', pitch: 1.12, rate: 1.06, yell: 'vigil', col: '#9a6cff',
-      lines: ['En garde—and adiós!', 'Too slow for the shadows!', 'Consider that my calling card.'] },
-    'white:rook':   { name: 'Bronze Crest Champion', langs: ['en-GB', 'en'], g: 'm', pitch: .9, rate: .98, volume: 1, yell: 'champ', col: '#c9802a',
-      lines: ['Is there no one else?!', 'Fall before the bronze!', 'You cannot break this shield!'] },
-    'white:bishop': { name: 'Weathered Ronin', langs: ['ja-JP'], g: 'm', pitch: .72, rate: .85, yell: 'ronin', col: '#d24a3a',
-      lines: [JA('Omae wa mou shindeiru.', 'You are already finished.', [['ja', 'お前はもう死んでいる。']]), JA('Kutabare!', 'Drop down!', [['ja', 'くたばれ！']]), JA('Hmph... mudana.', 'Pointless.', [['ja', 'ふん…無駄な。']])] },
-    'white:knight': { name: 'Stealth Shinobi', langs: ['ja-JP'], g: 'm', pitch: .95, rate: 1.08, yell: 'shinobi', col: '#4a8cff',
-      lines: [JA('Kieru...', 'Vanish...', [['ja', '消える…']]), JA('Hayai—too slow to blink!', 'Hayai = too fast', [['ja', '速い！'], ['en', 'Too slow to blink!']]), 'You swung at a shadow.'] },
-    'white:pawn':   { name: 'Hooded Elf Archer', langs: ['en-GB', 'en'], g: 'f', pitch: 1.22, rate: 1.08, yell: 'archer', col: '#3fa65a',
-      lines: ['One arrow, one mark!', 'Right between the eyes!', 'Never even heard the string.'] },
-    'black:king':   { name: 'Twin-Revolver Gunslinger', langs: ['en-US', 'en'], g: 'm', pitch: .58, rate: .78, yell: 'chuckle', col: '#c8262a',
-      lines: ["I count six shots... and you're out of luck.", 'Say goodbye to the sunset, partner.', 'You brought a blade to a lead storm.'] },
-    'black:queen':  { name: 'Cold-Precision Marksman', langs: ['en-GB', 'en'], g: 'f', pitch: .95, rate: 1.14, yell: 'exhale', col: '#5fb8d6',
-      lines: ['One round. Problem solved.', "Don't blink—you'll miss the muzzle flash.", 'Target down. Moving on.'] },
-    'black:rook':   { name: 'Tactical Shotgun Enforcer', langs: ['en-US', 'en'], g: 'm', pitch: .5, rate: .86, volume: 1, yell: 'shout', col: '#e06a1e',
-      lines: ['Hasta la vista—clear!', 'Stay down and stay dusted.', 'Twelve-gauge diplomacy.'] },
-    'black:bishop': { name: 'Goggled Tinker-Gunner', langs: ['en-US', 'en'], g: 'm', pitch: 1.2, rate: 1.15, yell: 'tinker', col: '#27c08a',
-      lines: ['Overcharged and under-tested—works like a charm!', 'Science hits harder than steel!', 'Ha! Just as I calculated!'] },
-    'black:knight': { name: 'Chaotic Demo-Wildcard', langs: ['en-US', 'en'], g: 'm', pitch: 1.6, rate: 1.25, yell: 'manic', col: '#ff3fbf',
-      lines: ["HAHAHA! Now THAT'S a punchline!", "Oh yeah, baby—light 'em up!", 'Boom! Did you see the sparks?!'] },
-    'black:pawn':   { name: 'Wooden Mobster Dummy', langs: ['en-US', 'en'], g: 'm', pitch: .9, rate: 1.3, yell: 'wiseguy', col: '#b0763a',
-      lines: ["Nothin' personal, pal—strictly business!", 'Bada-bing, splinters win!', 'Tell the boss I sent ya!'] }
+    'white:king':   { name: 'Gothic Noble Duelist', col: '#d9a520', badge: '斬!' },
+    'white:queen':  { name: 'Masked Cape Vigilante', col: '#9a6cff', badge: 'ZING!' },
+    'white:rook':   { name: 'Bronze Crest Champion', col: '#c9802a', badge: 'CLANG!' },
+    'white:bishop': { name: 'Weathered Ronin', col: '#d24a3a', badge: '斬!' },
+    'white:knight': { name: 'Stealth Shinobi', col: '#4a8cff', badge: '影!' },
+    'white:pawn':   { name: 'Hooded Elf Archer', col: '#3fa65a', badge: 'THWIP!' },
+    'black:king':   { name: 'Twin-Revolver Gunslinger', col: '#c8262a', badge: 'BANG!' },
+    'black:queen':  { name: 'Cold-Precision Marksman', col: '#5fb8d6', badge: 'CRACK!' },
+    'black:rook':   { name: 'Tactical Shotgun Enforcer', col: '#e06a1e', badge: 'BOOM!' },
+    'black:bishop': { name: 'Goggled Tinker-Gunner', col: '#27c08a', badge: 'ZAP!' },
+    'black:knight': { name: 'Chaotic Demo-Wildcard', col: '#ff3fbf', badge: 'KABOOM!' },
+    'black:pawn':   { name: 'Wooden Mobster Dummy', col: '#b0763a', badge: 'RAT-TAT!' }
   };
 
   let voxOn = true; try { voxOn = localStorage.getItem('vg-voices') !== 'off'; } catch (e) { }
-  let voxBus = null, curOut = null, tag = null, tagRaf = 0, tagTimer = 0, token = 0; const lastIdx = {}, shapers = {};
+  let voxBus = null, curOut = null, tag = null, tagRaf = 0, tagTimer = 0, token = 0; const lastIdx = {};
 
-  /* ---- procedural vocal burst ---- */
-  function shaper(ctx, k) {
-    const key = Math.round(k * 10); if (shapers[key]) return shapers[key]; const n = 1024, c = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * (1 + k)) / Math.tanh(1 + k); } return (shapers[key] = c);
-  }
-  function yell(id, d = 0) {
-    const k = K(); if (!AU.isOn() || !k.ctx) return 0; const ctx = k.ctx, P = Y[id] || Y.kiai, n = P.n || 1, gap = P.gap || 0;
-    if (!voxBus) { voxBus = ctx.createGain(); voxBus.gain.value = 1; voxBus.connect(k.bus); }
-    const out = ctx.createGain(); out.gain.value = 1; out.connect(voxBus); curOut = out;
-    const fs = 1 + Math.max(-.1, Math.min(.2, (P.f0 - 140) / 900));   // smaller vocal tract for higher voices
-    for (let b = 0; b < n; b++) {
-      const t0 = ctx.currentTime + d + .01 + b * gap, st = 1 + (P.step || 0) * b, f0 = P.f0 * st * rnd(.97, 1.03), f1 = P.f1 * st, dur = P.dur, end = t0 + dur;
-      const src = ctx.createOscillator(); src.type = 'sawtooth'; src.frequency.setValueAtTime(f0, t0); src.frequency.exponentialRampToValueAtTime(Math.max(40, f1), end);
-      const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = rnd(5.5, 7.5); lg.gain.value = f0 * .018; lfo.connect(lg); lg.connect(src.frequency);
-      const ws = ctx.createWaveShaper(); ws.curve = shaper(ctx, P.grit || 0); src.connect(ws);
-      const env = ctx.createGain(); env.gain.setValueAtTime(0, t0); env.gain.linearRampToValueAtTime(P.gain * 1.6, t0 + Math.min(.025, dur * .2));
-      env.gain.setValueAtTime(P.gain * 1.6, t0 + dur * .45); env.gain.exponentialRampToValueAtTime(.001, end); env.connect(out);
-      const v0 = VOW[P.v0] || VOW.a, v1 = VOW[P.v1] || v0, glide = Math.min(dur * .5, .07);
-      [1, .62, .38].forEach((amp, j) => {
-        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = [7, 11, 14][j]; bp.frequency.setValueAtTime(v0[j] * fs, t0); bp.frequency.linearRampToValueAtTime(v1[j] * fs, t0 + glide);
-        const g = ctx.createGain(); g.gain.value = amp * 2.2; ws.connect(bp); bp.connect(g); g.connect(env);
-      });
-      if (P.breath && k.noiseBuf) {   // aspiration: the breath and grit around the voice
-        const ns = ctx.createBufferSource(); ns.buffer = k.noiseBuf; const hp = ctx.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = (v1[1] || 1500) * fs; hp.Q.value = .8;
-        const ng = ctx.createGain(); ng.gain.setValueAtTime(0, t0 - (P.hiss ? .08 : 0)); ng.gain.linearRampToValueAtTime(P.breath * P.gain * (P.hiss ? 1.1 : .55), t0 + .01); ng.gain.exponentialRampToValueAtTime(.001, end + .05);
-        ns.connect(hp); hp.connect(ng); ng.connect(out); ns.start(Math.max(ctx.currentTime, t0 - (P.hiss ? .08 : 0))); ns.stop(end + .08);
-      }
-      src.start(t0); lfo.start(t0); src.stop(end + .02); lfo.stop(end + .02);
-    }
-    return d + (n - 1) * gap + P.dur;
-  }
   function hush() {
     token++;
     const k = K(); if (curOut && k.ctx) { try { curOut.gain.cancelScheduledValues(k.ctx.currentTime); curOut.gain.setTargetAtTime(0, k.ctx.currentTime, .02); } catch (e) { } } curOut = null;
@@ -276,32 +239,42 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
       x = Math.max(8 + w / 2, Math.min(br.width - 8 - w / 2, x)); y = Math.max(hh + 6, Math.min(br.height - 6, y));
       el.style.visibility = p.z > 1 ? 'hidden' : 'visible'; el.style.transform = `translate(${(x - w / 2).toFixed(1)}px,${(y - hh).toFixed(1)}px)`; tagRaf = requestAnimationFrame(place);
     };
-    place(); tagTimer = setTimeout(() => { if (tag !== el) return; el.classList.add('out'); tagTimer = setTimeout(() => { if (tag === el) clearTag(); }, 230); }, life * 1000);
+    place(); tagTimer = setTimeout(() => { if (tag !== el) return; el.classList.add('out'); tagTimer = setTimeout(() => { if (tag === el) clearTag(); }, 230); }, life * 1000); return el;
   }
 
-  // called by the choreography at the moment of contact (hit-stop length hs, seconds)
   const pick = (key, n) => { let i = Math.floor(Math.random() * n); if (n > 1 && i === lastIdx[key]) i = (i + 1) % n; lastIdx[key] = i; return i; };
-  async function finish(A, hs = .06) {
-    const key = A && (A.team + ':' + A.type), V = VOICE[key]; if (!V) return; hush(); const my = token, sword = A.team === 'white' && A.type !== 'pawn';
-    const pool = CUSTOM_CAPTURE_CLIPS[key];
-    if (pool && pool.length && voxOn) {
-      const c = pool[pick(key + ':clip', pool.length)], data = await loadClip(c.file);
-      if (my !== token) return;
-      if (data && AU.isOn()) {
-        const at = Math.max(.32, hs + .26), len = playClip(c, data, at);
-        if (sword) W.shing(.28, hs + .04); else { W.click(hs + .3); W.spur(.5, hs + .36); }   // foley under the line: a blade ring / a hammer eased down
-        W.sparkle(.45, at + .05);
-        const badge = c.badge || (sword ? '斬!' : 'BANG!'), line = c.t ? { t: c.t, sub: c.sub || '', badge } : { t: badge, sub: '' };
-        setTimeout(() => { if (my === token) showTag(A, V, line, Math.max(1.6, Math.min(6, len + .3))); }, at * 1000);
-        return;
-      }
-    }
-    // no clip for this archetype (or it failed to load): a synthesized yell + the written line in the tag
-    const line = V.lines[pick(key, V.lines.length)];
-    const yEnd = voxOn ? yell(V.yell, hs + .02) : hs; if (key === 'black:pawn' && voxOn && AU.isOn()) W.clack(.8, hs + .3);
-    const at = Math.max(.42, yEnd + .12), txt = typeof line === 'string' ? line : line.t, life = Math.max(1.5, Math.min(2.8, .9 + txt.length * .035));
-    setTimeout(() => { if (my !== token) return; showTag(A, V, line, life); }, at * 1000);
+  /* ---- kill-sequence sync: three beats, called by western_moves.js ----
+     1. cue(A)    at the ACTION POSE snap: the recorded one-liner starts and its caption pops in. Resolves with the seconds from now until the strike beat (the end of the spoken line),
+                  so the tension hold can stretch exactly that long and the last word lands ON the strike / shot.
+     2. impact(A) at the moment of contact: foley accents (blade ring / hammer / sparkle shimmer) and the callout badge bursts onto the caption. It never cuts the clip, so a tail
+                  such as "Nani?!" plays through the hit.
+     No synthesized or text-to-speech voice exists. A piece with no clip (or a clip that fails / sound off) gets foley + the badge alone. The victim never makes a sound. */
+  let clock = () => { const k = K(); return k && k.ctx ? k.ctx.currentTime : 0; };   // the time base for the sync logs (the audio clock); a test harness may swap in the game clock
+  let plan = null;   // the line currently being delivered: { key, A, V, c, len, strikeIn, t0, el, token }
+  const MAX_STANDOFF = 7.6;   // the longest the tension hold may stretch for a line (the gunslinger's full speech is ~7 s)
+  async function cue(A) {
+    const key = A && (A.team + ':' + A.type), V = VOICE[key]; plan = null; if (!V) return 0; hush(); const my = token, pool = CUSTOM_CAPTURE_CLIPS[key], k = K();
+    vlog('beat: ACTION POSE for', key, '| sound', AU.isOn() ? 'ON' : 'OFF', '| voices', voxOn ? 'on' : 'off', '| audioContext', k && k.ctx ? k.ctx.state : 'none', '| clips mapped:', pool ? pool.length : 0);
+    if (!AU.isOn()) vlog('WARNING: the game sound is OFF (use the sound button) - nothing can play');
+    if (!(pool && pool.length && voxOn && AU.isOn())) { vlog(pool && pool.length ? 'voice not played (sound/voices off)' : 'no recorded clip for this piece', '- foley + badge only'); return 0; }
+    const c = pool[pick(key + ':clip', pool.length)], data = await loadClip(c.file); if (my !== token) return 0;
+    if (!data) { vlog('clip unavailable (' + c.file + ') - foley + badge only, no voice'); return 0; }
+    const r = playClip(c, data, .05, key); if (!r) return 0;
+    plan = { key, A, c, len: r.len, strikeIn: r.strikeIn, t0: r.t0, c0: clock(), token: my, el: null, V };
+    if (c.t) { plan.el = showTag(A, V, { t: c.t, sub: c.sub || '' }, r.len + .6); }
+    return Math.min(MAX_STANDOFF, r.strikeIn + .05);
   }
+  function impact(A, hs = .06) {
+    const key = A && (A.team + ':' + A.type), V = VOICE[key]; if (!V) return; const k = K(), sword = A.team === 'white' && A.type !== 'pawn', my = token;
+    const live = plan && plan.key === key && plan.token === my ? plan : null, now = clock(), el_ = live ? now - live.c0 - .05 : 0;
+    const badge = (live && live.c.badge) || V.badge || (sword ? '斬!' : 'BANG!');
+    vlog('beat: IMPACT for', key, JSON.stringify(live ? { clipKey: key, triggerBeat: 'impact', voiceElapsed: +el_.toFixed(2), strikeAt: +live.strikeIn.toFixed(2), offBy: +(el_ - live.strikeIn).toFixed(2) + 's (+ = line ended before the strike, - = still speaking)', tailLeft: +Math.max(0, live.len - el_).toFixed(2), currentTime: +now.toFixed(3) } : { voice: 'none' }));
+    if (AU.isOn()) { if (key === 'black:pawn') W.clack(.8, hs + .04); else if (sword) W.shing(.28, hs + .04); else if (A.team === 'black') { W.click(hs + .3); W.spur(.5, hs + .36); } W.sparkle(.45, hs + .1); }
+    if (live && live.el && live.el.isConnected) addBadge(live.el, badge);
+    else showTag(A, V, { t: badge, sub: '' }, 1.5);
+    plan = null;
+  }
+  function addBadge(el, text) { const b = el.querySelector('.vx-b'); if (!b || b.querySelector('.vx-k')) return; const s = document.createElement('span'); s.className = 'vx-k'; s.setAttribute('aria-hidden', 'true'); s.textContent = text; b.insertBefore(s, b.firstChild); }
   function setOn(v) {
     voxOn = !!v; try { localStorage.setItem('vg-voices', voxOn ? 'on' : 'off'); } catch (e) { } if (!voxOn) { const t0 = token; hush(); token = t0 + 1; }
     const b = document.getElementById('vxTog'); if (b) { b.setAttribute('aria-pressed', String(voxOn)); b.textContent = voxOn ? 'Voices on' : 'Voices off'; }
@@ -309,10 +282,10 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
   function hud() {
     css(); const box = document.getElementById('stageBox'), h = box && box.querySelector('.hud'); if (!h || document.getElementById('vxTog')) return;
     const mode = document.getElementById('modeLbl'), right = document.createElement('span'); right.className = 'vx-right'; if (mode) right.appendChild(mode); h.appendChild(right);
-    const b = document.createElement('button'); b.id = 'vxTog'; b.type = 'button'; b.className = 'chip vx-tog'; b.title = 'Theme 2 victory voices and yells'; b.onclick = () => setOn(!voxOn); right.appendChild(b);
+    const b = document.createElement('button'); b.id = 'vxTog'; b.type = 'button'; b.className = 'chip vx-tog'; b.title = 'Theme 2 recorded victory one-liners'; b.onclick = () => setOn(!voxOn); right.appendChild(b);
     const live = document.createElement('div'); live.id = 'vx-live'; live.className = 'vx-sr'; live.setAttribute('aria-live', 'polite'); box.appendChild(live); setOn(voxOn);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hud); else hud();
   document.addEventListener('vg-theme', () => { hush(); setTimeout(() => { if (document.documentElement.getAttribute('data-vg-theme') === 'western') preloadClips(); }, 50); });
-  VG.vox = { finish, hush, yell, setOn, get on() { return voxOn; }, VOICE, CUSTOM_CAPTURE_CLIPS, preloadClips, loadClip };
+  VG.vox = { cue, impact, finish: impact, hush, setClock: f => { clock = f || (() => { const k = K(); return k && k.ctx ? k.ctx.currentTime : 0; }); }, setOn, get on() { return voxOn; }, VOICE, CUSTOM_CAPTURE_CLIPS, preloadClips, loadClip, selfTest, synthVoice: false };
 })();

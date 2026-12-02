@@ -80,8 +80,10 @@
   async function actionPose(A, V, spec, chans, o = {}) {
     face(A, V.pos); const back = camPush(A, V, o.cam || .6); phase(1);
     (o.snd || (() => AW.draw(.6)))();
-    await Promise.all([poseTo(A, spec, o.snap || .14, ease.o), bodyTo(A, chans, o.snap || .14, ease.o)]);
-    const hold = o.hold == null ? .42 : o.hold, base = A.chestPitch || 0;
+    const snapP = Promise.all([poseTo(A, spec, o.snap || .14, ease.o), bodyTo(A, chans, o.snap || .14, ease.o)]);
+    // the one-liner starts with the snap; the tension hold stretches until its last word, so the line lands ON the strike / shot (0 when this piece has no clip)
+    const lead = VG.vox && VG.vox.cue ? await VG.vox.cue(A) : 0; await snapP;
+    const hold = Math.max(o.hold == null ? .42 : o.hold, lead - (o.snap || .14) - (o.after == null ? .15 : o.after)), base = A.chestPitch || 0;   // o.after = seconds from the end of the hold to the actual strike/shot
     await tw(hold, p => { A.chestPitch = base + Math.sin(p * 11) * .0035; A.glare = 1; });   // held breath: the stillness before the strike
     A.chestPitch = base; return back;
   }
@@ -90,7 +92,7 @@
   async function connect(A, V, o = {}) {
     const c = o.at || body(V, .58), h = HS(o.hs); hs(h); SPK.impact(c, o.col || GOLD, o.size || 1, { shake: o.shake == null ? .45 : o.shake }); SPK.burst(c, { n: o.n || 46, spread: 2.6, up: 2.6, cols: o.cols });
     X.sparks(c, 10, 'white', 4, .35, .06, { white: true, g: 4 }); (o.snd || (() => {}))();
-    VG.vox && VG.vox.finish(A, h / 1000);   // the winner's one-liner (recorded clip or yell) and manga callout, right after the sparkle burst
+    VG.vox && VG.vox.impact(A, h / 1000);   // foley accents + the callout badge bursting onto the caption; the clip itself started at the Action Pose and is never cut here
     const reel = SPK.stagger(V, A.pos, o.dist || .5, o.reelT || .3); await wait(.16); AW.chime(1, 0, 5); AW.sparkle(.9, .08);
     const dis = SPK.dissolve(V, { dur: o.dis || 1.0 }); await reel; await dis;
   }
@@ -119,7 +121,7 @@
   // Twin-Revolver Gunslinger (king): hands hovering low by the holsters, a held stare, then a whip-snap twin draw and two shots
   async function gunslinger(A, V, B) {
     await lockOn(A, V, .55); AW.spur(1);
-    const back = await actionPose(A, V, { R: 'wind', L: 'wind' }, { stance: 1, crouch: .26, lean: .04 }, { hold: .55, snd: () => AW.spur(.6) });   // gunfighter's crouch, hands over the irons
+    const back = await actionPose(A, V, { R: 'wind', L: 'wind' }, { stance: 1, crouch: .26, lean: .04 }, { hold: .55, after: .1, snd: () => AW.spur(.6) });   // gunfighter's crouch, hands over the irons
     AW.draw(1); AW.draw(.8, .03);
     await Promise.all([poseTo(A, { R: 'aim', L: 'aim' }, .08, ease.o), bodyTo(A, { crouch: .12, lean: -.04 }, .08, ease.o)]);   // whip-snap draw
     fire(A, 'R', V, { snd: () => AW.revolver(1.05, .97), f: .55, recT: .16 }); A.kick = .3; await wait(.085);
@@ -139,7 +141,7 @@
   // Tactical Shotgun Enforcer (rook, the heavy gunman): walks in, braces, one booming blast, racks the pump
   async function enforcer(A, V, B) {
     await lockOn(A, V, .5); await closeIn(A, V, 1.7, { speed: .7 });
-    const back = await actionPose(A, V, { R: 'aim' }, { stance: 1, crouch: .14, lean: .1 }, { snap: .2, hold: .45, snd: () => AW.pump(0) });
+    const back = await actionPose(A, V, { R: 'aim' }, { stance: 1, crouch: .14, lean: .1 }, { snap: .2, hold: .45, after: .02, snd: () => AW.pump(0) });
     const p0 = A.pos.clone(), dir = dirTo(A, V.pos).multiplyScalar(-.22);
     fire(A, 'R', V, { snd: () => AW.shotgun(1), k: 2.2, w: .09, sh: .8, f: .6, recT: .45, col: '#ffb060' }); A.kick = 1;
     tw(.45, p => { A.kick = 1 - ease.o(p); const s = Math.sin(Math.min(1, p * 2) * PI * .5) * (1 - p * .4); A.pos.x = p0.x + dir.x * s; A.pos.z = p0.z + dir.z * s; });
@@ -149,7 +151,7 @@
   // Goggled Tinker-Gunner (bishop): wrist-blaster burst, then one heavy brass-carbine shot
   async function tinker(A, V, B) {
     await lockOn(A, V, .5);
-    const back = await actionPose(A, V, { L: 'aim', R: 'ready' }, { stance: 1, twist: -.12, crouch: .1 }, { hold: .4 });
+    const back = await actionPose(A, V, { L: 'aim', R: 'ready' }, { stance: 1, twist: -.12, crouch: .1 }, { hold: .4, after: .4 });
     for (let i = 0; i < 5; i++) { fire(A, 'L', V, { snd: () => AW.blaster(1), col: '#7dffcf', tcol: '#9dffe0', w: .028, k: .6, noCase: true, sh: .08 }); if (i < 4) await wait(.075); }
     await Promise.all([poseTo(A, { R: 'aim', L: 'ready' }, .1, ease.o), bodyTo(A, { twist: 0 }, .1)]);
     fire(A, 'R', V, { snd: () => AW.carbine(1.1), k: 1.4, f: .6, sh: .4 }); A.kick = .5; X.tween(.3, p => { A.kick = .5 * (1 - p); });
@@ -210,7 +212,7 @@
   // Weathered Ronin (bishop, katana): low iaido stance, hand on the hilt, a long held breath, then one explosive draw-and-cut and a slow re-sheath
   async function ronin(A, V, B) {
     A.sheathed = 1; await lockOn(A, V, .5); await closeIn(A, V, 1.4);
-    const back = await actionPose(A, V, { R: 'wind', L: 'hip' }, { stance: 1, crouch: .4, lean: .04 }, { snap: .2, hold: .7, snd: () => AW.sheath(.3) });
+    const back = await actionPose(A, V, { R: 'wind', L: 'hip' }, { stance: 1, crouch: .4, lean: .04 }, { snap: .2, hold: .7, after: .35, snd: () => AW.sheath(.3) });
     A.sheathed = 0; AW.shing(1); await poseTo(A, { R: 'draw' }, .05, ease.i);
     await cut(A, V, { R: 'hit', L: 'balance' }, { lunge: .9, crouch: .1, twist: .4 }, { adv: .55, t: .08, snd: () => AW.whoosh(1, 1.2) });
     phase(2); slashFx(V, '#fff1c0', 3, -.35, 1.8);   // the anime finisher: one bright arc and crossing slash lines
