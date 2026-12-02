@@ -226,10 +226,10 @@ def utility_belt(R, M, C):
     M.add(loft([(x, Hh - u(.06), u(.012), u(.0255), u(.0325)), (x, Hh - u(.052), u(.012), u(.0255), u(.0325))], 8), 'steel', tw)
 
 
-def scarf(R, M, C, rich=True):
+def scarf(R, M, C, rich=True, k=1.0):
     """Chunky neck wrap in the accent colour: a thick two-roll cowl with a knot at the throat, and two long wide tails (folded ribbons, one shorter) that stream on spring chains."""
     u = R.u; Hs = R.Hs; hd = ('d', ['neck', 'chest'], 3, .02)
-    for y, r, h in ((Hs + u(.022), .043, .018), (Hs + u(.043), .039, .016)):
+    for y, r, h in ((Hs + u(.022), .043 * k, .018 * k), (Hs + u(.043 + .012 * (k - 1)), .039 * k, .016 * k)):
         M.add(subd(loft([(0, y - u(h), -u(.004), u(r * .9), u(r * .86)), (0, y - u(h * .2), -u(.004), u(r), u(r * .95)), (0, y + u(h), -u(.004), u(r * .93), u(r * .88))], 14), 1 if rich else 0), 'scarf', hd)
     root = V(u(.04), Hs + u(.026), u(.058)); names = R.chain('scarf', 'chest', root, 4, u(.1)); wm = ('d', names + ['chest'], 3, .03)
     M.add(ellipsoid((u(.04), Hs + u(.026), u(.058)), (u(.02), u(.018), u(.014)), 8, 4), 'scarf', ('d', names[:1] + ['chest'], 3, .03))   # knot
@@ -254,13 +254,13 @@ def q_mats(white):
     for k, v in dict(eye_white=('#f3efe8', .45), pupil=('#0b0a12', .4), lash=('#141018', .6), mouth=('#6e3436', .6), cloth_under=('#a4a8b3', .85)).items(): mat(k, *v)
     mat('catch', '#ffffff', .2, e='#ffffff', ei=1.5); mat('leather_in', '#17151a', .7, two=True); mat('shirt', '#f1efe9', .7)
     if white:
-        mat('cloth_main', '#eeece6', .7); mat('cloth_dark', '#23252b', .8); mat('vest', '#7c1d36', .62); mat('lining', '#7c1d36', .65, two=True); mat('cape_out', '#f1ede2', .7, two=True); mat('leather', '#3b2a24', .6); mat('leather_dark', '#17151a', .7)
-        mat('metal', '#e2e6ee', .25, .85); mat('gold', '#c9a65a', .4, .7); mat('skin', '#e3c9b0', .66); mat('hair', '#241a2c', .62, two=True); mat('accent', '#8c1f3e', .55, two=True); mat('mask', '#3a1030', .4); mat('feather', '#f3f0e6', .6, two=True)
-        mat('hat_pale', '#d8cfba', .75); mat('pants_ivory', '#ebe6da', .75); mat('armor', '#e2e6ee', .25, .85, two=True); mat('boot_tan', '#8a6e52', .6); mat('glove_white', '#efe9dc', .7); mat('hat_under', '#7c1d36', .8); mat('drape', '#eeece6', .75, two=True); mat('iris', '#8a5ad0', .35, e='#8a5ad0', ei=.2); mat('brow', '#2a1f30', .7)
+        mat('cloth_main', '#eeece6', .7); mat('cloth_dark', '#23252b', .8); mat('vest', '#cfae62', .55); mat('lining', '#7c1d36', .65, two=True); mat('shirt_two', '#f6f3ea', .7, two=True); mat('cape_out', '#f1ede2', .7, two=True); mat('leather', '#3b2a24', .6); mat('leather_dark', '#17151a', .7)
+        mat('metal', '#e2e6ee', .25, .85); mat('gold', '#d4b25e', .4, .25); mat('skin', '#e3c9b0', .66); mat('hair', '#1c1620', .62, two=True); mat('accent', '#8c1f3e', .55, two=True); mat('mask', '#3a1030', .4); mat('feather', '#f3f0e6', .6, two=True)
+        mat('hat_pale', '#f2eee4', .75); mat('pants_ivory', '#ebe6da', .75); mat('armor', '#e2e6ee', .25, .85, two=True); mat('boot_tan', '#85766a', .6); mat('glove_white', '#efe9dc', .7); mat('hat_under', '#7c1d36', .8); mat('drape', '#eeece6', .75, two=True); mat('iris', '#8a5ad0', .35, e='#8a5ad0', ei=.2); mat('brow', '#2a1f30', .7)
     else:
-        mat('cloth_main', '#33353d', .82); mat('cloth_dark', '#17181c', .85); mat('vest', '#1c1d22', .7); mat('lining', '#0e5a78', .7, two=True); mat('leather', '#4a3326', .6); mat('leather_dark', '#1a1411', .7); mat('polymer', '#2c2f2c', .7)
-        mat('metal', '#8d95a2', .3, .85); mat('steel', '#c3cad6', .26, .92); mat('brass', '#d2a23c', .3, .85); mat('skin', '#dcc0a4', .66); mat('hair', '#1f1a1a', .62, two=True); mat('hair_hi', '#27c7ff', .4, e='#27c7ff', ei=.35, two=True)
-        mat('accent', '#27c7ff', .4, e='#27c7ff', ei=.45, two=True); mat('scarf', '#7fd3ee', .8, two=True); mat('lens', '#0b3a52', .05, .6, e='#4fd0ff', ei=1.2); mat('drape', '#33353d', .75, two=True); mat('iris', '#35a6c8', .35, e='#35a6c8', ei=.25); mat('brow', '#1c1818', .7)
+        mat('cloth_main', '#26272d', .82); mat('cloth_dark', '#17181c', .85); mat('vest', '#1c1d22', .7); mat('lining', '#1a1c22', .7, two=True); mat('leather', '#4a3326', .6); mat('leather_dark', '#1a1411', .7); mat('polymer', '#2c2f2c', .7)
+        mat('metal', '#8d95a2', .3, .85); mat('steel', '#c3cad6', .26, .92); mat('brass', '#d2a23c', .3, .85); mat('skin', '#dcc0a4', .66); mat('hair', '#2a1f1c', .62, two=True); mat('hair_hi', '#2a1f1c', .62, two=True)
+        mat('accent', '#aab3c2', .42, .2, two=True); mat('scarf', '#4f9fd0', .8, two=True); mat('lens', '#0b3a52', .05, .6, e='#4fd0ff', ei=1.2); mat('drape', '#33353d', .75, two=True); mat('iris', '#35a6c8', .35, e='#35a6c8', ei=.25); mat('brow', '#1c1818', .7)
 
 
 def build(team, export=True, preview_weapon=True):
@@ -270,20 +270,20 @@ def build(team, export=True, preview_weapon=True):
     try:
         M = MeshBuilder('body', R)
         if white:
-            C = dict(pants='pants_ivory', boot='boot_tan', cuff='metal', sole='leather_dark', inner='vest', coat='cloth_main', coat_trim='metal', sleeve='cloth_main', cuff_trim='accent', glove='glove_white', gauntlet=True, armor_edge='accent', hat='hat_pale', hat_under='hat_under', boot_hi=True)
+            C = dict(pants='pants_ivory', boot='boot_tan', cuff='metal', sole='leather_dark', inner='vest', coat='cloth_main', coat_trim='gold', sleeve='cloth_main', cuff_trim='gold', glove='glove_white', gauntlet=True, armor_edge='gold', hat='hat_pale', hat_under='hat_under', boot_hi=True)
             K.legs(R, M, C); K.torso(R, M, C, lambda t: lerp(.34, .9, clamp((t - .0) / .3, 0, 1)), .12); K.ARMK = .72; K.sleeves(R, M, C, 1.15); K.ARMK = 1.0; K.shoulder_yoke(R, M, C)
-            y0, S = K.head(R, M, hs, C); F = K.LAST_FACE; domino_mask(R, M, y0, S, F); K.hair_volume(R, M, y0, S, 'long', length=.36); vigil_hat(R, M, y0, S, C)
-            K.duster_capelet(R, M, C); vigil_cape(R, M, C); baldric_and_scabbard(R, M, C); K.pauldrons(R, M, C); bracers(R, M, C)
-            L = lambda phi: lerp(u(.3), u(.46), smoothstep((1 - math.cos(phi)) / 2) ** .8)
+            y0, S = K.head(R, M, hs, C); F = K.LAST_FACE; domino_mask(R, M, y0, S, F); K.hair_volume(R, M, y0, S, 'long', length=.22); vigil_hat(R, M, y0, S, C)
+            K.duster_capelet(R, M, C); K.chest_detail(R, M, C); vigil_cape(R, M, C); baldric_and_scabbard(R, M, C); K.pauldrons(R, M, C); bracers(R, M, C)
+            L = lambda phi: lerp(u(.24), u(.36), smoothstep((1 - math.cos(phi)) / 2) ** .8)
             spec = [('tail', 'L', PI - .5, 3), ('tail', 'R', PI + .5, 3), ('skirt', 'L', PI * .5 + .1, 2), ('skirt', 'R', PI * 1.5 - .1, 2), ('fall', 'L', .62, 2), ('fall', 'R', 2 * PI - .62, 2)]
-            K.skirt(R, M, None, spec, L, 'cloth_main', 'vest', .3, .08, .5, hem_mat='accent', nu=18, vent=.03, rscale=1.28)
+            K.skirt(R, M, None, spec, L, 'cloth_main', 'lining', .3, .08, .5, hem_mat='gold', nu=18, vent=.03, rscale=1.28)
         else:
             C = dict(pants='cloth_dark', boot='leather_dark', cuff='steel', sole='leather_dark', inner='vest', coat='cloth_main', coat_trim='accent', sleeve='cloth_main', cuff_trim='accent', glove='leather_dark', gauntlet=True, buckle='steel', hat='cloth_main', hat_under='cloth_dark')
             K.legs(R, M, C); K.torso(R, M, C, lambda t: lerp(.14, .6, clamp((t - .0) / .3, 0, 1)), .1); K.ARMK = .72; K.sleeves(R, M, C, 1.05); K.ARMK = 1.0; K.shoulder_yoke(R, M, C)
-            y0, S = K.head(R, M, hs, C, mouth=None); F = K.LAST_FACE; K.hair_volume(R, M, y0, S, 'bob', hi='hair_hi', length=.16); monocle(R, M, y0, S, F)
+            y0, S = K.head(R, M, hs, C, mouth=None); F = K.LAST_FACE; K.hair_volume(R, M, y0, S, 'bob', length=.13)
             mx = lambda s: lerp(-S(.0105), S(.0105), s); M.add(grid(lambda a, b: F.at(mx(a), y0 + S(.029) + b * S(.0012), u(.0009)), 8, 1, V(0, 0, 1)), 'mouth', ('rigid', 'head'))
-            K.duster_capelet(R, M, C); ammo_bandolier(R, M, C); utility_belt(R, M, C); scarf(R, M, C); sniper_cloak(R, M, C); knee_guards(R, M, C); bracers(R, M, C)
-            L = lambda phi: lerp(u(.36), u(.5), smoothstep((1 - math.cos(phi)) / 2))
+            utility_belt(R, M, C); scarf(R, M, C, k=1.4); knee_guards(R, M, C); bracers(R, M, C)
+            L = lambda phi: lerp(u(.27), u(.38), smoothstep((1 - math.cos(phi)) / 2))
             spec = [('tail', 'L', PI - .45, 3), ('tail', 'R', PI + .45, 3), ('skirt', 'L', PI * .5 + .1, 2), ('skirt', 'R', PI * 1.5 - .1, 2), ('fall', 'L', .7, 2), ('fall', 'R', 2 * PI - .7, 2)]
             K.skirt(R, M, None, spec, L, 'cloth_main', 'lining', .22, .08, .5, hem_mat='accent', nu=20, vent=.03, rscale=1.28)
         rig = R.armature(col); ob = M.finish(col, rig, rig)
@@ -300,6 +300,7 @@ def build(team, export=True, preview_weapon=True):
             wg_pose.attach(wl, rig, 'hand_L', (R.sw, R.Hs - R.AL1 - R.AL2 - u(.03), 0)); wl['preview'] = 1
             for o in wl.children: o['preview'] = 1
         info['preview'] = True
+    import wg_toon; info.update(wg_toon.prepare(rig))   # smooth-by-angle normals, anime face normals, inverted-hull ink outline (all travel in the .glb)
     if export:
         out = os.path.join(ROOT, 'play', 'models', 'western', '%s_queen.glb' % team); os.makedirs(os.path.dirname(out), exist_ok=True)
         for o in bpy.data.objects: o.select_set(False)

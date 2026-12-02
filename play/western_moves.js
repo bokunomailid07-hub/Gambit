@@ -73,7 +73,7 @@
   }
   // walk (never run) to the striking distance
   async function closeIn(A, V, back, o = {}) {
-    const stand = adj(A, V.pos, back); if (A.pos.distanceTo(stand) < .2) { face(A, V.pos); return; } phase(1);
+    const stand = adj(A, V.pos, back); face(A, V.pos); if (A.pos.distanceTo(stand) < .2) return; phase(1);
     await walk(A, stand, { per: .8, speed: o.speed || SPEED[A.type] }); face(A, V.pos); await settle(A, .8);
   }
   // the signature Action Pose: the camera pushes in, the attacker SNAPS into the pose, then holds a beat of tension. Returns the camera restore.
@@ -200,7 +200,7 @@
   }
   // Tactical Shotgun Enforcer (rook, the heavy gunman): walks in, braces, one booming blast, racks the pump
   async function enforcer(A, V, B) {
-    await lockOn(A, V, .5); await closeIn(A, V, 1.7, { speed: .7 });
+    await closeIn(A, V, 1.7, { speed: .7 }); await lockOn(A, V, .5);   // calm approach first, weapons relaxed; the engagement (lock-on + combat pose) only starts at striking range
     const back = await actionPose(A, V, { R: 'aim' }, { stance: 1, crouch: .14, lean: .1 }, { snap: .2, hold: .45, after: .02, snd: () => AW.pump(0) });
     const p0 = A.pos.clone(), dir = dirTo(A, V.pos).multiplyScalar(-.22);
     fire(A, 'R', V, { snd: () => AW.shotgun(1), k: 2.2, w: .09, sh: .8, f: .6, recT: .45, col: '#ffb060' }); A.kick = 1;
@@ -208,14 +208,16 @@
     phase(2); await connect(A, V, { size: 1.5, hs: 65, dist: .95, n: 70, shake: .7 }); smoke(A, 'R', 4);
     X.tween(.5, p => { A.pump = Math.sin(p * PI); }); await wait(.25); await aftermath(A, B, back);
   }
-  // Goggled Tinker-Gunner (bishop): wrist-blaster burst, then one heavy brass-carbine shot
-  async function tinker(A, V, B) {
-    await lockOn(A, V, .5);
-    const back = await actionPose(A, V, { L: 'aim', R: 'ready' }, { stance: 1, twist: -.12, crouch: .1 }, { hold: .4, after: .4 });
-    for (let i = 0; i < 5; i++) { fire(A, 'L', V, { snd: () => AW.blaster(1), col: '#7dffcf', tcol: '#9dffe0', w: .028, k: .6, noCase: true, sh: .08 }); if (i < 4) await wait(.075); }
-    await Promise.all([poseTo(A, { R: 'aim', L: 'ready' }, .1, ease.o), bodyTo(A, { twist: 0 }, .1)]);
-    fire(A, 'R', V, { snd: () => AW.carbine(1.1), k: 1.4, f: .6, sh: .4 }); A.kick = .5; X.tween(.3, p => { A.kick = .5 * (1 - p); });
-    phase(2); await connect(A, V, { size: 1.15, hs: 60, cols: ['#27e8a0', '#ffd36a', '#5be7ff', '#ff59d6'] }); smoke(A, 'R', 2); await aftermath(A, B, back);
+  // Weathered Cowboy Heavy Enforcer (bishop, ribbed-shroud pump shotgun): walks in, racks the pump, plants his boots, one crushing blast with a hard recoil kick, racks again
+  async function heavy(A, V, B) {
+    await closeIn(A, V, 1.8, { speed: .65 }); await lockOn(A, V, .5);   // calm approach first, weapons relaxed; the engagement (lock-on + combat pose) only starts at striking range
+    const back = await actionPose(A, V, { R: 'aim' }, { stance: 1, crouch: .2, lean: .12 }, { snap: .22, hold: .55, after: .03, snd: () => AW.pump(0) });
+    X.tween(.3, p => { A.pump = Math.sin(p * PI); }); await wait(.2);
+    const p0 = A.pos.clone(), dir = dirTo(A, V.pos).multiplyScalar(-.3);
+    fire(A, 'R', V, { snd: () => AW.shotgun(1.1), k: 2.4, w: .1, sh: 1, f: .6, recT: .5, col: '#ffb060' }); A.kick = 1.1;
+    tw(.5, p => { A.kick = 1.1 * (1 - ease.o(p)); const s = Math.sin(Math.min(1, p * 2) * PI * .5) * (1 - p * .4); A.pos.x = p0.x + dir.x * s; A.pos.z = p0.z + dir.z * s; });
+    phase(2); await connect(A, V, { size: 1.6, hs: 65, dist: 1, n: 80, shake: .8 }); smoke(A, 'R', 4);
+    X.tween(.5, p => { A.pump = Math.sin(p * PI); }); await wait(.3); await aftermath(A, B, back, { hold: .4 });
   }
   // Chaotic Demo-Wildcard (knight): planted, launcher shouldered, a rocket with backblast and a wide sparkle blast
   async function wildcard(A, V, B) {
@@ -228,13 +230,19 @@
     SPK.burst(tp, { n: 110, spread: 4.4, up: 4, life: 1.4, size: .2, g: 3.4 }); await connect(A, V, { at: tp, size: 2.0, hs: 65, dist: 1.2, n: 40, shake: .9, dis: 1.1 });
     await aftermath(A, B, back);
   }
-  // Frontier Deputy / Mobster (pawn): a still beat, then one quick draw
-  async function deputy(A, V, B) {
-    await lockOn(A, V, .45);
-    const back = await actionPose(A, V, { R: 'wind' }, { stance: .8, crouch: .18 }, { hold: .4 });
-    AW.draw(.8); await poseTo(A, { R: 'aim' }, .09, ease.o);
-    fire(A, 'R', V, { snd: () => AW.revolver(.9, 1.05), k: 1.1, f: .58 }); A.kick = .3; X.tween(.3, p => { A.kick = .3 * (1 - p); });
-    phase(2); await connect(A, V, { size: .95, hs: 55, dist: .45 }); smoke(A, 'R', 2); await aftermath(A, B, back);
+  // Living Wooden Mobster Dummy (black pawn, drum SMG): a stiff lock-on, the tommy gun levelled with a long held beat, then one short controlled burst
+  async function mobster(A, V, B) {
+    await closeIn(A, V, 2.1); await lockOn(A, V, .45);   // calm approach first, weapons relaxed; the engagement (lock-on + combat pose) only starts at striking range
+    const back = await actionPose(A, V, { R: 'aim' }, { stance: 1, crouch: .2, lean: .04, twist: -.1 }, { hold: .55, after: .08, snd: () => { AW.draw(.7); AW.clack(.8); } });
+    const n = 4, gap = .075; AW.tommyBurst(n, gap, 1);
+    for (let i = 0; i < n; i++) {
+      fire(A, 'R', V, { snd: () => {}, k: 1.2, f: .52 + .05 * (i % 2), w: .03, sh: .16, recT: .07, hit: false });
+      A.kick = .25; X.tween(gap, p => { A.kick = .25 * (1 - p); });
+      if (i < n - 1) await wait(gap);
+    }
+    phase(2); smoke(A, 'R', 4);
+    await connect(A, V, { at: body(V, .55), size: 1, hs: 55, dist: .5 });   // the burst lands: hit-stop, sparkle burst, the target goes down in silence
+    await aftermath(A, B, back, { hold: .4 });
   }
 
   /* ================= SWORDSMEN (white): coiled wind-up -> fast decisive slash arc + cape follow-through -> 45-65 ms hit-stop -> finisher hold ================= */
@@ -262,7 +270,7 @@
   }
   // Gothic Noble Duelist (king, bastard sword): blade coiled high over the right shoulder, then a great diagonal cleave across the collar
   async function duelist(A, V, B) {
-    await lockOn(A, V, .5); await closeIn(A, V, 1.5);
+    await closeIn(A, V, 1.5); await lockOn(A, V, .5);   // calm approach first, weapons relaxed; the engagement (lock-on + combat pose) only starts at striking range
     const back = await actionPose(A, V, { R: NECK.dwind, L: 'guard' }, { stance: 1, crouch: .26, lean: -.04, flare: .3, twist: -.38 }, { hold: .5, snd: () => AW.swish(.5) });
     await neckSweep(A, V, { diag: true, L: 'balance', snd: () => { AW.whoosh(.95, 1.2); AW.swish(.6); },
       onHit: () => { phase(2); slashFx(V, '#fff3c4', 2, -.55, 1.7, NECK_F); return connect(A, V, { at: body(V, NECK_F), size: 1.3, hs: 60, dist: .6, snd: () => AW.cut(1.1) }); } });
@@ -271,7 +279,7 @@
   // Masked Cape Vigilante (queen, Toledo saber + parry dagger): saber coiled back at the shoulder, a flat sweeping cut at neck height, the dagger crossing after it
   async function vigilante(A, V, B) {
     const cols = ['#d9c0ff', '#ffd36a', '#5be7ff', '#ff59d6'];
-    await lockOn(A, V, .5); await closeIn(A, V, 1.3);
+    await closeIn(A, V, 1.3); await lockOn(A, V, .5);   // calm approach first, weapons relaxed; the engagement (lock-on + combat pose) only starts at striking range
     const back = await actionPose(A, V, { R: NECK.wind, L: 'guard' }, { stance: 1, crouch: .3, lunge: .2, flare: .4, twist: -.4 }, { hold: .45, snd: () => AW.swish(.6) });
     await neckSweep(A, V, { rib: '#d9c0ff', snd: () => AW.swish(1),
       onHit: () => { phase(2); slashFx(V, '#d9c0ff', 1, .05, 1.5, NECK_F); SPK.ribbon(A, 'L', '#ffffff', .35, .5); setTimeout(() => { poseTo(A, { L: 'cross' }, .1, ease.i); slashFx(V, '#ffffff', 1, -.25, 1.3, NECK_F - .04); }, 70);
@@ -280,25 +288,25 @@
   }
   // Frontier Marshal (rook, broad frontier blade): sword coiled high, off hand held guard, then a driving diagonal cut at collar height
   async function champion(A, V, B) {
-    await lockOn(A, V, .5); await closeIn(A, V, 1.45, { speed: .7 });
+    await closeIn(A, V, 1.45, { speed: .7 }); await lockOn(A, V, .5);   // calm approach first, weapons relaxed; the engagement (lock-on + combat pose) only starts at striking range
     const back = await actionPose(A, V, { R: NECK.dwind, L: 'guard' }, { stance: 1, crouch: .32, lean: .06, twist: -.32 }, { hold: .5, snd: () => { AW.draw(.6); AW.step(1.2); } });
     await neckSweep(A, V, { diag: true, adv: .35, L: 'hit', rib: '#ffd9a0', snd: () => AW.whoosh(.95, 1.1),
       onHit: () => { phase(2); slashFx(V, '#ffd9a0', 1, -.6, 1.5, NECK_F); shake(.4); return connect(A, V, { at: body(V, NECK_F), size: 1.5, hs: 65, dist: .6, n: 60, snd: () => AW.cut(1.15) }); } });
     await samuraiHold(A); await aftermath(A, B, back, { hold: .45 });
   }
-  // Weathered Ronin (bishop, katana): low iaido stance, hand on the hilt, a long held breath, then one explosive horizontal draw-cut at neck height and a slow re-sheath
-  async function ronin(A, V, B) {
-    A.sheathed = 1; await lockOn(A, V, .5); await closeIn(A, V, 1.4);
-    const back = await actionPose(A, V, { R: 'wind', L: 'hip' }, { stance: 1, crouch: .4, lean: .04, twist: -.3 }, { snap: .2, hold: .7, after: .35, snd: () => AW.sheath(.3) });
-    A.sheathed = 0; AW.shing(1); await poseTo(A, { R: NECK.wind }, .045, ease.i);
-    await neckSweep(A, V, { adv: .55, snd: () => AW.whoosh(1, 1.2),
-      onHit: () => { phase(2); slashFx(V, '#fff1c0', 3, .02, 1.8, NECK_F); return connect(A, V, { at: body(V, NECK_F), size: 1.55, hs: 65, dist: .7, n: 60, snd: () => AW.cut(1.2), shake: .6 }); } });
-    await samuraiHold(A, .45); await poseTo(A, { R: 'after' }, .3); A.sheathed = 1; AW.sheath(1); await aftermath(A, B, back, { hold: .3 });
+  // Silver-Filigree Officer Duelist (bishop, swept-hilt saber): coat and cape flaring as the saber coils back over the shoulder, a long held breath, then one wide horizontal sweep across the neck and a composed follow-through
+  async function officer(A, V, B) {
+    const cols = ['#e8ecff', '#ffd36a', '#5be7ff', '#ff9ad6'];
+    await closeIn(A, V, 1.5, { speed: .7 }); await lockOn(A, V, .5);   // calm approach first, weapons relaxed; the engagement (lock-on + combat pose) only starts at striking range
+    const back = await actionPose(A, V, { R: NECK.wind, L: 'balance' }, { stance: 1, crouch: .3, lean: -.02, flare: .5, twist: -.4 }, { hold: .6, after: .08, snd: () => AW.swish(.5) });
+    await neckSweep(A, V, { adv: .45, L: 'balance', rib: '#e8ecff', snd: () => { AW.whoosh(1, 1.2); AW.swish(.8); },
+      onHit: () => { phase(2); slashFx(V, '#e8ecff', 2, .02, 1.8, NECK_F); return connect(A, V, { at: body(V, NECK_F), size: 1.5, hs: 55, dist: .7, n: 60, cols, snd: () => AW.cut(1.15), shake: .5 }); } });
+    await samuraiHold(A, .45); await aftermath(A, B, back, { hold: .4 });
   }
   // Stealth Shinobi (knight, twin blades): a crouched coil, the ninjato sweeps flat across the neck, the wakizashi crosses right behind it
   async function shinobi(A, V, B) {
     const cols = ['#9ec4ff', '#ffd36a', '#5be7ff', '#ff59d6'];
-    await lockOn(A, V, .4); await closeIn(A, V, 1.2);
+    await closeIn(A, V, 1.2); await lockOn(A, V, .4);   // calm approach first, weapons relaxed; the engagement (lock-on + combat pose) only starts at striking range
     const back = await actionPose(A, V, { R: NECK.wind, L: 'ready' }, { stance: 1, crouch: .38, lean: .12, flare: .5, twist: -.42 }, { hold: .45, snd: () => AW.swish(.4) });
     SPK.afterimage(A, '#7fb2ff', 2, .25);
     await neckSweep(A, V, { rib: '#9ec4ff', snd: () => AW.swish(1),
@@ -308,16 +316,23 @@
   }
   // the composed Samurai follow-through: blade held out past the target, weight settled low, a still beat before the guard comes down
   async function samuraiHold(A, t = .35) { await bodyTo(A, { lunge: .5, crouch: .3, lean: .08, twist: .45 }, .22, ease.o); await wait(t); }
-  // Militia Swordsman / Archer (pawn): a raised guard, then one clean overhead chop
-  async function militia(A, V, B) {
-    await lockOn(A, V, .45); await closeIn(A, V, 1.05);
-    const back = await actionPose(A, V, { R: 'wind' }, { stance: .8, crouch: .16, lean: -.1 }, { hold: .4 });
-    await cut(A, V, { R: 'hit' }, { lean: .2, lunge: .4, crouch: .04 }, { adv: .2, rib: '#ffe9a8', snd: () => AW.whoosh(.5, 1) });
-    phase(2); slashFx(V, '#ffe9a8', 1, -.4, 1.2);
-    await connect(A, V, { size: 1.0, hs: 50, dist: .5, snd: () => AW.cut(1) }); await aftermath(A, B, back);
+  // Hooded Elf Archer (white pawn): arrow nocked, the bow drawn slowly to full with the elbow lifting back and the string creaking, a long held breath, one release
+  async function archer(A, V, B) {
+    await closeIn(A, V, 2.7); await lockOn(A, V, .45);   // calm approach first, weapons relaxed; the engagement (lock-on + combat pose) only starts at striking range
+    A.nock = 1; A.strung = 1; A.draw = 0; A.elbowR = 0;
+    const ramp = tw(.14 + .6, p => { const k = ease.io(p); A.draw = k; A.elbowR = .9 * k; });   // the draw swells through the snap and the tension hold
+    const back = await actionPose(A, V, { R: 'draw', L: 'aim' }, { stance: 1, crouch: .2, lean: -.04, twist: -.3 }, { hold: .55, after: .06, snd: () => AW.bowDraw(.7) });
+    await ramp;
+    const m = A.ch.muzzle('R') || body(A, .62), tp = body(V, .6);
+    A.nock = 0; A.strung = 0; A.draw = 0;   // release: the string snaps back and vibrates
+    AW.twang(1); AW.arrowWhoosh(1); SPK.tracer(m, tp, '#bff5c8', .03); shake(.1);
+    poseTo(A, { R: 'release' }, .06, ease.o); tw(.4, p => { A.elbowR = .9 * (1 - ease.o(p)); });
+    await wait(.07); phase(2);
+    await connect(A, V, { at: tp, size: 1, hs: 55, dist: .5, cols: ['#bff5c8', '#ffd36a', '#5be7ff', '#ff9ad6'], snd: () => AW.thunk(1) });
+    A.elbowR = 0; await aftermath(A, B, back, { hold: .4 });
   }
 
-  const KILL = { 'black:king': gunslinger, 'black:queen': marksman, 'black:rook': enforcer, 'black:bishop': tinker, 'black:knight': wildcard, 'black:pawn': deputy, 'white:king': duelist, 'white:queen': vigilante, 'white:rook': champion, 'white:bishop': ronin, 'white:knight': shinobi, 'white:pawn': militia };
+  const KILL = { 'black:king': gunslinger, 'black:queen': marksman, 'black:rook': enforcer, 'black:bishop': heavy, 'black:knight': wildcard, 'black:pawn': mobster, 'white:king': duelist, 'white:queen': vigilante, 'white:rook': champion, 'white:bishop': officer, 'white:knight': shinobi, 'white:pawn': archer };
   async function playKill(A, V, B) {
     const fn = KILL[A.team + ':' + A.type]; V.noRun = 1; ensure(A); ensure(V); const cam = { r: orb.rT, x: orb.txT, z: orb.tzT, el: orb.elT };
     try { await fn(A, V, B); } finally { A.hop = 0; A.zx = 0; orb.rT = cam.r; orb.txT = cam.x; orb.tzT = cam.z; orb.elT = cam.el; }   // the camera always returns to the board view

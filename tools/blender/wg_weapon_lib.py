@@ -13,7 +13,7 @@ from wg_weapons import rings, strip, slab, ring_loop
 def lib_mats():
     mat('steel', '#d9dee7', .2, .9); mat('steel_edge', '#f6f8fc', .1, .95); mat('steel_dark', '#8d96a6', .32, .9); mat('hamon', '#f2efe6', .32, .5)
     mat('blued', '#2c323d', .32, .85); mat('parker', '#4a4e52', .55, .7); mat('brass', '#d6a23c', .28, .85); mat('gilt', '#d2ad5c', .3, .85); mat('bronze', '#b8803a', .32, .85)
-    mat('iron', '#2e2b29', .45, .7); mat('wood', '#6e4326', .55); mat('polymer', '#30332d', .72); mat('rubber', '#141414', .9)
+    mat('iron', '#2e2b29', .45, .7); mat('wood', '#6e4326', .55); mat('wood_b', '#8a5a2e', .5); mat('polymer', '#30332d', .72); mat('rubber', '#141414', .9)
     mat('grip_wrap', '#241a15', .78); mat('ito', '#17131c', .7); mat('same', '#e6dfcd', .6); mat('lacquer', '#141015', .15, .1)
     mat('horn', '#e9e2d0', .35); mat('bore', '#060608', .9); mat('lens', '#13324a', .05, .6, e='#4fd0ff', ei=.25); mat('shell', '#a3221b', .5); mat('leather', '#5a3b24', .65)
     mat('carbon', '#1b1c20', .35, .4); mat('string', '#efe8d0', .5, two=True); mat('accent', '#8a8a8a', .55); mat('accent_two', '#8a8a8a', .6, two=True); mat('glow', '#8a8a8a', .3, e='#8a8a8a', ei=1.2)
@@ -320,6 +320,21 @@ def wakizashi(M, S, R):
     return {'grip': (0, 0, 0), 'tip': tip, 'muzzle': tip, 'base': (0, 0, u(.03))}
 
 
+def shinobi_blade(M, S, R, L=.27):
+    """Curved shinobi blade / kunai: a short wrapped grip, a small round guard, a ring pommel that lies in the blade plane (the ring a shinobi hooks a finger or cord through) and a curved single-edged blade."""
+    u = R.u; g = .085
+    _tsuka(M, -u(g), -u(.006), u(.0105), u(.0128), 3)
+    M.add(loft([(0, 0, -u(.006), u(.021), u(.025)), (0, 0, u(.003), u(.021), u(.025))], 12, ax='z', smooth=False), 'iron')
+    rr = u(.021); zc = -u(g) - rr + u(.004)
+    M.add(pipe([V(0, rr * math.sin(t), zc + rr * math.cos(t)) for t in [i * 2 * PI / 14 for i in range(15)]], u(.0042), 6), 'iron')
+    M.add(loft([(0, 0, u(.003), u(.0068), u(.0145)), (0, 0, u(.02), u(.006), u(.0135))], 8, ax='z', smooth=False), 'iron')
+    tip = curved_blade(M, u(L), u(.012), u(.0215), u(.0055), .16, tip=.14, hamon=True)
+    return {'grip': (0, 0, 0), 'tip': tip, 'muzzle': tip, 'base': (0, 0, u(.03))}
+
+
+def shinobi_blade_s(M, S, R): return shinobi_blade(M, S, R, .2)
+
+
 def ninja_saya(M, S, R):
     """Straight black scabbard for the back (the game slings two, crossed): lacquer body, iron end cap, cord wraps near the mouth."""
     u = R.u; rws = [ring_loop((0, 0, z), u(.012), u(.019), 8) for z in (0, u(.02), u(.31), u(.33))]
@@ -329,15 +344,13 @@ def ninja_saya(M, S, R):
 
 
 def bow_riser(M, S, R):
-    """Tactical bow riser (the game flexes the limbs and string): machined riser with cut-outs, a leather grip, arrow shelf, a fibre-pin sight and a front stabilizer."""
+    """Wooden recurve-bow riser (the game flexes the limbs and string): a sculpted laminated-wood handle that swells at the grip, a wrapped leather grip, brass limb sockets and an arrow shelf."""
     u = R.u
-    M.add(slab([(-u(.012), -u(.07)), (u(.016), -u(.07)), (u(.022), -u(.03)), (u(.006), u(.0)), (u(.022), u(.03)), (u(.016), u(.07)), (-u(.012), u(.07)), (-u(.006), u(.0))], u(.011), u(.003)), 'parker')
-    for y in (-u(.045), u(.045)): M.add(box((0, y, u(.006)), (u(.0225), u(.022), u(.008))), 'bore')   # cut-outs (dark inlays)
-    M.add(slab([(-u(.018), -u(.03)), (u(.004), -u(.03)), (u(.008), u(.0)), (u(.004), u(.012)), (-u(.018), u(.012)), (-u(.022), -u(.01))], u(.0145), u(.004)), 'grip_wrap')   # grip
-    M.add(box((0, u(.016), u(.012)), (u(.02), u(.004), u(.026))), 'parker')   # arrow shelf
-    M.add(slab([(u(.02), u(.022)), (u(.06), u(.022)), (u(.06), u(.06)), (u(.02), u(.06))], u(.004), u(.001), x0=u(.016)), 'polymer')   # sight housing
-    for k in range(3): M.add(ellipsoid((u(.016), u(.03 + .009 * k), u(.04)), (u(.003), u(.003), u(.003)), 6, 3), 'glow')
-    M.add(pipe([V(0, -u(.035), u(.016)), V(0, -u(.035), u(.2))], u(.006), 8), 'carbon'); M.add(loft([(0, -u(.035), u(.2), u(.011), u(.011)), (0, -u(.035), u(.225), u(.011), u(.011))], 10, ax='z'), 'parker')   # stabilizer
+    M.add(loft([(0, -u(.078), -u(.006), u(.008), u(.009)), (0, -u(.056), -u(.002), u(.0105), u(.0125)), (0, -u(.03), 0, u(.0135), u(.0175)), (0, 0, u(.003), u(.0158), u(.021)), (0, u(.03), 0, u(.0135), u(.0175)), (0, u(.056), -u(.002), u(.0105), u(.0125)), (0, u(.078), -u(.006), u(.008), u(.009))], 12, pw=2.2), 'wood_b')
+    M.add(loft([(0, -u(.034), u(.001), u(.0148), u(.0195)), (0, -u(.012), u(.003), u(.0166), u(.0225)), (0, u(.012), u(.003), u(.0166), u(.0225)), (0, u(.02), u(.001), u(.0152), u(.0198))], 12, pw=2.2), 'grip_wrap')   # leather grip
+    for y in (-u(.078), u(.078)): M.add(loft([(0, y - u(.004), -u(.006), u(.0095), u(.0105)), (0, y + u(.004), -u(.006), u(.0095), u(.0105))], 10), 'brass')   # limb sockets
+    for y in (-u(.045), u(.045)): M.add(loft([(0, y - u(.002), -u(.0015), u(.0118), u(.0135)), (0, y + u(.002), -u(.0015), u(.0118), u(.0135))], 10), 'brass')   # inlay bands
+    M.add(box((u(.012), u(.026), u(.006)), (u(.008), u(.012), u(.007))), 'wood_b')   # arrow shelf
     return {'grip': (0, 0, 0), 'tip': (0, u(.3), 0), 'base': (0, -u(.3), 0)}
 
 
@@ -357,9 +370,52 @@ def arrow(M, S, R):
     return {'grip': (0, 0, u(.014)), 'tip': (0, 0, u(.462)), 'muzzle': (0, 0, u(.462)), 'base': (0, 0, 0), 'back': (0, 0, 0)}
 
 
+# ---------------------------------------------------------------- White Bishop: silver-filigree officer's saber (swept hilt)
+def officer_saber(M, S, R):
+    """Cavalry officer's saber: a gently curved single-edged blade, a silver swept hilt (shell, knuckle bow, side bars and a quillon curl) and a wire-wound grip with a domed pommel."""
+    u = R.u; tip = curved_blade(M, u(.62), u(.034), u(.03), u(.0058), .07, tip=.15)
+    M.add(loft([(0, 0, -u(.09), u(.0105), u(.0125)), (0, 0, -u(.04), u(.0125), u(.014)), (0, 0, u(.014), u(.011), u(.0125))], 8, ax='z', smooth=False), 'grip_wrap')
+    hel = [V(math.cos(a / 30 * 2 * PI * 6) * u(.0122), math.sin(a / 30 * 2 * PI * 6) * u(.0138), lerp(u(.01), -u(.086), a / 30)) for a in range(31)]; M.add(pipe(hel, u(.0014), 3), 'steel')
+    M.add(box((0, 0, u(.024)), (u(.02), u(.046), u(.012))), 'steel')                                                                                   # quillon block
+    M.add(pipe([V(0, u(.022), u(.026)), V(0, u(.04), u(.032)), V(0, u(.05), u(.02)), V(0, u(.046), u(.006)), V(0, u(.036), u(.0))], u(.0036), 6), 'steel')   # swept rear quillon curl
+    M.add(pipe([V(0, -u(.022), u(.026)), V(0, -u(.05), u(.016)), V(0, -u(.062), -u(.02)), V(0, -u(.05), -u(.066)), V(0, -u(.02), -u(.098))], u(.0042), 6), 'steel')   # knuckle bow sweeping to the pommel
+    for sx in (-1, 1): M.add(pipe([V(sx * u(.004), -u(.02), u(.028)), V(sx * u(.03), -u(.03), u(.014)), V(sx * u(.034), -u(.026), -u(.03)), V(sx * u(.012), -u(.012), -u(.07))], u(.0024), 5), 'steel_dark')   # side bars of the basket
+    M.add(ellipsoid((0, -u(.016), u(.034)), (u(.034), u(.03), u(.0055)), 14, 5), 'steel')                                                              # shell plate
+    M.add(ellipsoid((0, -u(.016), u(.0395)), (u(.026), u(.022), u(.002)), 12, 4), 'steel_edge')                                                      # engraved inner dish
+    M.add(ellipsoid((0, -u(.002), -u(.098)), (u(.0125), u(.016), u(.0125)), 10, 5), 'steel'); M.add(ellipsoid((0, -u(.002), -u(.11)), (u(.006), u(.007), u(.005)), 8, 4), 'steel_edge')   # domed pommel + cap
+    return {'grip': (0, 0, 0), 'tip': tip, 'muzzle': tip, 'base': (0, 0, u(.04))}
+
+
+# ---------------------------------------------------------------- Black Bishop: weathered pump-action heavy shotgun (ribbed heat-shield barrel)
+def pump_gun(M, S, R):
+    """Heavy pump-action shotgun: dark-steel receiver, worn walnut stock and slide, a long ribbed heat-shield barrel with a vent rib, tube magazine, ghost-ring sights."""
+    u = R.u; yb = u(.072); ym = u(.042)
+    M.add(slab([(-u(.04), u(.03)), (u(.14), u(.03)), (u(.14), u(.09)), (u(.12), u(.096)), (-u(.03), u(.096)), (-u(.04), u(.086))], u(.0185), u(.004)), 'blued')   # receiver
+    M.add(box((-u(.0195), u(.072), u(.064)), (u(.002), u(.02), u(.05))), 'bore')                                                                              # ejection port
+    pgrip(M, 'wood', .0135)   # pistol-grip wrist, hangs from the receiver
+    trigger(M, u(.044), u(.03), s=1.1)
+    M.add(slab([(-u(.04), u(.094)), (-u(.04), u(.04)), (-u(.14), u(.0)), (-u(.27), -u(.03)), (-u(.272), u(.092)), (-u(.14), u(.1))], u(.0165), u(.004)), 'wood')   # worn stock, bolted to the receiver
+    M.add(slab([(-u(.284), -u(.032)), (-u(.272), -u(.032)), (-u(.272), u(.092)), (-u(.284), u(.09))], u(.018), u(.003)), 'rubber')                              # recoil pad
+    tube(M, 'blued', u(.14), u(.49), u(.0125), y=yb, seg=12)                                                                                                  # barrel
+    for k in range(9):   # ribbed heat-shield sleeve: a stack of raised rings along the barrel
+        z = u(.17 + .036 * k); tube(M, 'parker', z, z + u(.024), u(.0185), y=yb, seg=10, smooth=False)
+    M.add(slab([(u(.13), yb + u(.012)), (u(.485), yb + u(.012)), (u(.485), yb + u(.02)), (u(.13), yb + u(.02))], u(.0045), u(.001)), 'blued')               # vent rib
+    tube(M, 'blued', u(.14), u(.44), u(.0115), y=ym, seg=10); tube(M, 'steel_dark', u(.44), u(.458), u(.0128), y=ym, seg=10)                              # magazine tube + cap
+    M.add(box((0, (yb + ym) / 2, u(.45)), (u(.012), yb - ym, u(.014))), 'blued')
+    tube(M, 'bore', u(.489), u(.4915), u(.0095), y=yb, seg=10); M.add(ellipsoid((0, yb + u(.021), u(.482)), (u(.003), u(.004), u(.003)), 6, 4), 'brass')       # muzzle + bead
+    M.add(slab([(u(.0), u(.096)), (u(.02), u(.096)), (u(.018), u(.112)), (u(.004), u(.112))], u(.012), u(.002)), 'blued')                                     # rear sight
+    P = S('pump'); rws = []
+    for k in range(13):
+        z = lerp(-u(.06), u(.06), k / 12); r = u(.0235) if k % 2 == 0 else u(.0205)
+        if k in (0, 12): r = u(.019)
+        rws.append((0, 0, z, r, r * .9))
+    P.add(loft(rws, 10, ax='z', smooth=False), 'wood')                                                                                                       # grooved wooden slide
+    return {'grip': (0, 0, 0), 'gripL': (0, ym, u(.22)), 'muzzle': (0, yb, u(.492)), 'tip': (0, yb, u(.492)), 'base': (0, yb, u(.14)), 'eject': (-u(.022), u(.072), u(.064))}
+
+
 LIB = [('sniper', sniper, {}), ('shotgun', shotgun, {'pump': (0, .042, .22)}), ('carbine', carbine, {}), ('launcher', launcher, {}), ('tommy', tommy, {}),
        ('saber', saber, {}), ('parry', parry_dagger, {}), ('xiphos', xiphos, {}), ('aspis', aspis, {}), ('katana', katana, {}), ('ninjato', ninjato, {}),
-       ('wakizashi', wakizashi, {}), ('ninja_saya', ninja_saya, {}), ('bow_riser', bow_riser, {}), ('arrow', arrow, {})]
+       ('wakizashi', wakizashi, {}), ('ninja_saya', ninja_saya, {}), ('bow_riser', bow_riser, {}), ('arrow', arrow, {}), ('officer_saber', officer_saber, {}), ('shinobi_blade', shinobi_blade, {}), ('shinobi_blade_s', shinobi_blade_s, {}), ('pump_gun', pump_gun, {'pump': (0, .042, .22)})]
 
 
 def build_lib(export_path=None, spread=True, only=None):

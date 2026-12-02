@@ -173,6 +173,7 @@
     out.gain.setValueAtTime(0, t0); out.gain.linearRampToValueAtTime(g, t0 + .02); out.gain.setValueAtTime(g, t0 + Math.max(.04, len - .16)); out.gain.linearRampToValueAtTime(0, t0 + len);
     src.onended = () => vlog('clip ended', c.file, '| at ctx', ctx.currentTime.toFixed(2)); src.start(t0, off, len + .05);
     vlog('PLAY', JSON.stringify({ clipKey: key, triggerBeat: 'action-pose', file: c.file, duration: +data.dur.toFixed(2), startOffset: +off.toFixed(2), trimmedStart: +trimmedStart.toFixed(2), firstWord: data.s, lastWordEnds: data.e, endOffset: +end.toFixed(2), playLen: +len.toFixed(2), strikeIn: +strikeIn.toFixed(2), gain: +g.toFixed(2), ctxState: ctx.state, currentTime: +ctx.currentTime.toFixed(3) }));
+    ambDuck(.3, len + .8);   // the desert ambience dips under the recorded one-liner
     return { len, strikeIn, off, end, t0 };
   }
   // console self-test:  await VG.vox.selfTest()  -> loads every mapped clip and reports its timing (call after clicking the page so audio is unlocked)
@@ -187,13 +188,13 @@
     'white:king':   { name: 'Gothic Noble Duelist', col: '#d9a520', badge: '斬!' },
     'white:queen':  { name: 'Masked Cape Vigilante', col: '#9a6cff', badge: 'ZING!' },
     'white:rook':   { name: 'Bronze Crest Champion', col: '#c9802a', badge: 'CLANG!' },
-    'white:bishop': { name: 'Weathered Ronin', col: '#d24a3a', badge: '斬!' },
-    'white:knight': { name: 'Stealth Shinobi', col: '#4a8cff', badge: '影!' },
+    'white:bishop': { name: 'Silver-Filigree Officer', col: '#d8dcec', badge: '斬!' },
+    'white:knight': { name: 'Silver-Hood Shinobi', col: '#4a8cff', badge: '影!' },
     'white:pawn':   { name: 'Hooded Elf Archer', col: '#3fa65a', badge: 'THWIP!' },
     'black:king':   { name: 'Twin-Revolver Gunslinger', col: '#c8262a', badge: 'BANG!' },
     'black:queen':  { name: 'Cold-Precision Marksman', col: '#5fb8d6', badge: 'CRACK!' },
     'black:rook':   { name: 'Tactical Shotgun Enforcer', col: '#e06a1e', badge: 'BOOM!' },
-    'black:bishop': { name: 'Goggled Tinker-Gunner', col: '#27c08a', badge: 'ZAP!' },
+    'black:bishop': { name: 'Weathered Cowboy Enforcer', col: '#e0701a', badge: 'BOOM!' },
     'black:knight': { name: 'Chaotic Demo-Wildcard', col: '#ff3fbf', badge: 'KABOOM!' },
     'black:pawn':   { name: 'Wooden Mobster Dummy', col: '#b0763a', badge: 'RAT-TAT!' }
   };
@@ -293,5 +294,63 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hud); else hud();
   document.addEventListener('vg-theme', () => { hush(); setTimeout(() => { if (document.documentElement.getAttribute('data-vg-theme') === 'western') preloadClips(); }, 50); });
+  /* ================= AMBIENCE: a lonely whistle over the desert wind =================
+     Theme 2 only. Low-to-medium wind noise (a rumble + a mid howl whose pitch and level ride the shared arena gusts, VG.WIND) with a faint synthesized cowboy
+     whistle phrase every so often, echoing off a far canyon wall. Everything sits behind a ducking gain: capture SFX and the recorded one-liners push it down and it
+     swells back afterwards. It starts only while the sound is ON and Theme 2 is showing, and fades out and stops the moment Theme 1 (or mute) takes over. */
+  const AMB = { on: false, g: null, duck: null, n: null, wt: 0, tick: 0, whistleAt: 0 };
+  const PHRASES = [   // (midi note, beats): D minor pentatonic, a slow Western call; a 0 note is a rest
+    [[81, 1.5], [79, .5], [77, 1], [74, 3]], [[74, .75], [77, .75], [79, 1.5], [77, .5], [74, .5], [72, 3]],
+    [[86, 1.5], [84, .5], [81, 1], [79, .5], [77, .5], [74, 3.2]], [[79, 1], [81, 1], [84, 2], [81, .5], [79, .5], [77, 3]],
+    [[74, 1], [79, 1], [81, 1.5], [86, 2.5], [84, 1], [81, 3]]];
+  const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+  function ambDuck(depth = .5, hold = 1.2) {
+    if (!AMB.on || !AMB.duck) return; const k = K(), c = k && k.ctx; if (!c) return; const t = c.currentTime, g = AMB.duck.gain;
+    g.cancelScheduledValues(t); g.setTargetAtTime(depth, t, .04); clearTimeout(AMB.dt); AMB.dt = setTimeout(() => { if (AMB.on && AMB.duck) { const tt = c.currentTime; AMB.duck.gain.cancelScheduledValues(tt); AMB.duck.gain.setTargetAtTime(1, tt, .7); } }, Math.max(.2, hold) * 1000);
+  }
+  ['revolver', 'revolverBurst', 'carbine', 'shotgun', 'launch', 'blast', 'tommy', 'tommyBurst', 'cut', 'twang', 'thunk', 'chime', 'whoosh', 'shing', 'land'].forEach(n => { const f = W[n]; if (typeof f === 'function') W[n] = function () { ambDuck(.5, n === 'blast' || n === 'chime' ? 1.6 : 1.0); return f.apply(this, arguments); }; });
+  function ambStart() {
+    const k = K(), c = k && k.ctx; if (!c || !k.bus || !k.noiseBuf || AMB.on) return; AMB.on = true;
+    const t = c.currentTime, out = c.createGain(); out.gain.value = 0; out.gain.setTargetAtTime(1, t, 1.4);
+    const duck = c.createGain(); duck.gain.value = 1; out.connect(duck); duck.connect(k.bus); AMB.g = out; AMB.duck = duck;
+    const src = (f, q, type) => { const s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); s.buffer = k.noiseBuf; s.loop = true; fl.type = type; fl.frequency.value = f; fl.Q.value = q; g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(out); s.start(t, Math.random() * 1.5); return { s, fl, g }; };
+    const lo = src(190, .6, 'lowpass'), mid = src(620, 1.4, 'bandpass'), hi = src(2300, .8, 'bandpass');   // rumble, howl, sand hiss
+    const wh = c.createGain(); wh.gain.value = 1; const dl = c.createDelay(1.2); dl.delayTime.value = .46; const fb = c.createGain(); fb.gain.value = .38; const dlp = c.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 2200;
+    wh.connect(out); wh.connect(dl); dl.connect(dlp); dlp.connect(fb); fb.connect(dl); dlp.connect(out);   // canyon echo
+    AMB.n = { lo, mid, hi, wh, src: [lo.s, mid.s, hi.s], dl };
+    AMB.whistleAt = c.currentTime + 4 + Math.random() * 4; AMB.wt = 0;
+    AMB.tick = setInterval(ambTick, 120);
+  }
+  function whistle(c, wh) {   // one phrase: portamento between notes, delayed vibrato, a breathy edge
+    const ph = PHRASES[Math.floor(Math.random() * PHRASES.length)], beat = .62 + Math.random() * .14, shift = [0, -2, 2, -5][Math.floor(Math.random() * 4)]; let t = c.currentTime + .05, last = 0;
+    ph.forEach(([m, b], i) => {
+      const f = mf(m + shift), dur = b * beat, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter(), v = c.createOscillator(), vg = c.createGain();
+      o.type = 'sine'; o2.type = 'triangle'; lp.type = 'lowpass'; lp.frequency.value = 3400;
+      o.frequency.setValueAtTime(last || f * .97, t); o.frequency.exponentialRampToValueAtTime(f, t + .07); o2.frequency.value = f * 2.002;
+      v.frequency.value = 5.1 + Math.random() * .8; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(f * .0045, t + Math.min(.45, dur * .7)); v.connect(vg); vg.connect(o.frequency);
+      const tail = i === ph.length - 1 ? 1.1 : .09, pk = .07 * (.85 + .15 * Math.sin(i * 1.9));
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(pk, t + .09); g.gain.setValueAtTime(pk, t + dur - .06); g.gain.linearRampToValueAtTime(0, t + dur + tail);
+      const o2g = c.createGain(); o2g.gain.value = .07; o2.connect(o2g); o2g.connect(lp); o.connect(lp); lp.connect(g); g.connect(wh);
+      [o, o2, v].forEach(x => { x.start(t); x.stop(t + dur + tail + .1); });
+      const nz = c.createBufferSource(), nf = c.createBiquadFilter(), ng = c.createGain(); nz.buffer = K().noiseBuf; nz.loop = true; nf.type = 'bandpass'; nf.frequency.value = f * 1.6; nf.Q.value = 3; ng.gain.setValueAtTime(0, t); ng.gain.linearRampToValueAtTime(.012, t + .08); ng.gain.linearRampToValueAtTime(0, t + dur + tail * .5); nz.connect(nf); nf.connect(ng); ng.connect(wh); nz.start(t, Math.random()); nz.stop(t + dur + tail + .1);
+      last = f; t += dur;
+    });
+    return ph.reduce((s, x) => s + x[1] * beat, 0);
+  }
+  function ambTick() {
+    const k = K(), c = k && k.ctx; if (!AMB.on || !c || !AMB.n) return; const WD = VG.WIND || { k: .15, gust: 0 }, t = c.currentTime, n = AMB.n;
+    n.lo.g.gain.setTargetAtTime(.2 + .5 * WD.k, t, .3); n.mid.g.gain.setTargetAtTime(.035 + .3 * WD.gust * WD.gust + .12 * WD.k, t, .25); n.mid.fl.frequency.setTargetAtTime(430 + 720 * WD.gust, t, .3); n.hi.g.gain.setTargetAtTime(.01 + .075 * WD.gust, t, .3);
+    if (c.currentTime >= AMB.whistleAt) { const len = whistle(c, n.wh); AMB.whistleAt = c.currentTime + len + 9 + Math.random() * 13; }
+  }
+  function ambStop() {
+    if (!AMB.on) return; AMB.on = false; clearInterval(AMB.tick); clearTimeout(AMB.dt); const k = K(), c = k && k.ctx, n = AMB.n, g = AMB.g; AMB.n = null; AMB.g = null; AMB.duck = null;
+    if (!c || !g) return; const t = c.currentTime; try { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, .25); } catch (e) { }
+    setTimeout(() => { try { n.src.forEach(s => s.stop()); g.disconnect(); } catch (e) { } }, 1600);
+  }
+  function ambWant() { return AU.isOn() && document.documentElement.getAttribute('data-vg-theme') === 'western' && !document.hidden; }
+  setInterval(() => { const want = ambWant(); if (want && !AMB.on) ambStart(); else if (!want && AMB.on) ambStop(); }, 500);
+  document.addEventListener('vg-theme', e => { if (e.detail !== 'western') ambStop(); });
+  VG.ambience = { get on() { return AMB.on; }, start: ambStart, stop: ambStop, duck: ambDuck, whistleNow() { if (AMB.on) AMB.whistleAt = 0; } };
+
   VG.vox = { cue, impact, finish: impact, hush, setClock: f => { clock = f || (() => { const k = K(); return k && k.ctx ? k.ctx.currentTime : 0; }); }, setOn, get on() { return voxOn; }, VOICE, CUSTOM_CAPTURE_CLIPS, preloadClips, loadClip, selfTest, synthVoice: false };
 })();

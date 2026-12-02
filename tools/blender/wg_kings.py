@@ -31,6 +31,8 @@ def legs(R, M, C):
     for sd, S in ((-1, 'R'), (1, 'L')):
         x0 = sd * R.hw; hi = C.get('boot_hi'); ytop = Hh - R.L1 + u(.05) if hi else Hh - R.L1 - u(.03)
         M.add(lsl(loft([(x0, Hh + u(.012), 0, u(.074), u(.068)), (x0, Hh - .22 * R.L1, 0, u(.064), u(.059)), (x0, Hh - .7 * R.L1, 0, u(.052), u(.05)), (x0, Hh - R.L1, 0, u(.045), u(.045)), (x0, Hh - R.L1 - .4 * R.L2, 0, u(.047), u(.047)), (x0, R.ank + u(.03), 0, u(.034), u(.036))], 10), x0), C['pants'], ('d', ['hips', 'thigh_' + S, 'shin_' + S, 'foot_' + S], 3, .03))
+        import wg_boots as _wbt
+        if _wbt.style_for(R.name): _wbt.boots(R, M, C, sd, S, x0, _wbt.style_for(R.name)); continue   # the shared Western Sunset boots (wg_boots.py)
         bw = ('d', ['thigh_' + S, 'shin_' + S, 'foot_' + S], 3, .02) if hi else ('d', ['shin_' + S, 'foot_' + S], 3, .02)
         if hi:   # cavalier over-the-knee boot: slim ankle, shaped calf, then a wide folded funnel cuff above the knee
             M.add(lsl(loft([(x0, R.ank - u(.012), u(.002), u(.04), u(.044)), (x0, R.ank + u(.04), 0, u(.039), u(.042)), (x0, R.ank + u(.13), 0, u(.05), u(.051)), (x0, Hh - R.L1 - u(.03), 0, u(.05), u(.05)), (x0, Hh - R.L1 + u(.01), 0, u(.054), u(.054)), (x0, ytop, 0, u(.058), u(.057))], 10), x0), C['boot'], bw)
@@ -129,7 +131,7 @@ class Face:
         return loc + nrm * off
 
 
-def head(R, M, hs, C, brow=True, mouth='smirk'):
+def head(R, M, hs, C, brow=True, mouth='smirk', ek=1.0, ear=1.0):
     """Anime duelist head: V-jaw and pointed chin, brow ridge, nose bridge, almond eyes under lid ridges with lashes / iris / pupil / catchlights, sharp brows."""
     u = R.u; y0 = R.Hhd - u(.004 * hs); S = lambda n: u(n * hs)
     prof = [(0.0, .03, .007, .009, 1.7), (.012, .022, .02, .024, 1.75), (.028, .012, .035, .039, 1.9), (.045, .005, .046, .048, 2), (.062, 0, .052, .053, 2), (.086, -.002, .055, .057, 2), (.11, -.004, .051, .053, 2), (.13, -.004, .034, .036, 2), (.142, -.004, .004, .004, 2)]
@@ -148,10 +150,10 @@ def head(R, M, hs, C, brow=True, mouth='smirk'):
     rings.append((0, y0 + S(.047), F.at(0, y0 + S(.047)).z + S(.003), S(.005), S(.003), 2))
     M.add(loft(rings, 6), 'skin', hd)
     for sd in (-1, 1):
-        cx = sd * S(.0215); cy = y0 + S(.066); w = S(.026)
-        X = lambda a: cx + sd * (a - .5) * w; tilt = lambda a: S(.0032) * (a - .5)
-        top = lambda a: cy + tilt(a) + S(.0078) * math.sin(PI * clamp(a, 0, 1)) ** .6
-        bot = lambda a: cy + tilt(a) - S(.0040) * math.sin(PI * clamp(a, 0, 1)) ** 1.1
+        cx = sd * S(.0215); cy = y0 + S(.066); w = S(.026 * ek)
+        X = lambda a: cx + sd * (a - .5) * w; tilt = lambda a: S(.0032 * ek) * (a - .5)
+        top = lambda a: cy + tilt(a) + S(.0078 * ek) * math.sin(PI * clamp(a, 0, 1)) ** .6
+        bot = lambda a: cy + tilt(a) - S(.0040 * ek) * math.sin(PI * clamp(a, 0, 1)) ** 1.1
         ainv = lambda x: clamp((x - cx) * sd / w + .5, 0, 1)
         def clip(x, y): a = ainv(x); return clamp(y, bot(a) + S(.0002), top(a) - S(.0002))
         P = lambda x, y, off: F.at(x, y, u(off))
@@ -159,8 +161,8 @@ def head(R, M, hs, C, brow=True, mouth='smirk'):
         ic = (cx - sd * S(.0012), cy + S(.0008))
         def oval(rx, ry, off, ox=0, oy=0):
             return lambda a, b: (lambda th: (lambda x: P(x, clip(x, ic[1] + oy + ry * b * math.sin(th)), off))(ic[0] + ox + rx * b * math.cos(th)))(2 * PI * a)
-        M.add(grid(oval(S(.0062), S(.0074), .0012), 12, 2, Z, wrap=True), 'iris', hd)
-        M.add(grid(oval(S(.0028), S(.0045), .0016), 10, 1, Z, wrap=True), 'pupil', hd)
+        M.add(grid(oval(S(.0062 * ek), S(.0074 * ek), .0012), 12, 2, Z, wrap=True), 'iris', hd)
+        M.add(grid(oval(S(.0028 * ek), S(.0045 * ek), .0016), 10, 1, Z, wrap=True), 'pupil', hd)
         M.add(grid(oval(S(.0019), S(.0019), .0021, sd * S(.0022), S(.0026)), 6, 1, Z, wrap=True), 'catch', hd)
         M.add(grid(oval(S(.0009), S(.0009), .0021, -sd * S(.0024), -S(.0028)), 5, 1, Z, wrap=True), 'catch', hd)
         sA = lambda a: lerp(-.04, 1.14, a)
@@ -172,7 +174,7 @@ def head(R, M, hs, C, brow=True, mouth='smirk'):
         if brow:
             bx = lambda s: sd * lerp(S(.0065), S(.041), s); by = lambda s: cy + S(.0145) + S(.0045) * s - S(.0025) * (s - .45) ** 2 / .3
             M.add(grid(lambda a, b: P(bx(a), by(a) + b * (S(.0045) * (1 - a) ** .6 + S(.0005)), .0022), 8, 1, Z), 'brow', hd)
-        M.add(xf(ellipsoid((sd * S(.054), y0 + S(.064), -S(.004)), (S(.008), S(.02), S(.012)), 6, 3), rotx(.3), V(sd * S(.054), y0 + S(.064), -S(.004))), 'skin', hd)   # ears
+        M.add(xf(ellipsoid((sd * S(.054), y0 + S(.064), -S(.004)), (S(.008 * ear), S(.02 * ear), S(.012 * ear)), 6, 3), rotx(.3), V(sd * S(.054), y0 + S(.064), -S(.004))), 'skin', hd)   # ears
     if mouth == 'smirk':
         mx = lambda s: lerp(-S(.0115), S(.0135), s); my = lambda s: y0 + S(.029) + S(.0048) * s ** 2.2 - S(.0012) * math.sin(PI * s)
         M.add(grid(lambda a, b: F.at(mx(a), my(a) + b * (S(.0012) * math.sin(PI * a) ** .35 + S(.0003)), u(.0009)), 10, 1, Z), 'mouth', hd)
@@ -455,14 +457,14 @@ def hair_cap(R, M, y0, S, C, front_cull=True):
     M.add(loft(rings, 14, caps=False), 'hair', ('rigid', 'head'), cull=cull)
 
 
-def skirt(R, M, name_inner, spec, lenfn, mat_out, mat_in, flare, folds, opening, hem_mat=None, nu=26, vent=0.0, rscale=1.0):
+def skirt(R, M, name_inner, spec, lenfn, mat_out, mat_in, flare, folds, opening, hem_mat=None, nu=26, vent=0.0, rscale=1.0, crease=0.0):
     """Wrap-around coat skirt hung from the hips on spring chains. spec = [(kind, tag, phi_centre, n_bones), ...]; phi measured from the front (+z), the front stays open."""
     u = R.u; Hh = R.Hh; rx0, rz0 = u(.098 * rscale), u(.075 * rscale); names = []
     for kind, tag, phic, n in spec:
         L = lenfn(phic); names += R.chain(kind, 'hips', (rx0 * math.sin(phic), Hh - u(.012), rz0 * math.cos(phic)), n, L / n, tag)
     def mk(inset, ylift):
         def f(a, b):
-            phi = lerp(opening, 2 * PI - opening, a); L = lenfn(phi); v = b; r = 1 + flare * v ** 1.2 + folds * v * math.sin(phi * 7 + .6) * (.4 + .6 * v); r -= inset
+            phi = lerp(opening, 2 * PI - opening, a); L = lenfn(phi); v = b; r = 1 + flare * v ** 1.2 + folds * v * math.sin(phi * 7 + .6) * (.4 + .6 * v) - crease * v ** 1.15 * math.exp(-((phi - PI) / .17) ** 2); r -= inset   # crease: a soft inward V at the back centre (a folded vent, no gap)
             return V(rx0 * r * math.sin(phi), Hh - u(.012) - L * v + ylift, rz0 * r * math.cos(phi) * 1.05)
         return f
     wmode = ('d', names + ['hips'], 3, .03); rad = lambda c: V(c.x, 0, c.z)
@@ -577,10 +579,11 @@ def build(team, export=True):
     R = Rig(team + '_king', H, 1.0, 1.08); u = R.u   # the armature is created after the costume, once every cloth / hair chain bone exists
     if white:
         # high value separation: alabaster coat / silver trim against charcoal vest + trousers + near-black boots, deep crimson lining
-        mat('cloth_main', '#eeece6', .7); mat('cloth_dark', '#24262c', .8); mat('shirt', '#f7f6f2', .7); mat('shirt_two', '#f7f6f2', .7, two=True); mat('lining', '#8a0e22', .65); mat('leather', '#2b2521', .6); mat('leather_dark', '#17151a', .7); mat('leather_in', '#17151a', .7, two=True)
-        mat('metal', '#e2e6ee', .25, .85); mat('armor', '#e2e6ee', .25, .85, two=True); mat('plume2', '#9e1027', .6, two=True); mat('steel', '#e4e9f1', .22, .85); mat('gold', '#c9a65a', .4, .7); mat('skin', '#dfc3a6', .68); mat('hair', '#7a5a3c', .7, two=True); mat('eye', '#1b1820', .5); mat('feather', '#f3f0e6', .6, two=True); mat('accent', '#b01e34', .6); mat('wood', '#5a3a22', .6)
-        C = dict(pants='cloth_dark', boot='leather_dark', cuff='metal', sole='leather_dark', inner='cloth_dark', coat='cloth_main', coat_trim='metal', sleeve='cloth_main', cuff_trim='metal', glove='leather_dark', boot_hi=True, open_hand=True, hat='cloth_main', hat_under='cloth_dark', armor_edge='cloth_dark', cape='zcape')
-        mat('zcape', '#17161c', .62)   # Zorro: a sweeping black cape over the alabaster coat, crimson lining
+        # reference: a silver-haired, red-eyed duelist in a black brocade coat with crimson lapels / cuffs and gold trim, white lace jabot, big dark cape, black trousers, brown boots
+        mat('cloth_main', '#1c1b22', .8); mat('cloth_dark', '#141318', .8); mat('shirt', '#f4f2ee', .7); mat('shirt_two', '#f4f2ee', .7, two=True); mat('lining', '#8a0e22', .65); mat('leather', '#4a3322', .6); mat('leather_dark', '#3a281b', .7); mat('leather_in', '#3a281b', .7, two=True)
+        mat('metal', '#c9a65a', .4, .25); mat('armor', '#c9a65a', .4, .25, two=True); mat('plume2', '#9e1027', .6, two=True); mat('steel', '#c3c8d2', .26, .85); mat('gold', '#c9a65a', .4, .25); mat('skin', '#e6d6c8', .68); mat('hair', '#dcdfe8', .85, two=True); mat('eye', '#1b1820', .5); mat('feather', '#f3f0e6', .6, two=True); mat('accent', '#b01e34', .6); mat('wood', '#5a3a22', .6)
+        C = dict(pants='cloth_dark', boot='leather_dark', cuff='lining', sole='leather_dark', inner='cloth_dark', coat='cloth_main', coat_trim='gold', sleeve='cloth_main', cuff_trim='gold', glove='cloth_dark', boot_hi=True, open_hand=True, hat='cloth_main', hat_under='cloth_dark', armor_edge='cloth_dark', cape='zcape')
+        mat('zcape', '#2b2a32', .7)   # a sweeping dark-grey cape, crimson lining, gold hem
     else:
         # gunmen: charcoal duster / near-black trousers against a crimson waistcoat + bandana, gunmetal trim, warm saddle leather and gold
         mat('cloth_main', '#42444f', .85); mat('cloth_dark', '#1b1c21', .85); mat('shirt', '#d2cbbb', .75); mat('vest', '#7a161c', .6); mat('lining', '#5e1a1e', .8); mat('leather', '#6b4529', .6); mat('leather_dark', '#1d1510', .7)
@@ -588,18 +591,17 @@ def build(team, export=True):
         mat('hat_felt', '#222228', .9); mat('hat_under', '#151519', .9)
         C = dict(pants='cloth_dark', boot='leather_dark', cuff='leather', sole='leather_dark', inner='vest', coat='cloth_main', coat_trim='metal', sleeve='cloth_main', cuff_trim='leather', glove='leather_dark', spur=True, buckle='gold', hat='hat_felt', hat_under='hat_under', hat_edge='leather')
     # anime face slots (shared): eye whites, coloured iris, pupil, bright catchlights, dark lashes, brows, mouth line
-    mat('eye_white', '#f3efe8', .45); mat('iris', '#3d6fb8' if white else '#b8782c', .35, e='#3d6fb8' if white else '#b8782c', ei=.25); mat('pupil', '#0b0a12', .4)
+    mat('eye_white', '#f3efe8', .45); mat('iris', '#ff3a22' if white else '#b8782c', .35, e='#ff3a22' if white else '#b8782c', ei=1.8 if white else .25); mat('pupil', '#0b0a12', .4)
     mat('catch', '#ffffff', .2, e='#ffffff', ei=1.5); mat('lash', '#141018', .6); mat('brow', '#5a3f2a' if white else '#1e1712', .7); mat('mouth', '#6e3436', .6); mat('cloth_under', '#a4a8b3', .85); mat('drape', '#eeece6' if white else '#42444f', .75, two=True)
     M = MeshBuilder('body', R)
     legs(R, M, C)
     if white:
         torso(R, M, C, lambda t: lerp(.3, .92, clamp((t - .02) / .28, 0, 1)))   # wide V shows the charcoal vest
         sleeves(R, M, C, 1.0); shoulder_yoke(R, M, C); y0, S = head(R, M, hs, C)
-        import wg_queens as Q; mat('mask', '#141218', .5, two=True); Q.domino_mask(R, M, y0, S, LAST_FACE)   # Zorro flair: a black domino mask with ribbon tails under the cavalier hat
-        hair_volume(R, M, y0, S, 'bob', length=.2); cavalier_hat(R, M, y0, S, C); high_collar_drape(R, M, C); pauldrons(R, M, C); chest_detail(R, M, C); wind_cape(R, M, C)
-        L = lambda phi: lerp(u(.3), u(.5), smoothstep((1 - math.cos(phi)) / 2) ** .8)   # tailcoat drapes well past the hips
+        hair_volume(R, M, y0, S, 'long', length=.34); high_collar_drape(R, M, C); chest_detail(R, M, C); wind_cape(R, M, C)   # long silver mane, no hat / mask / pauldrons
+        L = lambda phi: lerp(u(.24), u(.38), smoothstep((1 - math.cos(phi)) / 2) ** .8)   # tailcoat drapes well past the hips
         spec = [('tail', 'L', PI - .5, 3), ('tail', 'R', PI + .5, 3), ('skirt', 'L', PI * .5 + .1, 2), ('skirt', 'R', PI * 1.5 - .1, 2), ('fall', 'L', .62, 2), ('fall', 'R', 2 * PI - .62, 2)]
-        skirt(R, M, None, spec, L, 'cloth_main', 'lining', .32, .08, .5, hem_mat='metal', nu=24, vent=.03, rscale=1.34)
+        skirt(R, M, None, spec, L, 'cloth_main', 'lining', .32, .08, .5, hem_mat='gold', nu=24, vent=.03, rscale=1.34)
     else:
         torso(R, M, C, lambda t: lerp(.34, .9, clamp((t - .0) / .3, 0, 1)), .1)   # open duster shows the crimson waistcoat
         sleeves(R, M, C, 1.18); shoulder_yoke(R, M, C); y0, S = head(R, M, hs, C, mouth=None); hair_volume(R, M, y0, S, 'short', length=.09); cattleman_hat(R, M, y0, S, C); bandana_mask(R, M, y0, S)
@@ -611,7 +613,7 @@ def build(team, export=True):
         for k in range(7):
             b = (k + .5) / 7; x = lerp(-u(.085), u(.1), b); y = lerp(R.Hs - u(.03), R.Hh + u(.045), b); rx, rz = prof_at(TORSO, (y - R.Hh) / u(1)); z = u(rz * 1.1) * math.sqrt(max(0, 1 - (x / u(rx * 1.1)) ** 2)) + u(.012)
             M.add(loft([(x, y - u(.012), z, u(.006), u(.006)), (x, y + u(.012), z, u(.006), u(.006))], 6), 'gold', ('d', ['spine', 'chest'], 3, .03))
-        L = lambda phi: lerp(u(.4), u(.52), smoothstep((1 - math.cos(phi)) / 2))   # long duster to mid-calf
+        L = lambda phi: lerp(u(.27), u(.38), smoothstep((1 - math.cos(phi)) / 2))   # long duster to mid-calf
         spec = [('tail', 'L', PI - .45, 3), ('tail', 'R', PI + .45, 3), ('skirt', 'L', PI * .5 + .1, 3), ('skirt', 'R', PI * 1.5 - .1, 3), ('fall', 'L', .7, 3), ('fall', 'R', 2 * PI - .7, 3)]
         skirt(R, M, None, spec, L, 'cloth_main', 'lining', .22, .09, .55, hem_mat=C['coat_trim'], nu=24, vent=.03, rscale=1.2)
     rig = R.armature(col); ob = M.finish(col, rig, rig)
@@ -629,7 +631,8 @@ def build(team, export=True):
     info = {'team': team, 'H': H, 'tris': M.tris(), 'bones': len(R.order), 'mats': M.mats, 'weapon_tris': 0}
     rig['H'] = H; rig['piece'] = 'king'; rig['team'] = team
     for o in bpy.data.objects:
-        if o.type == 'MESH' and o.name != 'body': info['weapon_tris'] += sum(len(p.vertices) - 2 for p in o.data.polygons)
+        if o.type == 'MESH' and o.name not in ('body', 'ink'): info['weapon_tris'] += sum(len(p.vertices) - 2 for p in o.data.polygons)
+    import wg_toon; info.update(wg_toon.prepare(rig))   # smooth-by-angle normals, anime face normals, inverted-hull ink outline (all travel in the .glb)
     if export:
         out = os.path.join(ROOT, 'play', 'models', 'western', '%s_king.glb' % team); os.makedirs(os.path.dirname(out), exist_ok=True)
         for o in bpy.data.objects: o.select_set(False)
