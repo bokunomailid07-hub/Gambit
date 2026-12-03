@@ -5,6 +5,7 @@
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Void Gambit">
 <link rel="manifest" href="manifest.webmanifest?v=3"><link rel="icon" type="image/png" sizes="32x32" href="icons/favicon.png?v=3"><link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=3">
 <title>Void Gambit</title>
+<script src="config.js?v=1"></script>
 <meta name="claude:viewport-fit-sides" content="cover"><link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
@@ -156,6 +157,17 @@
   @media (max-width: 560px) { .stage { aspect-ratio: 1 / 1; max-height: 74dvh; } .hud { left: 8px; right: 8px; top: 8px; } .chip { padding: 6px 8px; font-size: 10px; } }
   @media (orientation: landscape) and (max-height: 520px) { .stage { aspect-ratio: auto; height: calc(100dvh - 20px); max-height: none; } header.top { padding-block: 12px 8px; } }
   @supports not (height: 100dvh) { @media (orientation: landscape) and (max-height: 520px) { .stage { height: calc(100vh - 20px); } } }
+
+  /* start menu (js/menu.js) over the stage */
+  .smenu { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 12px; background: radial-gradient(ellipse at center, rgba(6, 8, 18, .62), rgba(2, 3, 10, .88)); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+  .smenu[hidden] { display: none; }
+  .smbox { display: flex; flex-direction: column; align-items: stretch; gap: 10px; width: min(340px, 100%); text-align: center; }
+  .smtitle { font-size: clamp(26px, 6vw, 40px); font-weight: 700; letter-spacing: .04em; color: #fff; text-shadow: 0 2px 18px rgba(0, 0, 0, .7); margin-bottom: 4px; }
+  .smrow { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+  .smbtn { padding: 13px 16px; font-size: 16px; }
+  .sminfo { font-size: 12px; color: var(--muted, #aab); margin-top: -4px; }
+  /* store build: only the game is left on the page (config.js: showcase false) */
+  html.vg-final #modeBar, html.vg-final #themeBar, html.vg-final #showConsole, html.vg-final #specBlock, html.vg-final section.block, html.vg-final footer, html.vg-final header.top .kicker, html.vg-final header.top .lede, html.vg-final header.top .legend { display: none !important; }
 </style>
 
 <div class="wrap team-white" id="app">
@@ -170,16 +182,25 @@
     <canvas id="stage" aria-label="Animated chess arena: a stone chessboard in a torchlit medieval chamber"></canvas>
     <div class="hud"><span class="chip lv" id="lvChip" hidden></span><span class="chip live"><i></i>Live arena</span><span class="chip" id="modeLbl">Full board · drag to orbit</span><span class="chip" id="fpsChip" hidden></span></div>
     <div class="loading" id="loading">Forging pieces…</div>
+    <div class="smenu" id="startMenu" hidden role="dialog" aria-label="Start menu">
+      <div class="smbox">
+        <div class="smtitle">Void Gambit</div>
+        <div class="smrow"><span class="lbl">Theme</span><div class="seg" role="group" aria-label="Theme for a new game" id="smTheme"><button data-v="stone" aria-pressed="true">Arcane Citadel</button><button data-v="western" aria-pressed="false">Amber Canyon</button></div></div>
+        <button class="btn primary smbtn" id="smContinue" hidden>Continue</button><div class="sminfo" id="smInfo" hidden></div>
+        <button class="btn primary smbtn" id="smNew">New game</button>
+        <button class="btn smbtn" id="smShow" hidden>Showcase</button>
+      </div>
+    </div>
   </div>
 
-  <div class="modebar"><span class="lbl">Mode</span><div class="seg" role="group" aria-label="Mode"><button id="mShow" aria-pressed="true">Showcase</button><button id="mPlay" aria-pressed="false">Play chess</button></div></div>
-  <div class="modebar"><span class="lbl">Theme</span><div class="seg" role="group" aria-label="Theme"><button id="tStone" aria-pressed="true">Arcane Citadel</button><button id="tWest" aria-pressed="false">Amber Canyon</button></div></div>
+  <div class="modebar" id="modeBar"><span class="lbl">Mode</span><div class="seg" role="group" aria-label="Mode"><button id="mShow" aria-pressed="true">Showcase</button><button id="mPlay" aria-pressed="false">Play chess</button></div></div>
+  <div class="modebar" id="themeBar"><span class="lbl">Theme</span><div class="seg" role="group" aria-label="Theme"><button id="tStone" aria-pressed="true">Arcane Citadel</button><button id="tWest" aria-pressed="false">Amber Canyon</button></div></div>
   <div class="modebar gfxbar"><span class="lbl">Frame rate</span><div class="seg" role="group" aria-label="Frame rate" id="gfxFps"><button data-v="auto" aria-pressed="true">Auto</button><button data-v="30" aria-pressed="false">30</button><button data-v="60" aria-pressed="false">60</button><button data-v="90" aria-pressed="false">90</button></div><span class="lbl" style="margin-left:10px">Quality</span><div class="seg" role="group" aria-label="Graphics quality" id="gfxQ"><button data-v="auto" aria-pressed="true">Auto</button><button data-v="low" aria-pressed="false">Low</button><button data-v="balanced" aria-pressed="false">Balanced</button><button data-v="high" aria-pressed="false">High</button></div><span class="gfxnote" id="gfxNote" aria-live="off"></span></div>
   <section class="gpanel" id="gamePanel" hidden aria-label="Chess game">
     <div class="gopp"><span class="lbl">Opponent</span><div class="seg" role="group" aria-label="Opponent" id="gOpp"><button data-v="cpu" aria-pressed="true">Player vs CPU</button><button data-v="duo" aria-pressed="false">2 players</button></div><span class="gprog" id="gProg"></span><span class="gbar" id="gBar" aria-hidden="true"><i></i></span><button class="btn" id="gReset">Reset progress</button></div>
     <div class="gbanner" id="gBanner" hidden role="status" aria-live="polite"><div class="gbtxt"><b id="gBannerT"></b> <span id="gBannerS"></span></div><button class="btn primary" id="gBannerBtn">Next match</button></div>
     <div class="gtop"><p class="gstatus" id="gStatus" role="status" aria-live="polite">White (Lumen) to move</p>
-      <div class="grow"><button class="btn" id="gNew">New game</button><button class="btn" id="gUndo" disabled>Undo</button><button class="btn" id="gFlip">Flip view</button><button class="btn" id="gSoundBtn">Sound off</button><label class="lbl"><input type="checkbox" id="gFollow"> Turn the camera each move</label></div></div>
+      <div class="grow"><button class="btn" id="gNew">New game</button><button class="btn" id="gMenu">Menu</button><button class="btn" id="gUndo" disabled>Undo</button><button class="btn" id="gFlip">Flip view</button><button class="btn" id="gSoundBtn">Sound off</button><label class="lbl"><input type="checkbox" id="gFollow"> Turn the camera each move</label></div></div>
     <p class="ghint" id="gHint">Click one of your pieces to see where it can go.</p>
     <div class="glegend"><span><i style="background:#ffd98a"></i>selected piece</span><span><i style="background:#ffb347"></i>legal move</span><span><i style="background:#ff2a1a"></i>capture</span><span><i style="background:#ff1e1e"></i>king in check</span><span><i style="background:#c9a35a"></i>last move</span></div>
     <div class="gcols"><div><h4>Moves</h4><ol id="gMoves" class="gmoves"></ol></div><div><h4>Captured by Umbra (white pieces)</h4><p class="gcap" id="gCapW">—</p><h4>Captured by Lumen (black pieces)</h4><p class="gcap" id="gCapB">—</p></div></div>
@@ -265,7 +286,7 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/SkeletonUtils.js"></script>
 <!-- every local script is an ES module so they load in this order: audio, stone statues (js/statues.js), scene, sequencer, stone shatter (js/shatter_fx.js), choreography (moves.js), info, then boot -->
-<script src="mobile.js?v=3"></script><script type="module" src="audio.js?v=99"></script><script type="module" src="audio_stone.js?v=1"></script><script type="module" src="audio_western.js?v=116"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=8"></script><script src="gfx.js?v=1"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=102"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=117"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/campaign.js?v=1"></script><script type="module" src="js/game.js?v=100"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/themes.js?v=102"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=4"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
+<script src="mobile.js?v=3"></script><script type="module" src="audio.js?v=99"></script><script type="module" src="audio_stone.js?v=1"></script><script type="module" src="audio_western.js?v=116"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=8"></script><script src="gfx.js?v=1"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=102"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=119"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/campaign.js?v=2"></script><script type="module" src="js/savegame.js?v=1"></script><script type="module" src="js/game.js?v=101"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/themes.js?v=103"></script><script type="module" src="js/menu.js?v=1"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=4"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
 <script>
 (function () {
   const TYPES = ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn'];
