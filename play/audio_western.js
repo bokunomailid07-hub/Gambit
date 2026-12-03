@@ -281,7 +281,7 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
     vlog('beat: ACTION POSE for', key, '| sound', AU.isOn() ? 'ON' : 'OFF', '| voices', voxOn ? 'on' : 'off', '| audioContext', k && k.ctx ? k.ctx.state : 'none', '| clips mapped:', pool ? pool.length : 0);
     if (!AU.isOn()) vlog('WARNING: the game sound is OFF (use the sound button) - nothing can play');
     if (!(pool && pool.length && voxOn && AU.isOn())) { vlog(pool && pool.length ? 'voice not played (sound/voices off)' : 'no recorded clip for this piece', '- foley + badge only'); return 0; }
-    const c = pool[pick(key + ':clip', pool.length)], data = await loadClip(c.file); if (my !== token) return 0;
+    const c = pool[pick(key + ':clip', pool.length)], data = await Promise.race([loadClip(c.file), new Promise(r => setTimeout(() => r(null), 350))]); if (my !== token) return 0;   // clips are decoded on the loading screen; one that is still not ready in 350 ms is skipped (foley + badge), so the capture never waits on a fetch
     if (!data) { vlog('clip unavailable (' + c.file + ') - foley + badge only, no voice'); return 0; }
     const lag = c.lag || 0, r = playClip(c, data, .05 + lag, key); if (!r) return 0;   // lag: a short line waits a cold beat so it lands right before the kill
     plan = { key, A, c, len: r.len, strikeIn: r.strikeIn + lag, t0: r.t0, c0: clock(), token: my, caps: !!(c.caps && c.caps.length), tail: false, el: null, V };
@@ -360,36 +360,38 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
     chase: [[[76, .5], [76, .5], [81, 1], [79, .5], [76, .5], [72, 1]], [[74, .5], [74, .5], [79, 1], [76, .5], [74, .5], [71, 1]], [[72, .5], [72, .5], [77, 1], [76, .5], [72, .5], [69, 1]], [[71, .5], [76, .5], [80, 1], [83, 1], [80, 1]],
             [[81, 1.5], [84, .5], [88, 1], [84, 1]], [[83, 1], [79, 1], [76, 1], [79, 1]], [[84, 1], [81, 1], [77, 1], [72, 1]], [[80, 1.5], [83, .5], [80, 1], [0, 1]]]
   };
-  const noiseSrc = (c, dest, t, f, q, type, dur, vel) => { const k = K(), s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); s.buffer = k.noiseBuf; fl.type = type; fl.frequency.value = f; fl.Q.value = q; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + dur); s.connect(fl); fl.connect(g); g.connect(dest); s.start(t, Math.random()); s.stop(t + dur + .05); };
+  // a one-shot note frees its whole chain when its source stops (onended), so a long match never builds up dead nodes in the audio graph
+  const rel = (src, ...n) => { src.onended = () => { for (const x of n) try { x.disconnect(); } catch (e) { } }; };
+  const noiseSrc = (c, dest, t, f, q, type, dur, vel) => { const k = K(), s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); s.buffer = k.noiseBuf; fl.type = type; fl.frequency.value = f; fl.Q.value = q; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + dur); s.connect(fl); fl.connect(g); g.connect(dest); s.start(t, Math.random()); s.stop(t + dur + .05); rel(s, s, fl, g); };
   function tom(c, dest, t, vel, f0 = 105) {   // a deep floor-tom / taiko thump: a pitch-dropping sine and a soft skin noise burst
     const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f0 * 1.7, t); o.frequency.exponentialRampToValueAtTime(f0 * .5, t + .24); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .5, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + .5);
-    o.connect(g); g.connect(dest); o.start(t); o.stop(t + .55); if (!LITE) noiseSrc(c, dest, t, 420, .8, 'lowpass', .07, vel * .25);
+    o.connect(g); g.connect(dest); o.start(t); o.stop(t + .55); rel(o, o, g); if (!LITE) noiseSrc(c, dest, t, 420, .8, 'lowpass', .07, vel * .25);
   }
   const LITE = !!(K() && K().lite);   // phones / the Android app: the same score with fewer Web Audio nodes per bar (about 40 % fewer), see schedBar
   function bassHit(c, dest, t, m, dur, vel) {   // a round, muted plucked bass
-    if (LITE && AMB.n && AMB.n.bassLp) { const o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.value = mf(m); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .21, t + .006); g.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(g); g.connect(AMB.n.bassLp); o.start(t); o.stop(t + dur + .05); return; }
+    if (LITE && AMB.n && AMB.n.bassLp) { const o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.value = mf(m); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .21, t + .006); g.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(g); g.connect(AMB.n.bassLp); o.start(t); o.stop(t + dur + .05); rel(o, o, g); return; }
     const f = mf(m), o = c.createOscillator(), o2 = c.createOscillator(), og = c.createGain(), lp = c.createBiquadFilter(), g = c.createGain(); o.type = 'sine'; o2.type = 'triangle'; o.frequency.value = f; o2.frequency.value = f * 2; og.gain.value = .22; lp.type = 'lowpass'; lp.frequency.value = 520;
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .2, t + .006); g.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(lp); o2.connect(og); og.connect(lp); lp.connect(g); g.connect(dest); o.start(t); o2.start(t); o.stop(t + dur + .05); o2.stop(t + dur + .05);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .2, t + .006); g.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(lp); o2.connect(og); og.connect(lp); lp.connect(g); g.connect(dest); o.start(t); o2.start(t); o.stop(t + dur + .05); o2.stop(t + dur + .05); rel(o, o, o2, og, lp, g);
   }
   function chug(c, dest, t, m, vel) {   // a palm-muted rhythm guitar chug: a short, dark sawtooth stab
     const f = mf(m), o = c.createOscillator(), lp = c.createBiquadFilter(), g = c.createGain(); o.type = 'sawtooth'; o.frequency.value = f; lp.type = 'lowpass'; lp.Q.value = 1.4; lp.frequency.setValueAtTime(f * 5, t); lp.frequency.exponentialRampToValueAtTime(f * 1.3, t + .1);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .05, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + .13); o.connect(lp); lp.connect(g); g.connect(dest); o.start(t); o.stop(t + .17);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .05, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + .13); o.connect(lp); lp.connect(g); g.connect(dest); o.start(t); o.stop(t + .17); rel(o, o, lp, g);
   }
   function twang(c, dests, t, m, dur, vel) {   // a reverb-soaked baritone-guitar pluck: a bright saw + square that closes down, a tiny pitch scoop on the attack
     const f = mf(m), o = c.createOscillator(), o2 = c.createOscillator(), o2g = c.createGain(), lp = c.createBiquadFilter(), g = c.createGain(); o.type = 'sawtooth'; o2.type = 'square'; o2g.gain.value = .35; o2.frequency.value = f * 1.004;
     o.frequency.setValueAtTime(f * .985, t); o.frequency.linearRampToValueAtTime(f, t + .05); lp.type = 'lowpass'; lp.Q.value = 2.2; lp.frequency.setValueAtTime(f * 6, t); lp.frequency.exponentialRampToValueAtTime(Math.max(260, f * 1.1), t + dur * .8);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .07, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(lp); o2.connect(o2g); o2g.connect(lp); lp.connect(g); dests.forEach(d => g.connect(d)); o.start(t); o2.start(t); o.stop(t + dur + .05); o2.stop(t + dur + .05);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .07, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(lp); o2.connect(o2g); o2g.connect(lp); lp.connect(g); dests.forEach(d => g.connect(d)); o.start(t); o2.start(t); o.stop(t + dur + .05); o2.stop(t + dur + .05); rel(o, o, o2, o2g, lp, g);
   }
   function drone(c, dest, t, m, dur) {   // the low pad under the chord: root, fifth and octave, a slow swell, a dark lowpass
     (LITE ? [m, m + 7] : [m, m + 7, m + 12]).forEach((mm, i) => { const o = c.createOscillator(), lp = c.createBiquadFilter(), g = c.createGain(); o.type = 'sawtooth'; o.frequency.value = mf(mm); o.detune.value = (i - 1) * 6; lp.type = 'lowpass'; lp.frequency.value = 300; lp.Q.value = .7;
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.024 - i * .005, t + .9); g.gain.setValueAtTime(.024 - i * .005, t + dur - .1); g.gain.linearRampToValueAtTime(0, t + dur + .9); o.connect(lp); lp.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 1); });
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.024 - i * .005, t + .9); g.gain.setValueAtTime(.024 - i * .005, t + dur - .1); g.gain.linearRampToValueAtTime(0, t + dur + .9); o.connect(lp); lp.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 1); rel(o, o, lp, g); });
   }
   function whNote(c, wh, t, m, dur, last, tail) {   // one whistle note: a scoop up from the previous pitch, delayed vibrato, a breathy edge
     const f = mf(m), o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter(), v = c.createOscillator(), vg = c.createGain();
     o.type = 'sine'; o2.type = 'triangle'; lp.type = 'lowpass'; lp.frequency.value = 3600; o.frequency.setValueAtTime(last || f * .95, t); o.frequency.exponentialRampToValueAtTime(f, t + (last ? .06 : .1)); o2.frequency.value = f * 2.002;
     v.frequency.value = 5.2 + Math.random() * .6; vg.gain.setValueAtTime(0, t); vg.gain.setValueAtTime(0, t + .18); vg.gain.linearRampToValueAtTime(f * .0055, t + Math.min(.6, dur * .8)); v.connect(vg); vg.connect(o.frequency);
     const pk = .11; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(pk, t + .06); g.gain.setValueAtTime(pk, t + Math.max(.07, dur - .08)); g.gain.linearRampToValueAtTime(0, t + dur + tail);
-    const o2g = c.createGain(); o2g.gain.value = .08; o2.connect(o2g); o2g.connect(lp); o.connect(lp); lp.connect(g); g.connect(wh); [o, o2, v].forEach(x => { x.start(t); x.stop(t + dur + tail + .1); });
+    const o2g = c.createGain(); o2g.gain.value = .08; o2.connect(o2g); o2g.connect(lp); o.connect(lp); lp.connect(g); g.connect(wh); [o, o2, v].forEach(x => { x.start(t); x.stop(t + dur + tail + .1); }); rel(o, o, o2, v, vg, o2g, lp, g);
     if (!LITE) noiseSrc(c, wh, t, f * 1.6, 3, 'bandpass', Math.min(dur + tail * .5, 1.6), .016);
     return f;
   }

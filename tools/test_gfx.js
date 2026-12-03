@@ -93,4 +93,10 @@ t('Governor: recovers after a calm spell, and is off for fixed quality levels', 
 t('Ticks >50 ms apart (tab was hidden) do not poison the estimate', () => {
   const { G } = load(); run(G, 60, 1); G.gate(100000); run(G, 60, 2, 100016); assert.strictEqual(G.hz, 60);
 });
+t('Menu idle (12 fps) on 60 Hz: about 12 drawn ticks a second, the resolution governor never steps down, and idle(0) restores every tick', () => {
+  const { G, renderer, composer, bloom } = load(); G.attach({ renderer, composer, bloom }, 1.5); run(G, 60, 1);
+  const scale0 = G.scale; G.idle(12); assert.strictEqual(G.idleFps, 12);
+  const n = run(G, 60, 10, 5000); assert.ok(n >= 115 && n <= 121, 'drawn ' + n); assert.strictEqual(G.scale, scale0);   // ~83 ms between drawn frames would read as a slow device to the governor
+  G.idle(0); assert.strictEqual(run(G, 60, 2, 20000), 120); assert.strictEqual(G.scale, scale0);
+});
 console.log('\n' + pass + ' tests passed');

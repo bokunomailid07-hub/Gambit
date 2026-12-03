@@ -24,6 +24,7 @@
   function go(name) {
     screen = name; for (const k in SCR) { const e = $(SCR[k]); if (e) e.hidden = k !== name; }
     backdrop(name === 'opp' ? 'blur' : 'dim'); closeOpts();
+    if (VG.gfx && VG.gfx.idle) VG.gfx.idle(name === 'load' ? 0 : 12);   // behind a dimmed / blurred menu the arena is drawn at ~12 fps (a CSS filter re-samples every drawn frame); full rate while loading (shader warm-up) and in the match
     const first = $(SCR[name]) && $(SCR[name]).querySelector('button:not([hidden]):not(:disabled)'); if (first && name !== 'load') try { first.focus({ preventScroll: true }); } catch (e) { }
   }
 
@@ -124,7 +125,7 @@
     const m = $('startMenu'); if (!m) return; $('showConsole').hidden = true; $('gamePanel').hidden = true;
     renderHome(); go('home'); m.hidden = false; root.classList.add('vg-menu-up');
   }
-  function hide() { const m = $('startMenu'); if (m) m.hidden = true; root.classList.remove('vg-menu-up'); disarm(); closeOpts(); }
+  function hide() { if (VG.gfx && VG.gfx.idle) VG.gfx.idle(0); const m = $('startMenu'); if (m) m.hidden = true; root.classList.remove('vg-menu-up'); disarm(); closeOpts(); }
 
   function init() {
     if (!$('startMenu')) return;

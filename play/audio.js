@@ -41,7 +41,7 @@
     node.connect(g);
     let out = g;
     if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); out = p; }
-    out.connect(bus); o.start(t); o.stop(t + dur + 0.05);
+    out.connect(bus); o.start(t); o.stop(t + dur + 0.05); o.onended = () => { try { out.disconnect(); if (out !== g) g.disconnect(); if (node !== o) node.disconnect(); o.disconnect(); } catch (e) { } };   // release the chain as soon as the note ends
   }
 
   function noise({ dur = 0.2, type = 'bandpass', f0 = 1000, f1, q = 1, gain = 0.2, delay = 0, attack = 0.002 }) {
@@ -50,7 +50,7 @@
     s.buffer = noiseBuf; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t);
     if (f1) exp(f.frequency, f1, t + dur);
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + attack); exp(g.gain, 0.0001, t + dur);
-    s.connect(f); f.connect(g); g.connect(bus); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+    s.connect(f); f.connect(g); g.connect(bus); s.start(t, Math.random()); s.stop(t + dur + 0.05); s.onended = () => { try { g.disconnect(); f.disconnect(); s.disconnect(); } catch (e) { } };
   }
 
   // continuous hum: two detuned saws (beat = throb) through a lowpass; returns a stop(fadeTime) handle
