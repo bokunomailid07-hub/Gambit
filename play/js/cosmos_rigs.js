@@ -672,7 +672,7 @@
     tp.chains = tp.meta.chains.map(c => Object.assign({}, c, { idx: c.names.map(ix) })); tp.spin = tp.meta.spin.map(s => ({ i: ix(s.name), axis: s.axis, speed: s.speed }));
     tp.mite = []; if (A.loco === 'skitter') ['1', '2', '3'].forEach((n, li) => ['L', 'R'].forEach((S, si) => tp.mite.push({ a: ix('lg' + n + S), b: ix('lk' + n + S), ph: (li + si) % 2 ? PI : 0, s: si ? -1 : 1 })));
     tp.kitHalos = tp.halos; tp.halos = TOTEM ? [] : tp.halos; if (TOTEM) tp.geo = totemGeo(tp);
-    if (GLB[key]) { let gg = null; try { gg = fromGLB(GLB[key], tp); } catch (e) { console.warn('[VG.CX] GLB unusable, procedural fallback for', key, e); } if (gg) { if (tp.geo.b) tp.geo.b.dispose(); if (tp.geo.g) tp.geo.g.dispose(); tp.geo = gg; tp.glb = true; tp.halos = tp.kitHalos; tp.anim = ANIM[key] || null; } }
+    if (GLB[key]) { let gg = null; try { gg = fromGLB(GLB[key], tp); } catch (e) { console.warn('[VG.CX] GLB unusable, procedural fallback for', key, e); } if (gg) { if (tp.geo.b) tp.geo.b.dispose(); if (tp.geo.g) tp.geo.g.dispose(); tp.geo = gg; tp.glb = true; tp.halos = tp.kitHalos; tp.anim = convertClips(ANIM[key], GLB[key], tp); } }
     TPL[key] = tp; return tp;
   }
 
@@ -826,6 +826,32 @@
     if (L < .22 || /suit|under|joint|skin|dark|inner/i.test(nm)) return new T.Color(P.suit);
     return new T.Color(P.iv).multiplyScalar(Math.min(1.05, Math.max(.72, L / .8)));
   }
+  /* foreign rigs: Mixamo / AccuRIG / Rigify-style joint names are mapped onto ours, so an auto-rigged .glb binds without renaming */
+  const ALIAS = { hips: 'hips', pelvis: 'hips', spine: 'spine', spine1: 'chest', spine2: 'chest', chest: 'chest', neck: 'neck', head: 'head', leftarm: 'uL', leftforearm: 'fL', lefthand: 'hL', leftupleg: 'tL', leftleg: 'kL', leftfoot: 'aL', rightarm: 'uR', rightforearm: 'fR', righthand: 'hR', rightupleg: 'tR', rightleg: 'kR', rightfoot: 'aR' };
+  const canon = n => ALIAS[String(n || '').replace(/^(mixamorig:?|cc_base_|bip001_?)/i, '').replace(/[_\s.:-]/g, '').toLowerCase()] || n;
+  /* The clip's quaternions are absolute rotations in the file's own bone frames (Blender / Mixamo bones point along their own axes). Convert each track to ours:
+     delta in the file's parent frame -> world rotation -> our parent frame, applied on top of our rest rotation. Position / scale tracks are dropped (our skeleton drives those). */
+  const _c1 = new T.Quaternion(), _c2 = new T.Quaternion(), _c3 = new T.Quaternion();
+  function convertClips(anims, scene, tp) {
+    if (!anims || !anims.length) return null;
+    scene.updateMatrixWorld(true);
+    const names = tp.defs.map(d => d.n), ours = tp.defs.map(d => new T.Quaternion().setFromEuler(d.r)), wo = [];
+    const W = i => wo[i] || (wo[i] = tp.defs[i].parent >= 0 ? W(tp.defs[i].parent).clone().multiply(ours[i]) : ours[i].clone());
+    const out = anims.map(clip => {
+      const tracks = [];
+      clip.tracks.forEach(t => {
+        const dot = t.name.lastIndexOf('.'); if (t.name.slice(dot + 1) !== 'quaternion') return;
+        const raw = t.name.slice(0, dot), i = names.indexOf(canon(raw)); if (i < 0) return;
+        const node = scene.getObjectByName(raw); if (!node) return;
+        const q0i = node.quaternion.clone().invert(), wg = node.parent ? node.parent.getWorldQuaternion(new T.Quaternion()) : new T.Quaternion(), wgi = wg.clone().invert();
+        const wo_ = tp.defs[i].parent >= 0 ? W(tp.defs[i].parent) : new T.Quaternion(), woi = wo_.clone().invert(), v = new Float32Array(t.values.length);
+        for (let k = 0; k < v.length; k += 4) { _c1.fromArray(t.values, k).multiply(q0i); _c2.copy(wg).multiply(_c1).multiply(wgi); _c3.copy(woi).multiply(_c2).multiply(wo_).multiply(ours[i]); _c3.toArray(v, k); }
+        tracks.push(new T.QuaternionKeyframeTrack(names[i] + '.quaternion', t.times, v));
+      });
+      return tracks.length ? new T.AnimationClip(clip.name, clip.duration, tracks) : null;
+    }).filter(Boolean);
+    return out.length ? out : null;
+  }
   const _ga = new T.Vector3(), _gb = new T.Vector3(), _gp = new T.Vector3(), _gbox = new T.Box3();
   function fromGLB(src, tp) {
     const tm = tp.key.split(':')[0];
@@ -844,10 +870,10 @@
       const g = o.geometry.clone(); g.applyMatrix4(new T.Matrix4().multiplyMatrices(norm, o.matrixWorld));
       const n = g.attributes.position.count, col = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), vc = g.attributes.color;
       const base = slotColor(tm, mt, glowy, (mt.name || '') + ' ' + (o.name || ''));
-      const skin = o.isSkinnedMesh && o.skeleton && g.attributes.skinIndex ? o.skeleton.bones.map(b => { let q = b; while (q) { const i = names.indexOf(q.name); if (i >= 0) return i; q = q.parent && q.parent.isBone ? q.parent : null; } return 0; }) : null;
+      const skin = o.isSkinnedMesh && o.skeleton && g.attributes.skinIndex ? o.skeleton.bones.map(b => { let q = b; while (q) { const i = names.indexOf(canon(q.name)); if (i >= 0) return i; q = q.parent && q.parent.isBone ? q.parent : null; } return 0; }) : null;
       for (let v = 0; v < n; v++) {
         col[v * 3] = base.r * (vc ? vc.getX(v) : 1); col[v * 3 + 1] = base.g * (vc ? vc.getY(v) : 1); col[v * 3 + 2] = base.b * (vc ? vc.getZ(v) : 1);
-        if (skin) { for (let j = 0; j < 4; j++) { si[v * 4 + j] = skin[g.attributes.skinIndex.getComponent(v, j)] || 0; sw[v * 4 + j] = g.attributes.skinWeight.getComponent(v, j); } }
+        if (skin) { const ia = g.attributes.skinIndex, wa = g.attributes.skinWeight; for (let j = 0; j < 4; j++) { const ii = j === 0 ? ia.getX(v) : j === 1 ? ia.getY(v) : j === 2 ? ia.getZ(v) : ia.getW(v); si[v * 4 + j] = skin[ii] || 0; sw[v * 4 + j] = j === 0 ? wa.getX(v) : j === 1 ? wa.getY(v) : j === 2 ? wa.getZ(v) : wa.getW(v); } }
         else { si[v * 4] = nearest(g.attributes.position.getX(v), g.attributes.position.getY(v), g.attributes.position.getZ(v)); sw[v * 4] = 1; }
       }
       Object.keys(g.attributes).forEach(kk => { if (kk !== 'position' && kk !== 'normal') g.deleteAttribute(kk); }); if (!g.attributes.normal) g.computeVertexNormals();
