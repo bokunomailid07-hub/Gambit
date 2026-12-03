@@ -16,7 +16,7 @@
   function render() {
     const i = VG.game.saveInfo(), c = $('smContinue'), n = $('smInfo'); c.hidden = n.hidden = !i;
     if (i) { const T = VG.theme.list[i.theme]; n.textContent = T.name + ' · ' + (i.mode === 'cpu' ? 'Level ' + i.level + ' vs CPU Lv. ' + i.cpuLevel : '2 players') + ' · move ' + Math.ceil(i.moves / 2); }
-    $('smShow').hidden = !cfg.showcase; disarm();
+    $('smShow').hidden = !cfg.showcase; for (const b of $('smMode').children) b.setAttribute('aria-pressed', String(b.dataset.v === VG.game.mode)); disarm();
   }
   function show() { const m = $('startMenu'); if (!m) return; $('showConsole').hidden = true; $('gamePanel').hidden = true; render(); m.hidden = false; }
   function hide() { const m = $('startMenu'); if (m) m.hidden = true; disarm(); }
@@ -34,6 +34,7 @@
   function init() {
     if (!$('startMenu')) return;
     $('smContinue').onclick = onContinue; $('smNew').onclick = onNew; $('smShow').onclick = () => { hide(); VG.game.leave(); };
+    $('smMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || VG.game.active) return; VG.game.setMode(b.dataset.v); render(); });
     $('smTheme').addEventListener('click', async e => { const b = e.target.closest('button'); if (!b || VG.game.active) return; await applyTheme(b.dataset.v); remember(b.dataset.v); });
     if ($('mShow')) $('mShow').addEventListener('click', hide);   // (test / web builds: the Mode toggle's Showcase button)
     document.addEventListener('vg-menu', show);
