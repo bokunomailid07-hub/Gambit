@@ -114,4 +114,49 @@
   };
   ['white', 'black'].forEach(t => Object.keys(W[t]).forEach(k => { W[t][k].ip = ip; }));
   window.INFO_W = W;
+
+  /* ---- the static page copy (hero, rig notes, arena, palette, sound) in Theme 2's words. The Theme 1 markup is saved the first time a swap happens and put back verbatim on the way out. ---- */
+  const C = (h, p) => `<h4>${h}</h4><p>${p}</p>`;
+  const PAGE = {
+    lede: 'A real-time 3D chess set staged as a dusty frontier showdown at sunset: swordsmen against gunmen, each a jointed character who walks in, squares up, holds a still beat and finishes the duel in one decisive move. Every kill is an all-ages sparkle finish, with sound built from real-world acoustics and a few recorded one-liners. The camera sits above and behind the team you pick, both sides face each other across a sandstone and timber board, and the whole scene can be orbited. Choose Play chess to play a full two-player game under the strict rules of chess, with every legal move highlighted on the board, or stay in Showcase to watch each character’s move and kill beat by beat.',
+    rig: { 1: C('Weighted, planted idles', 'At rest the chest and shoulders breathe, the weight sits over planted boots, the grip stays easy and the weapon hand drifts by a few millimetres. Coats, capes, cloaks and hat feathers are cloth chains that sway with movement and with the arena wind, and each character has its own stance: a gunfighter’s crouch, a swordsman’s guard, an archer’s lean.'),
+      3: C('Camera', 'The default view is an upper diagonal three-quarter angle behind your side. Drag to orbit, scroll to zoom and double-click the stage to reset. The fence, lanterns, cacti and rocks turn with the board, while the canyon walls, the sky and the sinking sun hold their place on the horizon.') },
+    arena: { sub: 'A sandstone and timber board on a raised plank stage at a dusty frontier camp, ringed by canyon walls and lit by a low sinking sun, hanging lanterns and a far storm that flashes without a sound.',
+      cards: [C('Sandstone and timber board', 'Sixty-four tiles in two tones: sun-bleached sandstone against dark weathered timber, each with its own grain, cracks and iron studs, set into a plank stage with a low rail fence so nothing hides the pieces.'),
+        C('Glowing markers', 'The selected square, legal moves and captures are inlaid frames and glows on the boards: pale yellow for the selection, cool cyan for a move, hot rose for a capture, amber for the last move and red for a king in check.'),
+        C('Canyon, camp and sky', 'Layered red-rock buttes and mesas ring the stage under a molten dusk sky: banded clouds lit from below, first stars, a pale moon and a distant thunderhead that flickers in silence. Lanterns, barrels, crates, hay and a wagon wheel make the camp, with a windmill, a water tower, telegraph poles and ruins on the horizon, vultures circling high above, and drifting sand, dust and tumbleweeds on the wind.'),
+        C('Team palette', 'White Swordsmen wear ivory and silver; Black Gunmen wear charcoal and gunmetal. Each of the twelve characters adds one accent of its own, so the pieces still read at a glance.')],
+      sw: [['White Swordsmen', [['ivory', '#efe8d0'], ['silver', '#c9cdd6'], ['crimson', '#b01e34'], ['emerald', '#1fbf70']]], ['Black Gunmen', [['charcoal', '#2a2b31'], ['gunmetal', '#6b7078'], ['amber', '#ffb060'], ['cyan', '#4fd0ff']]]] },
+    sound: { sub: 'Every effect except the spoken one-liners is synthesized live from oscillators, filtered noise and envelopes. Wood, leather, steel and gunpowder carry the sound here: each effect models what the boards, the canyon walls and the characters’ own gear would give off, so it stays physical while staying readable. The victims never make a sound. Turn sound on and play any piece.',
+      cards: [C('Boots and spurs', 'A short low thump with a dry scuff of boot on timber, scaled by how heavy the character is, and a bright two-note spur jingle for the Gunslinger.'),
+        C('Gunfire', 'Built the way a real report is: a sharp ballistic crack, a body of muzzle blast, a low chest thump, a slap-back echo off the canyon wall, then the small mechanical sounds around it: hammer click, rifle bolt, shotgun pump, a brass casing rolling on the boards.'),
+        C('Blades and bow', 'Blades are air-cutting whooshes shaped by their length plus a thin steel swish. The Elf Archer’s bow creaks as it draws, then each arrow leaves with a twang and a high whoosh and lands with a soft thunk.'),
+        C('Impacts and sparkles', 'Every finish is a crisp, short thud with a bright chime and a shimmering sparkle tail: nothing wet or violent. The hit-stop freezes the frame for 45 to 65 ms at the moment of contact.'),
+        C('Desert wind and the score', 'A low rumble and a mid howl ride the same gusts that move the sand and the cloaks, under “Dusk Gallop”: a bass-and-chug ride, twangy baritone-guitar plucks drenched in canyon echo and a lonely, breathy cowboy whistle. It ducks under every capture and the recorded one-liners, then swells back.'),
+        C('One-liners', 'Recorded voice lines play at the moment each character locks on and land on the strike. They are real clips, never synthesized speech, and only the attacker ever speaks.')] },
+    teamBtn: ['Swordsmen · white', 'Gunmen · black'],
+    gcap: ['Captured by the Gunmen (white pieces)', 'Captured by the Swordsmen (black pieces)'],
+    legend: ['#fff0a8', '#2fe6ff', '#ff2a60', '#ff2a2a', '#ffcf6a']
+  };
+  const $ = id => document.getElementById(id), saved = new Map();
+  const sec = t => [...document.querySelectorAll('section.block')].find(s => { const h = s.querySelector('h2'); return h && h.textContent.trim().indexOf(t) === 0; });
+  // put `html` into el (remembering the Theme 1 markup), or restore the remembered markup
+  const put = (el, html, west, prop = 'innerHTML') => { if (!el) return; if (!saved.has(el)) saved.set(el, el[prop]); el[prop] = west ? html : saved.get(el); };
+  function swap(west) {
+    try {
+      const lede = document.querySelector('.lede'); put(lede, PAGE.lede, west, 'textContent');
+      const rig = sec('Rig and animation'); if (rig) { const cs = rig.querySelectorAll('.card'); Object.keys(PAGE.rig).forEach(i => put(cs[i], PAGE.rig[i], west)); }
+      const ar = sec('Arena and board'); if (ar) {
+        put(ar.querySelector('.sub'), PAGE.arena.sub, west); const cs = ar.querySelectorAll('.card'); PAGE.arena.cards.forEach((h, i) => put(cs[i], h, west));
+        if (west && cs[3]) cs[3].insertAdjacentHTML('beforeend', '<div class="swatches" id="swW">' + PAGE.arena.sw.map(([n, list]) => list.map(([k, c]) => `<div class="sw"><i style="background:${c}"></i>${n.indexOf('White') === 0 ? 'W' : 'B'} ${k}</div>`).join('')).join('') + '</div>');
+        else { const x = $('swW'); if (x) x.remove(); }
+      }
+      const so = sec('Sound design'); if (so) { put(so.querySelector('.sub'), PAGE.sound.sub, west); const cs = so.querySelectorAll('.card'); PAGE.sound.cards.forEach((h, i) => put(cs[i], h, west)); }
+      put($('tWhite'), PAGE.teamBtn[0], west, 'textContent'); put($('tBlack'), PAGE.teamBtn[1], west, 'textContent');
+      const gh = document.querySelectorAll('#gamePanel .gcols h4'); put(gh[1], PAGE.gcap[0], west, 'textContent'); put(gh[2], PAGE.gcap[1], west, 'textContent');
+      document.querySelectorAll('#gamePanel .glegend i').forEach((e, i) => { if (!saved.has(e)) saved.set(e, e.getAttribute('style')); e.setAttribute('style', west ? 'background:' + PAGE.legend[i] : saved.get(e)); });
+    } catch (e) { console.warn('[VG] page copy swap failed', e); }
+  }
+  document.addEventListener('vg-theme', e => swap(e.detail === 'western'));
+  window.INFO_W = W;
 })();
