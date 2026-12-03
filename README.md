@@ -22,6 +22,10 @@ Without secrets, the workflow signs with a throwaway key, so the APK installs bu
 
 The workflow downloads Three.js at build time and bundles it, so the installed app works without a network connection (except the optional Google Fonts, which fall back to system fonts).
 
+## Player vs CPU campaign
+
+The game opens as **Player (White) vs CPU (Black)**; switch to **2 players** for hot-seat. The campaign has 30 levels, saved in the browser: Level *n* plays CPU Level *n* + 2, so Level 1 meets CPU Level 3 and Level 30 meets CPU Level 32. A win promotes you, a loss or draw replays the level, and beating Level 30 earns the Grandmaster / Champion banner. **Reset progress** (two clicks) starts again at Level 1. The CPU searches in a Web Worker so the page never freezes. Run `node tools/test_cpu.js`, `node tools/test_campaign.js` and `node tools/test_captions.js` for the logic tests.
+
 ## Controls
 
 Choose **Play chess**, click one of your pieces, then click a lit square. Drag to orbit the camera.
@@ -37,6 +41,10 @@ On a touch screen: tap a piece, tap a lit square, drag with one finger to orbit,
 ### Debug APK for quick testing
 
 *Actions -> Android debug APK -> Run workflow* (or push a tag named `apk-<anything>`), then download the **VoidGambit-debug-apk** artifact from the finished run and unzip it to get `app-debug.apk`. The release workflow above is the one to use for signed builds.
+
+## Graphics and frame rate
+
+The game follows the display's refresh rate (60, 90, 120 Hz ...). Under the stage, **Frame rate** (Auto / 30 / 60 / 90) sets a target and **Quality** (Auto / Low / Balanced / High) sets render resolution and bloom. Auto quality lowers the resolution when the device cannot keep up and restores it later. A target that does not divide the display rate rounds up (60 on a 90 Hz screen renders at 90). Settings are remembered; `?fps=60`, `?quality=low` and `?hz=90` in the address override them. On Android the app asks the system for the highest refresh mode. Run `node tools/test_gfx.js` for the logic tests.
 
 ## Privacy
 

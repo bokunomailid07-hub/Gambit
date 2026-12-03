@@ -92,7 +92,7 @@
   async function connect(A, V, o = {}) {
     const c = o.at || body(V, .58), h = HS(o.hs); hs(h); SPK.impact(c, o.col || GOLD, o.size || 1, { shake: o.shake == null ? .45 : o.shake }); SPK.burst(c, { n: o.n || 46, spread: 2.6, up: 2.6, cols: o.cols });
     X.sparks(c, 10, 'white', 4, .35, .06, { white: true, g: 4 }); (o.snd || (() => {}))();
-    VG.vox && VG.vox.impact(A, h / 1000);   // foley accents + the callout badge bursting onto the caption; the clip itself started at the Action Pose and is never cut here
+    VG.vox && VG.vox.impact(A, h / 1000);   // foley accents; the caption card fades out as the strike lands (a take with no spoken words shows its callout badge instead). The clip itself started at the Action Pose and is never cut here
     setTimeout(() => { AW.chime(1, 0, 5); AW.sparkle(.9, .08); }, 160);
     await react(A, V, o);
   }

@@ -1,4 +1,5 @@
-/* Void Gambit - play a real game of chess on the 3D board (hot-seat). Click one of your pieces to see where it may go, click a highlighted square to play the move:
+/* Void Gambit - play a real game of chess on the 3D board. The default is Player (White) vs CPU (Black) in the 30-level campaign (js/campaign.js: Player Level n faces CPU Level n + 2, js/cpu_engine.js);
+   "2 players" is the hot-seat mode. Click one of your pieces to see where it may go, click a highlighted square to play the move:
    the statues then perform their own move / kill choreography. All rules come from js/chess_rules.js (VG.chess); nothing illegal can be played.
    Highlights: gold = selected piece, amber = legal move, crimson = capture, pulsing red = king in check, faint gold = last move. */
 (function () {
@@ -6,6 +7,9 @@
   const NAME = { P: 'pawn', N: 'knight', B: 'bishop', R: 'rook', Q: 'queen', K: 'king' }, GLYPH = { wK: '♔', wQ: '♕', wR: '♖', wB: '♗', wN: '♘', wP: '♙', bK: '♚', bQ: '♛', bR: '♜', bB: '♝', bN: '♞', bP: '♟' };
   const TEAM = { w: 'white', b: 'black' }, LABEL = { get w() { return VG.theme ? VG.theme.labels.w : 'White (Lumen)'; }, get b() { return VG.theme ? VG.theme.labels.b : 'Black (Umbra)'; } }, K = (c, r) => c + ',' + r;
   let active = false, busy = false, over = false, st = null, stt = null, keys = [], stack = [], sel = null, legal = [], actors = new Map(), sanList = [], cap = { w: [], b: [] }, last = null, view = 'white', msg = '';
+  let mode = 'cpu', thinking = false, cpuTok = 0, uciList = [], fromStart = true, counted = false, kickoff = false;   // CPU mode state: `counted` = this match counts for the campaign (not a loaded position)
+  const camp = VG.campaign.create((() => { try { return window.localStorage; } catch (e) { return null; } })());
+  const uciOf = m => 'abcdefgh'[m.from[0]] + (m.from[1] + 1) + 'abcdefgh'[m.to[0]] + (m.to[1] + 1) + (m.promo ? m.promo.toLowerCase() : '');
 
   const cell = (c, r) => X.cellPos(c, r), at = (c, r) => ({ x: cell(c, r).x, z: cell(c, r).z });
   const actorCell = a => [Math.round(a.pos.x + 3.5), Math.round(3.5 - a.pos.z)];
@@ -25,13 +29,25 @@
   }
 
   /* ---------- panel ---------- */
+  function statusText() {
+    const turn = st.turn, chk = stt.check ? 'Check! ' : '';
+    if (over) return msg;
+    if (mode === 'cpu') return turn === 'w' ? chk + 'Your move — ' + LABEL.w + (busy ? '…' : '') : chk + 'CPU Lv. ' + camp.cpuLevel + ' · ' + LABEL.b + (thinking ? ' is thinking…' : ' moves…');
+    return chk + LABEL[turn] + ' to move' + (busy ? '…' : '');
+  }
+  function renderBadge() {
+    const chip = $('lvChip'), prog = $('gProg'), bar = $('gBar');
+    if (chip) { chip.hidden = !active; chip.textContent = mode === 'cpu' ? camp.label() : '2 players'; chip.classList.toggle('thinking', thinking); }
+    if (prog) prog.textContent = mode === 'cpu' ? 'Level ' + camp.level + ' / ' + camp.MAX + (camp.mastered ? ' ★ Champion' : '') + ' · CPU Level ' + camp.cpuLevel : 'Hot-seat: two players, no CPU';
+    if (bar) { bar.hidden = mode !== 'cpu'; bar.firstElementChild.style.width = (camp.level / camp.MAX * 100) + '%'; }
+    const g = $('gOpp'); if (g) [...g.children].forEach(b => b.setAttribute('aria-pressed', b.dataset.v === mode)); const f = $('gFollow'); if (f && f.parentElement) f.parentElement.hidden = mode === 'cpu';
+    const rs = $('gReset'); if (rs) rs.hidden = mode !== 'cpu';
+  }
   function renderPanel() {
-    const turn = st.turn, el = $('gStatus'); let text;
-    if (over) text = msg; else text = (stt.check ? 'Check! ' : '') + LABEL[turn] + ' to move' + (busy ? '…' : '');
-    el.textContent = text; el.className = 'gstatus' + (over ? ' over' : stt && stt.check ? ' check' : '') + (turn === 'w' ? ' tw' : ' tb');
+    const turn = st.turn, el = $('gStatus'); el.textContent = statusText(); el.className = 'gstatus' + (over ? ' over' : stt && stt.check ? ' check' : '') + (turn === 'w' ? ' tw' : ' tb');
     const ml = $('gMoves'); ml.innerHTML = ''; for (let i = 0; i < sanList.length; i += 2) { const li = document.createElement('li'); li.innerHTML = '<b>' + (i / 2 + 1) + '.</b> ' + sanList[i] + (sanList[i + 1] ? '  ' + sanList[i + 1] : ''); ml.appendChild(li); } ml.scrollTop = ml.scrollHeight;
     $('gCapW').textContent = cap.w.map(p => GLYPH[p]).join(' ') || '—'; $('gCapB').textContent = cap.b.map(p => GLYPH[p]).join(' ') || '—';
-    $('gUndo').disabled = busy || !stack.length; $('gNew').disabled = busy; $('gSoundBtn') && ($('gSoundBtn').textContent = AU.isOn() ? 'Sound on' : 'Sound off');
+    $('gUndo').disabled = busy || thinking || !stack.length || (mode === 'cpu' && over); $('gNew').disabled = busy; $('gSoundBtn') && ($('gSoundBtn').textContent = AU.isOn() ? 'Sound on' : 'Sound off'); renderBadge();
   }
   function refresh() { stt = CH.status(st, keys); highlights(); renderPanel(); }
 
@@ -51,7 +67,7 @@
     if (sel) { const t = cands.find(([c, r]) => legal.some(m => m.to[0] === c && m.to[1] === r)); if (t) return t; }
     return cands.find(own) || cands[0];
   }  async function onCell(c, r) {
-    if (busy || over) return; const pc = st.board[r][c];
+    if (busy || over || thinking || (mode === 'cpu' && st.turn !== 'w')) return; const pc = st.board[r][c];
     if (sel) {
       const ms = legal.filter(m => m.to[0] === c && m.to[1] === r);
       if (ms.length) { let m = ms[0]; if (ms.length > 1) { busy = true; const pr = await askPromo(TEAM[st.turn]); busy = false; m = ms.find(x => x.promo === pr) || ms[0]; } return play(m); }
@@ -74,7 +90,7 @@
   async function play(m) {
     busy = true; const [fc, fr] = m.from, [tc, tr] = m.to, A = actors.get(K(fc, fr)), team = A.team, type = NAME[m.piece];
     const capSq = m.cap ? (m.ep ? [tc, fr] : [tc, tr]) : null, V = capSq ? actors.get(K(...capSq)) : null, next = CH.apply(st, m), txt = CH.san(st, m), B = cell(tc, tr);
-    stack.push({ st, keys: keys.slice(), san: sanList.slice(), cap: { w: cap.w.slice(), b: cap.b.slice() }, last });
+    stack.push({ st, keys: keys.slice(), san: sanList.slice(), uci: uciList.slice(), cap: { w: cap.w.slice(), b: cap.b.slice() }, last });
     sel = null; legal = []; X.setHighlights([Object.assign(at(fc, fr), { kind: 'select', a: .6, team }), Object.assign(at(tc, tr), { kind: V ? 'capture' : 'move', a: .9, team })]); renderPanel();
     try {
       if (V) await VG.SEQ[type + 'Cap'](A, V, B); else await VG.SEQ[type + 'Move'](A, B);
@@ -86,9 +102,9 @@
     if (V) { if (!V.dead) X.removeActor(V); actors.delete(K(...capSq)); cap[V.team === 'white' ? 'w' : 'b'].push((V.team === 'white' ? 'w' : 'b') + (V.type === 'knight' ? 'N' : V.type[0].toUpperCase())); }
     A.pos.x = B.x; A.pos.z = B.z; A.zx = 0; actors.delete(K(fc, fr)); actors.set(K(tc, tr), A); A.yawT = team === 'white' ? Math.PI : 0;
     if (m.promo) await promote(A, m.promo, tc, tr);
-    st = next; keys.push(CH.posKey(st)); sanList.push(txt); last = { from: m.from, to: m.to };
+    st = next; keys.push(CH.posKey(st)); sanList.push(txt); uciList.push(uciOf(m)); last = { from: m.from, to: m.to };
     busy = false; stt = CH.status(st, keys);
-    if (stt.over) await finish(); else { highlights(); renderPanel(); flash(''); if ($('gFollow') && $('gFollow').checked) { view = st.turn === 'w' ? 'white' : 'black'; VG.scene.setView(view); } }
+    if (stt.over) await finish(); else { highlights(); renderPanel(); flash(''); if (mode !== 'cpu' && $('gFollow') && $('gFollow').checked) { view = st.turn === 'w' ? 'white' : 'black'; VG.scene.setView(view); } if (mode === 'cpu' && active && st.turn === 'b') cpuTurn(); }
   }
   async function promote(A, pr, c, r) {
     const team = A.team, B = cell(c, r), N = X.mkActor(NAME[pr], team, c, r); N.rid = S.runId; S.actors.push(N); N.group.scale.setScalar(.01); N.yawT = N.yaw = team === 'white' ? Math.PI : 0; X.removeActor(A);
@@ -97,40 +113,92 @@
   }
   async function finish() {
     over = true; const w = stt.winner;
-    msg = stt.result === 'checkmate' ? 'Checkmate — ' + LABEL[w] + ' wins.' : stt.result === 'stalemate' ? 'Stalemate — the game is a draw.' : 'Draw by ' + stt.result + '.';
-    highlights(); renderPanel(); flash('Press New game to play again, or Undo to take back the last move.');
+    msg = stt.result === 'checkmate' ? (mode === 'cpu' ? (w === 'w' ? 'Checkmate — you win!' : 'Checkmate — CPU Lv. ' + camp.cpuLevel + ' wins.') : 'Checkmate — ' + LABEL[w] + ' wins.') : stt.result === 'stalemate' ? 'Stalemate — the game is a draw.' : 'Draw by ' + stt.result + '.';
+    const res = mode === 'cpu' && counted ? camp.result(w === 'w' ? 'win' : w === 'b' ? 'loss' : 'draw') : null; counted = false;   // progress is saved here, once per match
+    highlights(); renderPanel(); if (res) showBanner(res); flash(mode === 'cpu' ? 'Press the button above for your next match.' : 'Press New game to play again, or Undo to take back the last move.');
     if (stt.result === 'checkmate') { const k = CH.kingSq(st.board, st.turn), ka = k && actors.get(K(...k)); if (ka) { await X.wait(.5); (VG.theme ? VG.theme.defeat : VG.SFX.shatter)(ka, { team: TEAM[w], power: 1.6 }); actors.delete(K(...k)); } }
   }
 
+  /* ---------- CPU opponent: js/cpu_engine.js in a Web Worker (js/cpu_worker.js) so thinking never costs the 3D scene a frame; the same engine runs on the page only if workers are unavailable ---------- */
+  const CPUC = (function () {
+    let worker = null, seq = 0, broken = false; const pending = new Map(), V = '?v=1';
+    const failAll = e => { pending.forEach(p => p.reject(e)); pending.clear(); };
+    function spawn() {
+      if (worker || broken || typeof Worker === 'undefined') return;
+      try {
+        worker = new Worker('js/cpu_worker.js' + V);
+        worker.onmessage = e => { const d = e.data, p = pending.get(d.id); if (!p) return; pending.delete(d.id); d.error ? p.reject(new Error(d.error)) : p.resolve(d); };
+        worker.onerror = e => { console.warn('[cpu] worker failed, using the page fallback:', e && e.message); broken = true; try { worker.terminate(); } catch (_) { } worker = null; failAll(new Error('worker')); };
+      } catch (err) { broken = true; worker = null; }
+    }
+    const loadEngine = () => new Promise((res, rej) => { if (VG.cpu) return res(); const sc = document.createElement('script'); sc.src = 'js/cpu_engine.js' + V; sc.onload = res; sc.onerror = () => rej(new Error('cpu_engine.js failed to load')); document.head.appendChild(sc); });
+    async function think(state, level, ks, hist) {
+      spawn();
+      if (worker) { try { return await new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject }); worker.postMessage({ id, st: state, level, keys: ks, hist }); }); } catch (err) { if (err.message === 'cancelled') throw err; } }
+      await loadEngine(); await new Promise(r => setTimeout(r, 40));   // fallback: smaller budget, so the frame rate survives a search on the page
+      const pm = VG.cpu.params(level); return VG.cpu.think(state, level, { keys: ks, hist, nodes: Math.min(pm.nodes, 40000), maxMs: Math.min(pm.ms, 350) });
+    }
+    function cancel() { const e = new Error('cancelled'); pending.forEach(p => p.reject(e)); pending.clear(); if (worker) { try { worker.terminate(); } catch (_) { } worker = null; } }
+    return { think, cancel };
+  })();
+  function cpuStop() { cpuTok++; thinking = false; CPUC.cancel(); }
+  async function cpuTurn() {
+    if (mode !== 'cpu' || !active || over || st.turn !== 'b' || thinking || busy) return;
+    const tok = ++cpuTok, t0 = performance.now(); thinking = true; renderPanel(); let r = null;
+    try { r = await CPUC.think(st, camp.cpuLevel, keys.slice(), fromStart ? uciList.slice() : null); } catch (err) { if (tok !== cpuTok) return; console.error('[cpu]', err); }
+    if (tok !== cpuTok) return;                                    // a new game / undo / mode switch happened while it was thinking
+    const rest = 420 - (performance.now() - t0); if (rest > 0) await new Promise(res => setTimeout(res, rest)); if (tok !== cpuTok) return;   // never answer instantly: the statues deserve a beat
+    const all = CH.legalMoves(st), m = (r && r.move && all.find(x => x.from[0] === r.move.from[0] && x.from[1] === r.move.from[1] && x.to[0] === r.move.to[0] && x.to[1] === r.move.to[1] && (!x.promo || x.promo === (r.move.promo || 'Q')))) || all[Math.floor(Math.random() * all.length)];
+    thinking = false; if (m) await play(m); else renderPanel();
+  }
+
+  /* ---------- campaign banner ---------- */
+  function showBanner(res) {
+    const b = $('gBanner'); if (!b) return; b.dataset.kind = res.mastered && res.outcome === 'win' ? 'mastered' : res.outcome; $('gBannerT').textContent = res.title; $('gBannerS').textContent = '— ' + res.detail; $('gBannerBtn').textContent = res.cta; b.hidden = false;
+  }
+  const hideBanner = () => { const b = $('gBanner'); if (b) b.hidden = true; };
+
   /* ---------- game control ---------- */
   function newGame() {
-    $('gPromo').hidden = true; VG.scene.muster(view); st = CH.initial(); keys = [CH.posKey(st)]; stack = []; sel = null; legal = []; sanList = []; cap = { w: [], b: [] }; last = null; over = false; busy = false; msg = ''; mapActors(); stt = CH.status(st, keys); highlights(); renderPanel(); flash('');
+    cpuStop(); hideBanner(); $('gPromo').hidden = true; if (mode === 'cpu') view = 'white';   // you play White against the CPU
+    VG.scene.muster(view); st = CH.initial(); keys = [CH.posKey(st)]; stack = []; sel = null; legal = []; sanList = []; uciList = []; fromStart = true; counted = mode === 'cpu'; cap = { w: [], b: [] }; last = null; over = false; busy = false; msg = ''; mapActors(); stt = CH.status(st, keys); highlights(); renderPanel(); flash('');
     $('modeLbl').textContent = 'Play chess · click a piece';
   }
   function undo() {
-    if (busy || !stack.length) return; const p = stack.pop(); VG.scene.muster(view); st = p.st; keys = p.keys; sanList = p.san; cap = p.cap; last = p.last; over = false; msg = ''; sel = null; legal = []; buildFrom(st); stt = CH.status(st, keys); highlights(); renderPanel(); flash('');
+    if (busy || thinking || !stack.length || (mode === 'cpu' && over)) return; let p = stack.pop(); if (mode === 'cpu' && p.st.turn === 'b' && stack.length) p = stack.pop();   // vs the CPU: take back its reply and your own move together
+    VG.scene.muster(view); st = p.st; keys = p.keys; sanList = p.san; uciList = p.uci || []; cap = p.cap; last = p.last; over = false; msg = ''; sel = null; legal = []; buildFrom(st); stt = CH.status(st, keys); highlights(); renderPanel(); flash('');
   }
+  function setMode(m) { if (m !== 'cpu' && m !== 'duo') return; if (m === mode) return; mode = m; if (active) newGame(); else renderBadge(); }
   function enter() {
     const reel = $('bReel'); if (reel && reel.getAttribute('aria-pressed') === 'true') reel.click();
     active = true; $('showConsole').hidden = true; $('gamePanel').hidden = false; $('mShow').setAttribute('aria-pressed', 'false'); $('mPlay').setAttribute('aria-pressed', 'true'); newGame();
   }
   function leave() {
-    active = false; X.setHighlights([]); $('gamePanel').hidden = true; $('showConsole').hidden = false; $('gPromo').hidden = true; $('mShow').setAttribute('aria-pressed', 'true'); $('mPlay').setAttribute('aria-pressed', 'false');
+    cpuStop(); active = false; X.setHighlights([]); $('gamePanel').hidden = true; $('showConsole').hidden = false; $('gPromo').hidden = true; $('mShow').setAttribute('aria-pressed', 'true'); $('mPlay').setAttribute('aria-pressed', 'false'); renderBadge();
     const bb = $('bBoard'); bb ? bb.click() : VG.scene.muster(view);
   }
+  let resetArm = 0;
+  function resetProgress() {   // two clicks within 3 s: the first arms the button, the second wipes the saved level
+    const b = $('gReset'); if (!resetArm) { resetArm = setTimeout(() => { resetArm = 0; if (b) b.textContent = 'Reset progress'; }, 3000); if (b) b.textContent = 'Click again to reset to Level 1'; return false; }
+    clearTimeout(resetArm); resetArm = 0; if (b) b.textContent = 'Reset progress'; camp.reset(); if (active && mode === 'cpu') newGame(); else renderBadge(); return true;
+  }
   function init() {
-    $('mPlay').onclick = () => { if (!active) enter(); }; $('mShow').onclick = () => { if (active && !busy) leave(); };
-    $('gNew').onclick = newGame; $('gUndo').onclick = undo; $('gFlip').onclick = () => { view = view === 'white' ? 'black' : 'white'; VG.scene.setView(view); };
+    $('mPlay').onclick = () => { if (!active) enter(); }; $('mShow').onclick = () => { if (active && !busy) leave(); };   // (leaving while the CPU is thinking just cancels its search)
+    $('gNew').onclick = newGame; $('gUndo').onclick = undo;
+    if ($('gOpp')) $('gOpp').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !busy) setMode(b.dataset.v); });
+    if ($('gReset')) $('gReset').onclick = resetProgress; if ($('gBannerBtn')) $('gBannerBtn').onclick = newGame; $('gFlip').onclick = () => { view = view === 'white' ? 'black' : 'white'; VG.scene.setView(view); };
     $('gSoundBtn').onclick = () => { $('bSound').click(); setTimeout(renderPanel, 50); };
     const cv = $('stage'); let down = null;
     // a tap = one pointer, short and nearly still (finger jitter on a phone is wider than a mouse's); a second finger (pinch) cancels it
     cv.addEventListener('pointerdown', e => { down = e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
     cv.addEventListener('pointerup', e => { if (!e.isPrimary || !active || !down) return; const d = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t; down = null; if (d > (e.pointerType === 'touch' ? 14 : 6) || dt > 600) return; const c = choose(pickAll(e)); if (c) onCell(c[0], c[1]); });
     // load any position (FEN) to play from, e.g. a puzzle or an endgame
-    const load = fen => { if (!active) enter(); gPromo.hidden = true; VG.scene.muster(view); st = CH.fromFEN(fen); keys = [CH.posKey(st)]; stack = []; sel = null; legal = []; sanList = []; cap = { w: [], b: [] }; last = null; over = false; busy = false; msg = ''; buildFrom(st); refresh(); };
+    const load = (fen, count) => { if (!active) enter(); cpuStop(); hideBanner(); $('gPromo').hidden = true; VG.scene.muster(view); st = CH.fromFEN(fen); keys = [CH.posKey(st)]; stack = []; sel = null; legal = []; sanList = []; uciList = []; fromStart = false; counted = !!count && mode === 'cpu'; cap = { w: [], b: [] }; last = null; over = false; busy = false; msg = ''; buildFrom(st); refresh(); if (mode === 'cpu' && st.turn === 'b') cpuTurn(); };   // a loaded position does not count for the campaign unless load(fen, true) asks for it (used by the browser tests)
     // rebuild every piece from the current position (used when the theme changes mid-game)
     const refreshActors = () => { if (!active || busy) return; VG.scene.muster(view); buildFrom(st); highlights(); renderPanel(); };
-    VG.game = { enter, leave, newGame, undo, load, refreshActors, get active() { return active; }, get state() { return st; }, get status() { return stt; }, get busy() { return busy; }, playMove: async (from, to, promo) => { const m = CH.movesFrom(st, ...from).find(x => x.to[0] === to[0] && x.to[1] === to[1] && (!x.promo || x.promo === (promo || 'Q'))); if (!m) return false; await play(m); return true; } };
+    VG.game = { enter, leave, newGame, undo, load, refreshActors, setMode, resetProgress, campaign: camp, get mode() { return mode; }, get cpuThinking() { return thinking; }, get active() { return active; }, get state() { return st; }, get status() { return stt; }, get busy() { return busy; }, playMove: async (from, to, promo) => { const m = CH.movesFrom(st, ...from).find(x => x.to[0] === to[0] && x.to[1] === to[1] && (!x.promo || x.promo === (promo || 'Q'))); if (!m) return false; await play(m); return true; } };
+    // the game opens straight into Player vs CPU (add ?showcase to the address to open the showcase page instead): wait for the 3D scene, then enter
+    if (!/[?&]showcase\b/.test(location.search)) { const t = setInterval(() => { if (VG.ready && !kickoff) { kickoff = true; clearInterval(t); if (!active) enter(); } }, 100); }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

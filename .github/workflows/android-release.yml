@@ -1,8 +1,8 @@
 name: Android release
 
-# Builds an installable Android APK from the web game in play/ (wrapped with Capacitor).
-#  - Push a tag like v1.0.0  -> builds the APK and publishes it as a GitHub Release.
-#  - Run it by hand (Actions tab -> Android release -> Run workflow) -> builds the APK and attaches it to the run as an artifact.
+# Builds an installable Android APK and a Play Store App Bundle (.aab) from the web game in play/ (wrapped with Capacitor).
+#  - Push a tag like v1.0.0  -> builds the APK and AAB and publishes both as a GitHub Release.
+#  - Run it by hand (Actions tab -> Android release -> Run workflow) -> builds both and attaches them to the run as an artifact.
 # Signing: add the repository secrets below to sign with your own key. Without them the job signs with a throwaway key.
 #   ANDROID_KEYSTORE_BASE64   base64 of your .jks keystore file
 #   ANDROID_KEYSTORE_PASSWORD keystore password
@@ -78,6 +78,13 @@ jobs:
           grep -q "ic_launcher_foreground" android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
           ls android/app/src/main/res/mipmap-xxxhdpi
 
+      - name: Install the activity that requests the display's highest refresh rate (90 / 120 Hz)
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          DEST=android/app/src/main/java/com/voidgambit/app/MainActivity.java
+          if [ -f "$DEST" ]; then cp android-src/MainActivity.java "$DEST"; else echo "::warning::$DEST not found - the app will run at the system's default refresh rate"; fi
+
       - name: Set version
         working-directory: mobile/android
         run: |
@@ -87,11 +94,11 @@ jobs:
           echo "APP_VERSION=${NAME}" >> "$GITHUB_ENV"
           grep -nE "versionCode|versionName" app/build.gradle
 
-      - name: Build release APK
+      - name: Build release APK and App Bundle
         working-directory: mobile/android
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
 
-      - name: Sign the APK
+      - name: Sign the APK and the App Bundle
         working-directory: mobile/android
         run: |
           set -euo pipefail
@@ -110,16 +117,25 @@ jobs:
           "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$SPASS" --ks-key-alias "$ALIAS" --key-pass "pass:$KPASS" --out "$OUT" "$RUNNER_TEMP/aligned.apk"
           "$BT/apksigner" verify --print-certs "$OUT"
           echo "APK_PATH=$OUT" >> "$GITHUB_ENV"
+          # the .aab is signed with jarsigner (apksigner only handles APKs)
+          AAB_OUT="$GITHUB_WORKSPACE/VoidGambit-${APP_VERSION}.aab"
+          jarsigner -keystore "$KS" -storepass "$SPASS" -keypass "$KPASS" -sigalg SHA256withRSA -digestalg SHA-256 -signedjar "$AAB_OUT" app/build/outputs/bundle/release/app-release.aab "$ALIAS"
+          jarsigner -verify "$AAB_OUT"
+          echo "AAB_PATH=$AAB_OUT" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: VoidGambit-apk
-          path: ${{ env.APK_PATH }}
+          name: VoidGambit-android
+          path: |
+            ${{ env.APK_PATH }}
+            ${{ env.AAB_PATH }}
           if-no-files-found: error
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ env.APK_PATH }}
+          files: |
+            ${{ env.APK_PATH }}
+            ${{ env.AAB_PATH }}
           generate_release_notes: true

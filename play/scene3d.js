@@ -46,6 +46,7 @@
     composer = new T.EffectComposer(renderer); const bgp = new T.RenderPass(bgScene, bgCam); composer.addPass(bgp);
     const mp = new T.RenderPass(scene, camera); mp.clear = false; mp.clearDepth = true; composer.addPass(mp);
     bloom = new T.UnrealBloomPass(new T.Vector2(512, 512), .5, .6, 1.05); composer.addPass(bloom); const finalPass = new T.ShaderPass(FinalShader); composer.addPass(finalPass);
+    VG.gfx && VG.gfx.attach({ renderer, composer, bloom }, phone ? 1.25 : 2);   // graphics settings: frame-rate target, quality, adaptive resolution (gfx.js)
     S.grade = { bloom, exposure: finalPass.uniforms.exposure };   // per-theme lighting grade (js/themes.js)
     VG.theme && VG.theme.attach({ scene, bgScene, renderer, composer, bloom, S, stoneObjs, hl: hlGroup, fx: fxGroup });
     resize(); new ResizeObserver(resize).observe(canvas.parentElement || canvas); window.addEventListener('resize', resize);
@@ -72,7 +73,8 @@
   /* ---------- main loop ---------- */
   let last = 0;
   function frame(ts) {
-    requestAnimationFrame(frame); const raw = Math.min(.05, (ts - last) / 1000 || 0); last = ts; let dt = raw; if (S.hs > 0) { S.hs -= raw; dt = raw * .04; }
+    requestAnimationFrame(frame); if (VG.gfx && !VG.gfx.gate(ts)) return;   // frame-rate target: skipped ticks leave `last` alone, so dt spans the whole gap
+    const raw = Math.min(.05, (ts - last) / 1000 || 0); last = ts; let dt = raw; if (S.hs > 0) { S.hs -= raw; dt = raw * .04; }
     if (!VG.ready) return; S.time += dt; update(dt, raw); renderFrame();
   }
   function update(dt, raw) {

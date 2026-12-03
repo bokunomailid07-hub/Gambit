@@ -115,28 +115,38 @@
      One finisher at a time: a new one cuts the previous clip and tag. Voices can be switched off from the Theme 2 HUD. */
 
   /* ---- recorded one-liners: play/assets/audio/western/<file> ----
-     file: clip name; t / sub: the caption shown in the manga tag (t omitted = the callout alone); badge: the burst badge on the tag (default 斬! for blades, BANG! for guns); start: seconds to skip (default: auto-trims leading
-     silence); end: where playback stops; strike: the moment in the file that lands ON the kill (default = end of the last spoken word); gain: clip loudness. A missing or undecodable file is logged under [vox] and that capture gets foley + the badge only. */
+     file: clip name.  caps: the EXACT spoken words, written in Latin letters (non-English lines are transliterated as they sound, never translated): [[seconds into the file where the phrase starts, 'words'], ...].
+       Each phrase pops onto the top-centre HUD card when it is spoken; the card fades as the strike lands. A phrase that starts after the strike (a tail such as "Nani?!") keeps the card up until the clip ends.
+       Omit caps for a take with no spoken words: that capture shows just the callout badge.
+     badge: the burst badge shown when there are no captions (default 斬! for blades, BANG! for guns); start: seconds to skip (default: auto-trims leading silence); end: where playback stops;
+     strike: the moment in the file that lands ON the kill (default = end of the last spoken word); lag: seconds of silence after the Action Pose snap before the clip starts; gain: clip loudness.
+     A missing or undecodable file is logged under [vox] and that capture gets foley + the badge only.
+     Transcripts were checked against the audio with a speech-to-text pass (Whisper) plus the clip's own energy envelope; the words in [brackets] below are the ones that pass was unsure of. */
   const CLIP_DIR = 'assets/audio/western/';
   /* Pawn one-liners (cold, calm, deadpan). lag = seconds of silence after the Action Pose snap before the clip starts, so a short line lands right on the shot / release instead of filling the whole hold.
      pawn_1  "Tonight's the night."  short: speech ~0.1-2.55 s, quiet room tone after it (cut at 2.7 s); a cold 0.45 s beat first, then the line ends ON the kill.
-     pawn_2  "This'll do the job. Cut you into exactly the right size pieces."  phrases .7-3.35 s and 4.55-7.15 s, a click at 0-.2 s (so playback starts at .55 s); the last word lands ON the kill. */
-  const PAWN_LINES = [{ file: 'pawn_1.mp3', t: "Tonight's the night.", h: "Tonight's the night.", start: .05, end: 2.7, strike: 2.55, lag: .45 },
-                      { file: 'pawn_2.mp3', t: "This'll do the job. Cut you into exactly the right size pieces.", h: 'Right size pieces.', start: .55, end: 7.35, strike: 7.15 }];
+     pawn_2  "This'll do the job." (.6-1.8 s)  ...  "Cut you into exactly the right size pieces." (4.4-7.1 s); a click at 0-.2 s (so playback starts at .55 s); the last word lands ON the kill. */
+  const PAWN_LINES = [{ file: 'pawn_1.mp3', caps: [[0, "Tonight's the night."]], start: .05, end: 2.7, strike: 2.55, lag: .45 },
+                      { file: 'pawn_2.mp3', caps: [[.6, "This'll do the job."], [4.4, 'Cut you into exactly the right size pieces.']], start: .55, end: 7.35, strike: 7.15 }];
   const CUSTOM_CAPTURE_CLIPS = {
     // recorded clips per archetype (a missing file falls back to foley + callout badge only)
-    'white:king': [{ file: 'gunslinger_2.mp3', t: 'I like the way you die, boy.', h: 'Way you die, boy.' }],
-    'black:king': [{ file: 'gunslinger_1.mp3', t: 'Well, do ya, punk?', h: 'Do ya, punk?' }],
-    'white:queen': [{ file: 'bandicam 2026-12-02 18-02-16-938.mp3', t: "Isn't it past your bedtime?", h: 'Past your bedtime?' }],
-    'black:queen': [{ file: 'bandicam 2026-12-02 17-55-11-920.mp3', t: 'Kneel before your king.', h: 'Kneel, your king.' }],
-    'white:rook': [{ file: 'ronin_1.mp3', t: 'Omae wa mou shindeiru... Nani?!', sub: 'You are already finished.', h: 'Already finished.', strike: 2.95 }],   // the line ends ~2.9 s and lands on the strike; 'Nani?!' (3.35-4.0 s) plays through the hit
-    // Tactical Shotgun Enforcer: heavy_gunman_1.mp3 holds two takes - the cold opening line (speech 0-4.2 s, no caption: the words are not transcribed) and the tail "Hasta la vista, baby." (5.55-7 s); the rotation never repeats the last one
-    'black:rook': [{ file: 'heavy_gunman_1.mp3', start: 0, end: 4.35, strike: 4.2 }, { file: 'heavy_gunman_1.mp3', t: 'Hasta la vista, baby.', h: 'Hasta la vista.', start: 5.4 }],
-    // Chaotic Demo-Wildcard: the spare clip (speech 0-0.7 s and 1.2-2.85 s), no caption; a short line waits a cold beat so it lands right on the shot
-    'black:knight': [{ file: 'spare_wolverine_1.mp3', start: 0, end: 2.95, strike: 2.85, lag: .5 }],
-    'white:bishop': [{ file: 'bishop_2.mp3', t: 'Botiya nochne wala geedarr...', h: 'Botiya nochne wala...' }],
-    'black:bishop': [{ file: 'bishop_1.mp3', t: 'Hum kutton se baat nahi karte.', h: 'Baat nahi karte.' }],
-    'white:knight': [{ file: 'bandicam 2026-12-02 18-41-00-699.mp3', t: 'Itami wo shiranu mono ni, hontou no heiwa wa wakaran.', sub: 'Those who do not know pain cannot understand true peace.', h: 'No pain, no peace.' }],
+    'white:king': [{ file: 'gunslinger_2.mp3', caps: [[0, 'I like the way you die, boy.']] }],
+    // gunslinger_1.mp3 is three phrases: "You gotta ask yourself [a question]." (0-1.2 s)  "Do I feel lucky?" (1.8-3 s)  ...  "Well, do ya, punk?" (5.3-6.9 s)
+    'black:king': [{ file: 'gunslinger_1.mp3', caps: [[0, 'You gotta ask yourself a question.'], [1.9, 'Do I feel lucky?'], [5.3, 'Well, do ya, punk?']] }],
+    'white:queen': [{ file: 'bandicam 2026-12-02 18-02-16-938.mp3', caps: [[0, "Isn't it past your bedtime?"]] }],
+    // three phrases: "Kneel." (.3 s)  "Beg your pardon?" (1.2 s)  "Kneel [before] your queen." (3.4 s)
+    'black:queen': [{ file: 'bandicam 2026-12-02 17-55-11-920.mp3', caps: [[.3, 'Kneel.'], [1.2, 'Beg your pardon?'], [3.4, 'Kneel before your queen.']] }],
+    // the line ends ~2.9 s and lands on the strike; 'Nani?!' (3.35-4.0 s) is a tail that plays through the hit, so the card stays up until it ends
+    'white:rook': [{ file: 'ronin_1.mp3', caps: [[0, 'Omae wa mou shindeiru...'], [3.35, 'Nani?!']], strike: 2.95 }],
+    // Tactical Shotgun Enforcer: heavy_gunman_1.mp3 holds two takes. Take 1 (0-4.3 s) is "Hasta la vista, baby." (spoken ~1.6-4.1 s; a low rack / mutter before it is not intelligible);
+    // take 2 (5.4-7 s) is a shotgun blast with no words (broadband, flat spectrum), so it has no caption. The rotation never repeats the last one.
+    'black:rook': [{ file: 'heavy_gunman_1.mp3', caps: [[1.5, 'Hasta la vista, baby.']], start: 0, end: 4.35, strike: 4.2 }, { file: 'heavy_gunman_1.mp3', start: 5.4 }],
+    // Chaotic Demo-Wildcard: speech 0-0.7 s, 1.2-2.0 s and 2.3-2.85 s; a short line waits a cold beat so it lands right on the shot
+    'black:knight': [{ file: 'spare_wolverine_1.mp3', caps: [[0, 'The beast gets angry.'], [1.1, 'You wanna shoot me?'], [2.3, 'Shoot me!']], start: 0, end: 2.95, strike: 2.85, lag: .5 }],
+    // spoken Hindi, written the way it sounds: "Botiya nochne wala geedarr, gala phaadne se sher nahi ban jaata." (a short syllable before "Botiya" is not clear)
+    'white:bishop': [{ file: 'bishop_2.mp3', caps: [[0, 'Botiya nochne wala geedarr, gala phaadne se sher nahi ban jaata.']] }],
+    'black:bishop': [{ file: 'bishop_1.mp3', caps: [[0, 'Hum kutton se baat nahi karte.']] }],
+    'white:knight': [{ file: 'bandicam 2026-12-02 18-41-00-699.mp3', caps: [[0, 'Itami wo shiranu mono ni, hontou no heiwa wa wakaran.']] }],
     'white:pawn': PAWN_LINES,   // both pawns share the same two cold lines; the rotation never repeats the last one
     'black:pawn': PAWN_LINES
   };
@@ -189,7 +199,7 @@
   // console self-test:  await VG.vox.selfTest()  -> loads every mapped clip and reports its timing (call after clicking the page so audio is unlocked)
   async function selfTest() {
     const rows = []; for (const [key, l] of Object.entries(CUSTOM_CAPTURE_CLIPS)) for (const c of l) { const d = await loadClip(c.file); const off = d ? (c.start != null ? c.start : Math.max(0, d.s - .12)) : 0, end = d ? Math.min(d.dur, c.end != null ? c.end : d.e + .18) : 0;
-      rows.push({ key, file: c.file, ok: !!d, duration: d ? +d.dur.toFixed(2) : 0, speech: d && d.segs, startOffset: +off.toFixed(2), endOffset: +end.toFixed(2), playLen: +(end - off).toFixed(2), strikeIn: d ? +((c.strike != null ? c.strike : d.e) - off).toFixed(2) : 0 }); }
+      rows.push({ key, file: c.file, captions: (c.caps || []).map(x => x[0] + 's: ' + x[1]), ok: !!d, duration: d ? +d.dur.toFixed(2) : 0, speech: d && d.segs, startOffset: +off.toFixed(2), endOffset: +end.toFixed(2), playLen: +(end - off).toFixed(2), strikeIn: d ? +((c.strike != null ? c.strike : d.e) - off).toFixed(2) : 0 }); }
     const k = K(); return { soundOn: AU.isOn(), audioContext: k && k.ctx ? k.ctx.state : 'none', synthVoicePath: 'removed', clips: rows };
   }
 
@@ -238,15 +248,19 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
 .vx-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}`;
     document.head.appendChild(s);
   }
-  function clearTag() { cancelAnimationFrame(tagRaf); clearTimeout(tagTimer); if (tag) { tag.remove(); tag = null; } }
+  let capTimers = [];
+  function dropTag() { cancelAnimationFrame(tagRaf); clearTimeout(tagTimer); if (tag) { tag.remove(); tag = null; } }   // removes the card only; the pending phrases of the same clip keep their timers
+  function clearTag() { capTimers.forEach(clearTimeout); capTimers = []; dropTag(); }   // a new clip or a cut: nothing of the old one may appear any more
   function showTag(A, V, line, life) {
-    const box = document.getElementById('stageBox'); if (!box) return; css(); clearTag();
+    const box = document.getElementById('stageBox'); if (!box) return; css(); dropTag();
     const el = document.createElement('div'), t = typeof line === 'string' ? line : line.t;
     el.className = 'vx-tag ' + (A && A.team === 'white' ? 'vx-white' : 'vx-black'); el.style.setProperty('--vx', V.col); el.setAttribute('aria-hidden', 'true');   // (the screen-reader copy is the #vx-live region)
     el.innerHTML = '<div class="vx-b"><i class="vx-i"></i><span class="vx-t"></span></div>'; el.querySelector('.vx-t').textContent = t;
     box.appendChild(el); tag = el; const live = document.getElementById('vx-live'); if (live) live.textContent = V.name + ': ' + t;
     tagTimer = setTimeout(() => fadeTag(el), life * 1000); return el;
   }
+  // swap the words on the card that is already showing (the next phrase of the same clip): no new pop, the text just changes
+  function setTagText(el, V, t) { if (tag !== el || !el.isConnected) return; el.querySelector('.vx-t').textContent = t; const live = document.getElementById('vx-live'); if (live) live.textContent = V.name + ': ' + t; }
   // a clean fade-out (and removal) of one callout
   function fadeTag(el) { if (tag !== el) return; clearTimeout(tagTimer); el.classList.add('out'); tagTimer = setTimeout(() => { if (tag === el) clearTag(); }, 220); }
 
@@ -268,9 +282,16 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
     const c = pool[pick(key + ':clip', pool.length)], data = await loadClip(c.file); if (my !== token) return 0;
     if (!data) { vlog('clip unavailable (' + c.file + ') - foley + badge only, no voice'); return 0; }
     const lag = c.lag || 0, r = playClip(c, data, .05 + lag, key); if (!r) return 0;   // lag: a short line waits a cold beat so it lands right before the kill
-    plan = { key, A, c, len: r.len, strikeIn: r.strikeIn + lag, t0: r.t0, c0: clock(), token: my, el: null, V };
-    if (c.t) { const show = () => { if (plan && plan.token === my && !plan.el) plan.el = showTag(A, V, { t: c.h || c.t }, r.len + .6); }; if (lag > 0) setTimeout(show, lag * 1000); else show(); }
-    // (the HUD card shows the short punchline h, popping in with the clip)
+    plan = { key, A, c, len: r.len, strikeIn: r.strikeIn + lag, t0: r.t0, c0: clock(), token: my, caps: !!(c.caps && c.caps.length), tail: false, el: null, V };
+    // captions: every phrase appears when it is spoken (seconds after this beat = the phrase's offset in the file - where playback began + the cold lag + the clip's 50 ms lead-in).
+    // The first phrase creates the HUD card; the next ones swap its text. Phrases that start after the strike form a "tail" that keeps the card up until the clip ends.
+    if (plan.caps) {
+      const life = r.len + lag + .35, startAt = at => Math.max(0, at - r.off) + lag + .05; let el = null;
+      c.caps.forEach(([at, text]) => {
+        if (at >= r.off + r.strikeIn - .05) plan.tail = true;
+        capTimers.push(setTimeout(() => { if (token !== my) return; if (!el) el = showTag(A, V, { t: text }, life); else setTagText(el, V, text); if (plan && plan.token === my) plan.el = el; }, startAt(at) * 1000));
+      });
+    }
     return Math.min(MAX_STANDOFF, r.strikeIn + lag + .05);
   }
   function impact(A, hs = .06) {
@@ -279,8 +300,8 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
     const badge = (live && live.c.badge) || V.badge || (sword ? '斬!' : 'BANG!');
     vlog('beat: IMPACT for', key, JSON.stringify(live ? { clipKey: key, triggerBeat: 'impact', voiceElapsed: +el_.toFixed(2), strikeAt: +live.strikeIn.toFixed(2), offBy: +(el_ - live.strikeIn).toFixed(2) + 's (+ = line ended before the strike, - = still speaking)', tailLeft: +Math.max(0, live.len - el_).toFixed(2), currentTime: +now.toFixed(3) } : { voice: 'none' }));
     if (AU.isOn()) { if (key === 'black:pawn') W.clack(.8, hs + .04); else if (sword) W.shing(.28, hs + .04); else if (A.team === 'black') { W.click(hs + .3); W.spur(.5, hs + .36); } W.sparkle(.45, hs + .1); }
-    if (live && live.el && live.el.isConnected) fadeTag(live.el);   // the punchline fades out right as the strike lands
-    else showTag(A, V, { t: badge }, .95);                           // a piece without a caption shows just its callout word on the HUD for a moment
+    if (live && live.caps) { if (!live.tail && live.el && live.el.isConnected) fadeTag(live.el); }   // the caption fades out right as the strike lands (a tail such as "Nani?!" keeps it up until the clip ends)
+    else showTag(A, V, { t: badge }, .95);                                                       // a take with no spoken words shows just its callout word on the HUD for a moment
     plan = null;
   }
   function setOn(v) {
