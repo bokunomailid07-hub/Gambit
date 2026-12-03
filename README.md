@@ -22,6 +22,10 @@ Without secrets, the workflow signs with a throwaway key, so the APK installs bu
 
 The workflow downloads Three.js at build time and bundles it, so the installed app works without a network connection (except the optional Google Fonts, which fall back to system fonts).
 
+## Player vs CPU campaign
+
+The game opens as **Player (White) vs CPU (Black)**; switch to **2 players** for hot-seat. The campaign has 30 levels, saved in the browser: Level *n* plays CPU Level *n* + 2, so Level 1 meets CPU Level 3 and Level 30 meets CPU Level 32. A win promotes you, a loss or draw replays the level, and beating Level 30 earns the Grandmaster / Champion banner. **Reset progress** (two clicks) starts again at Level 1. The CPU searches in a Web Worker so the page never freezes. Run `node tools/test_cpu.js`, `node tools/test_campaign.js` and `node tools/test_captions.js` for the logic tests.
+
 ## Controls
 
 Choose **Play chess**, click one of your pieces, then click a lit square. Drag to orbit the camera.
