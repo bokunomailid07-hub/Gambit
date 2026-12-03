@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="39%" r="75%"><stop offset="0" stop-color="#1b2540"/><stop offset="1" stop-color="#04060b"/></radialGradient>
+    <radialGradient id="em" cx="50%" cy="60%" r="41%"><stop offset="0" stop-color="#ff3a52" stop-opacity=".55"/><stop offset="1" stop-color="#ff3a52" stop-opacity="0"/></radialGradient>
+    <linearGradient id="st" x1="170" x2="342" y1="0" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#8fb4e8"/><stop offset=".45" stop-color="#f1f6ff"/><stop offset="1" stop-color="#7fa2d6"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/><rect width="512" height="512" fill="url(#em)"/>
+  <g fill="url(#st)">
+    <rect x="146" y="382" width="220" height="30" rx="8"/>
+    <path d="M166 382H346L326 338H186Z"/><path d="M186 338H326L314 206H198Z"/><rect x="174" y="186" width="164" height="22"/>
+    <path d="M174 104H208V190H238V104H272V190H304V104H338V190H174Z"/>
+  </g>
+  <rect x="246" y="236" width="20" height="46" rx="6" fill="#ff3a52"/>
+</svg>

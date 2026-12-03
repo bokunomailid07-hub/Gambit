@@ -28,7 +28,7 @@ jobs:
       - name: Collect the site files
         run: |
           mkdir _site
-          cp index.html _site/
+          cp index.html privacy.html _site/
           cp -r play _site/play
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5

@@ -123,8 +123,9 @@
     $('gNew').onclick = newGame; $('gUndo').onclick = undo; $('gFlip').onclick = () => { view = view === 'white' ? 'black' : 'white'; VG.scene.setView(view); };
     $('gSoundBtn').onclick = () => { $('bSound').click(); setTimeout(renderPanel, 50); };
     const cv = $('stage'); let down = null;
-    cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
-    cv.addEventListener('pointerup', e => { if (!active || !down) return; const d = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t; down = null; if (d > 6 || dt > 600) return; const c = choose(pickAll(e)); if (c) onCell(c[0], c[1]); });
+    // a tap = one pointer, short and nearly still (finger jitter on a phone is wider than a mouse's); a second finger (pinch) cancels it
+    cv.addEventListener('pointerdown', e => { down = e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+    cv.addEventListener('pointerup', e => { if (!e.isPrimary || !active || !down) return; const d = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t; down = null; if (d > (e.pointerType === 'touch' ? 14 : 6) || dt > 600) return; const c = choose(pickAll(e)); if (c) onCell(c[0], c[1]); });
     // load any position (FEN) to play from, e.g. a puzzle or an endgame
     const load = fen => { if (!active) enter(); gPromo.hidden = true; VG.scene.muster(view); st = CH.fromFEN(fen); keys = [CH.posKey(st)]; stack = []; sel = null; legal = []; sanList = []; cap = { w: [], b: [] }; last = null; over = false; busy = false; msg = ''; buildFrom(st); refresh(); };
     // rebuild every piece from the current position (used when the theme changes mid-game)

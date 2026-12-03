@@ -1,6 +1,9 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#04060b">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Void Gambit">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/svg+xml" href="icons/icon.svg"><link rel="icon" type="image/png" sizes="48x48" href="icons/favicon-48.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <title>Void Gambit</title>
 <meta name="claude:viewport-fit-sides" content="cover"><link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -32,7 +35,7 @@
   .tag.lumen i { background: var(--blue); box-shadow: 0 0 10px var(--blue); } .tag.umbra i { background: var(--red); box-shadow: 0 0 10px var(--red); }
 
   .stage { position: relative; aspect-ratio: 16 / 9; max-height: 78vh; width: 100%; border: 1px solid var(--line2); border-radius: 14px; overflow: hidden; background: #02030a; }
-  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; outline: none; }
   .stage canvas:active { cursor: grabbing; }
   .hud { position: absolute; left: 12px; right: 12px; top: 10px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; flex-wrap: wrap; }
   .chip { font: 500 11px/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; padding: 7px 10px; border-radius: 999px; background: rgba(4, 6, 12, .62); border: 1px solid var(--line); color: #c9d3ea; backdrop-filter: blur(6px); }
@@ -131,7 +134,19 @@
   .gcols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; } .gcols h4 { margin: 4px 0; font: 500 11px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--tc); }
   .gmoves { margin: 0; padding: 0; list-style: none; max-height: 150px; overflow: auto; font: 13px/1.6 var(--f-mono); color: #d3dbec; columns: 2; } .gcap { margin: 2px 0 10px; font-size: 20px; letter-spacing: 2px; min-height: 26px; }
   .gpromo { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(4, 5, 8, .82); border-radius: 12px; z-index: 5; } .gpromo[hidden] { display: none; } .pp { text-align: center; } .pp p { margin: 0 0 10px; font-weight: 600; } .pp .btn { margin: 4px; } .gl { font-size: 20px; }
-  @media (max-width: 640px) { .gcols { grid-template-columns: minmax(0, 1fr); } .gmoves { columns: 1; } }</style>
+  @media (max-width: 640px) { .gcols { grid-template-columns: minmax(0, 1fr); } .gmoves { columns: 1; } }
+  /* ---- phones and tablets: no pull-to-refresh / pinch-zoom / accidental selection, comfortable tap targets, a taller stage ---- */
+  html, body { overscroll-behavior-y: contain; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+  .stage, .stage *, .modebar, .seg, .btn, .gpanel .btn, .hud { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  button, .btn, select, .portrait figure, .seg button { touch-action: manipulation; }
+  html.touch .seg button, html.touch .btn, html.touch select { min-height: 44px; min-width: 44px; padding-top: 12px; padding-bottom: 12px; }
+  html.touch .modebar, html.touch .row, html.touch .grow { gap: 10px; }
+  html.touch .modebar { flex-wrap: wrap; }
+  html.touch .vx-tog { min-height: 44px; }
+  @media (max-width: 560px) { .stage { aspect-ratio: 1 / 1; max-height: 74dvh; } .hud { left: 8px; right: 8px; top: 8px; } .chip { padding: 6px 8px; font-size: 10px; } }
+  @media (orientation: landscape) and (max-height: 520px) { .stage { aspect-ratio: auto; height: calc(100dvh - 20px); max-height: none; } header.top { padding-block: 12px 8px; } }
+  @supports not (height: 100dvh) { @media (orientation: landscape) and (max-height: 520px) { .stage { height: calc(100vh - 20px); } } }
+</style>
 
 <div class="wrap team-white" id="app">
   <header class="top">
@@ -237,7 +252,7 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/SkeletonUtils.js"></script>
 <!-- every local script is an ES module so they load in this order: audio, stone statues (js/statues.js), scene, sequencer, stone shatter (js/shatter_fx.js), choreography (moves.js), info, then boot -->
-<script type="module" src="audio.js?v=99"></script><script type="module" src="audio_stone.js?v=1"></script><script type="module" src="audio_western.js?v=115"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=7"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=100"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=116"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/game.js?v=98"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/themes.js?v=102"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=4"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
+<script src="mobile.js?v=2"></script><script type="module" src="audio.js?v=99"></script><script type="module" src="audio_stone.js?v=1"></script><script type="module" src="audio_western.js?v=115"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=7"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=101"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=116"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/game.js?v=99"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/themes.js?v=102"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=4"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
 <script>
 (function () {
   const TYPES = ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn'];

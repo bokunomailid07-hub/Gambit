@@ -35,8 +35,9 @@
     fragmentShader: 'uniform sampler2D tDiffuse; uniform float exposure; varying vec2 vUv; float aces1(float x){ const float a=2.51,b=.03,c=2.43,d=.59,e=.14; return clamp((x*(a*x+b))/(x*(c*x+d)+e),0.,1.); } void main(){ vec3 c=texture2D(tDiffuse,vUv).rgb*exposure; float l=max(dot(c,vec3(.2126,.7152,.0722)),1e-4); vec3 m=clamp(c*(aces1(l)/l),0.,1.); m=pow(m,vec3(1./2.2)); vec2 q=vUv-.5; m*=1.-dot(q,q)*1.15; gl_FragColor=vec4(m,1.); }'
   };
   function init(cv) {
-    canvas = cv; renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.outputEncoding = T.sRGBEncoding; renderer.autoClear = false;
+    const phone = !!(VG.ThemeRuntime && VG.ThemeRuntime.profile.mobile);
+    canvas = cv; renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.25 : 2));   // phones render at most 1.25x: smooth frames, no overheating
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = phone ? T.PCFShadowMap : T.PCFSoftShadowMap; renderer.outputEncoding = T.sRGBEncoding; renderer.autoClear = false;
     scene = new T.Scene(); camera = new T.PerspectiveCamera(36, 16 / 9, .1, 200); fxGroup = new T.Group(); scene.add(fxGroup);
     envTex = makeEnv(renderer); scene.environment = envTex; scene.environmentIntensity = 1;
     const n0 = scene.children.length;
@@ -49,9 +50,16 @@
     VG.theme && VG.theme.attach({ scene, bgScene, renderer, composer, bloom, S, stoneObjs, hl: hlGroup, fx: fxGroup });
     resize(); new ResizeObserver(resize).observe(canvas.parentElement || canvas); window.addEventListener('resize', resize);
     let lx = 0, ly = 0;
-    canvas.addEventListener('pointerdown', e => { orb.drag = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
-    canvas.addEventListener('pointermove', e => { if (!orb.drag) return; orb.uAz -= (e.clientX - lx) * .0065; orb.uEl = clamp(orb.uEl + (e.clientY - ly) * .004, -.5, .55); lx = e.clientX; ly = e.clientY; });
-    const up = () => { orb.drag = false; }; canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+    // touch: one finger orbits, two fingers pinch to zoom (a second pointer cancels the orbit), lifting one finger of a pinch hands the orbit to the other
+    const ptrs = new Map(); let pinch = 0; const span = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    canvas.addEventListener('pointerdown', e => { ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptrs.size === 2) { pinch = span(); orb.drag = false; } else if (ptrs.size === 1) { orb.drag = true; lx = e.clientX; ly = e.clientY; } try { canvas.setPointerCapture(e.pointerId); } catch (_) { } });
+    canvas.addEventListener('pointermove', e => {
+      const p = ptrs.get(e.pointerId); if (p) { p.x = e.clientX; p.y = e.clientY; }
+      if (ptrs.size === 2) { const d = span(); orb.uR = clamp((orb.uR || 0) - (d - pinch) * .014, -3, 5); pinch = d; return; }
+      if (!orb.drag) return; orb.uAz -= (e.clientX - lx) * .0065; orb.uEl = clamp(orb.uEl + (e.clientY - ly) * .004, -.5, .55); lx = e.clientX; ly = e.clientY;
+    });
+    const up = e => { ptrs.delete(e.pointerId); if (ptrs.size === 1) { const r = [...ptrs.values()][0]; orb.drag = true; lx = r.x; ly = r.y; } else orb.drag = false; };
+    canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
     canvas.addEventListener('dblclick', () => { orb.uAz = 0; orb.uEl = 0; });
     canvas.addEventListener('wheel', e => { e.preventDefault(); orb.uR = clamp((orb.uR || 0) + e.deltaY * .004, -3, 5); }, { passive: false });
     S.ready = true; requestAnimationFrame(frame);
