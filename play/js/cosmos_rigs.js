@@ -18,38 +18,46 @@
   /* ======================================================= palette ======================================================= */
   const PAL = {
     white: { iv: '#ebe6d9', ivS: '#cdc5b3', suit: '#1d3a40', suitD: '#122429', joint: '#28343b', gold: '#d6b25a', bronze: '#8a6a3a', skin: '#e9c7ab', hair: '#a9f5e2', visor: '#062027',
-      core: '#00f0ff', mint: '#80ffdb', rim: '#86fbff', fx: '#00f0ff', fx2: '#80ffdb', name: 'Astral Symbionts' },
+      core: '#00f0ff', mint: '#80ffdb', rim: '#00f0ff', fx: '#00f0ff', fx2: '#80ffdb', name: 'Astral Symbionts' },
     black: { iv: '#2c2338', ivS: '#1a1424', suit: '#3c1462', suitD: '#22113a', joint: '#140d1c', gold: '#4a1c74', bronze: '#2e1642', skin: '#1c1424', hair: '#3c1462', visor: '#050308',
-      core: '#ff007f', mint: '#b21cff', rim: '#d0479a', fx: '#ff007f', fx2: '#9e00ff', name: 'Abyssal Parasites' }
+      core: '#ff007f', mint: '#b21cff', rim: '#ff007f', fx: '#ff007f', fx2: '#9e00ff', name: 'Abyssal Parasites' }
   };
 
   /* ======================================================= materials ======================================================= */
-  const U = { rimK: { value: 1 }, rim: { white: { value: new T.Color(PAL.white.rim) }, black: { value: new T.Color(PAL.black.rim) } }, ink: { value: .011 } };
-  let RAMP = null;
-  const ramp = () => { if (RAMP) return RAMP; const d = new Uint8Array([64, 64, 64, 255, 150, 150, 150, 255, 255, 255, 255, 255]); RAMP = new T.DataTexture(d, 3, 1, T.RGBAFormat); RAMP.minFilter = RAMP.magFilter = T.NearestFilter; RAMP.generateMipmaps = false; RAMP.needsUpdate = true; return RAMP; };
-  const RIM = '\n{ float cxR = 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0); totalEmissiveRadiance += uRimCol * smoothstep(0.5, 0.74, cxR) * uRimK; }';
+  // rim = the pure team accent (#00F0FF / #FF007F); ink = outline width in drawing-buffer pixels (kept constant on screen by extruding in clip space), inkRes = 2 / buffer size
+  const U = { rimK: { value: 1 }, rim: { white: { value: new T.Color(PAL.white.rim) }, black: { value: new T.Color(PAL.black.rim) } }, ink: { value: 1.6 }, inkRes: { value: new T.Vector2(1 / 640, 1 / 360) } };
+  /* 3-step cel ramps (NearestFilter = hard bands). The ramp is the diffuse irradiance, so its tint colours the shadow bands: cool grey-cyan under the White ivory
+     (and a lit step below 1 so alabaster never clips to flat white), violet under the Black obsidian. */
+  const RAMPS = {}, RAMP_RGB = { white: [[78, 96, 118], [176, 194, 206], [236, 238, 240]], black: [[52, 34, 78], [138, 108, 166], [255, 246, 255]] };
+  const ramp = team => { if (RAMPS[team]) return RAMPS[team]; const d = new Uint8Array(12); RAMP_RGB[team].forEach((c, i) => { d.set([c[0], c[1], c[2], 255], i * 4); }); const t = new T.DataTexture(d, 3, 1, T.RGBAFormat); t.minFilter = t.magFilter = T.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return (RAMPS[team] = t); };
+  // Fresnel rim: a crisp band on the silhouette, strongest where the surface turns away from the camera; added as emissive so it holds in shadow and feeds the bloom a little
+  const RIM = '\n{ float cxR = 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0); totalEmissiveRadiance += uRimCol * (smoothstep(0.52, 0.72, cxR) * 0.85 + pow(cxR, 4.0) * 0.35) * uRimK; }';
   const DISS_V = ['#include <common>', '#include <common>\nvarying vec3 vCxP;'], DISS_V2 = ['#include <begin_vertex>', '#include <begin_vertex>\nvCxP = position;'];
   const DISS_F = '#include <common>\nvarying vec3 vCxP; uniform float uDiss; uniform float uDH; uniform vec3 uDCol;\nfloat cxH(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }\n';
   const DISS_CUT = '\nfloat cxN = cxH(floor(vCxP * 26.0)) * .6 + cxH(floor(vCxP * 7.0)) * .4; float cxTh = mix(cxN, 1.0 - clamp(vCxP.y / uDH, 0.0, 1.0), .42); if (cxTh < uDiss * 1.08) discard; float cxE = (1.0 - smoothstep(0.0, .075, cxTh - uDiss * 1.08)) * step(.001, uDiss);';
   function bodyMat(team, diss) {
-    const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp() }); m.name = 'cx_body';
+    const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp(team) }); m.name = 'cx_body';
     m.onBeforeCompile = sh => {
       sh.uniforms.uRimCol = U.rim[team]; sh.uniforms.uRimK = U.rimK;
       let f = sh.fragmentShader.replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimK;');
       if (diss) { Object.assign(sh.uniforms, diss); sh.vertexShader = sh.vertexShader.replace(...DISS_V).replace(...DISS_V2); f = f.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT); }
       sh.fragmentShader = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + RIM + (diss ? '\ntotalEmissiveRadiance += uDCol * cxE * 4.0;' : ''));
     };
-    m.customProgramCacheKey = () => (diss ? 'cxBodyD' : 'cxBody'); return m;
+    m.customProgramCacheKey = () => (diss ? 'cxBodyD' : 'cxBody') + team; return m;
   }
   function glowMat(diss) {
     const m = new T.MeshBasicMaterial({ vertexColors: true }); m.name = 'cx_glow';
     if (diss) { m.onBeforeCompile = sh => { Object.assign(sh.uniforms, diss); sh.vertexShader = sh.vertexShader.replace(...DISS_V).replace(...DISS_V2); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', DISS_F).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT).replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb += uDCol * cxE * 3.0;'); }; m.customProgramCacheKey = () => 'cxGlowD'; }
     return m;
   }
+  /* inverted-hull ink: back faces pushed out along the skinned normal in CLIP space, so the line is the same width in pixels near and far (an anime cel line, not a
+     shell that grows with distance); a hair of world-space push keeps it from z-fighting with the body. Needs transformedNormal, which MeshBasic has when skinned. */
+  const INK_V = '\n{ vec3 cxTN = transformedNormal;\n#ifdef FLIP_SIDED\ncxTN = -cxTN;\n#endif\nvec4 cxN = projectionMatrix * vec4(cxTN, 0.0); vec2 cxD = cxN.xy / max(length(cxN.xy), 1e-5); gl_Position.xy += cxD * uInk * uInkRes * gl_Position.w; gl_Position.z += 0.0004 * gl_Position.w; }';
   function inkMat(diss) {
-    const m = new T.MeshBasicMaterial({ color: '#04030a', side: T.BackSide }); m.name = 'ink';
+    const m = new T.MeshBasicMaterial({ color: '#05030c', side: T.BackSide }); m.name = 'ink';
     m.onBeforeCompile = sh => {
-      sh.uniforms.uInk = U.ink; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uInk;' + (diss ? '\nvarying vec3 vCxP;' : '')).replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normal * uInk;' + (diss ? '\nvCxP = position;' : ''));
+      sh.uniforms.uInk = U.ink; sh.uniforms.uInkRes = U.inkRes;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uInk; uniform vec2 uInkRes;' + (diss ? '\nvarying vec3 vCxP;' : '')).replace('#include <begin_vertex>', '#include <begin_vertex>' + (diss ? '\nvCxP = position;' : '')).replace('#include <project_vertex>', '#include <project_vertex>' + INK_V);
       if (diss) { Object.assign(sh.uniforms, diss); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', DISS_F).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT); }
     };
     m.customProgramCacheKey = () => (diss ? 'cxInkD' : 'cxInk'); return m;
@@ -59,31 +67,60 @@
 
   /* ======================================================= geometry kit ======================================================= */
   const V = (x, y, z) => new T.Vector3(x, y, z);
+  /* Geometry detail. DET scales every curved primitive's segment count: 1.5x on desktop (rings, halos, staffs and armour curves land at 24-72 segments), 0.85x on phones (the ink outline is on there too, so the base mesh is kept light). Decided when an archetype is first baked (templates are cached for the session). Cones, octahedra and
+     icosahedra stay faceted on purpose: they are the crystals, claws and spikes. */
+  let DET = 1.5;
+  const sg = (n, min = 3) => Math.max(min, Math.round(n * DET));
+  const smoothN = g => { g.deleteAttribute('uv'); g.deleteAttribute('normal'); const m = BGU.mergeVertices(g, 1e-5); g.dispose(); m.computeVertexNormals(); return m; };
+  /* Rounded box: a subdivided cube whose vertices are pulled onto (inner box + radius r). The grid is spaced so the c outer rows of each face cover the rounding,
+     which keeps the count low: c = 1 is 108 triangles, c = 2 300. Normals are the analytic rounding direction, so the cel bands follow the bevel and
+     the ink hull has no cracks at the corners. Hair-thin parts (glow lines) stay plain boxes. */
+  function rbox(w, h, d, rf = .24) {
+    const mn = Math.min(w, h, d), mx = Math.max(w, h, d); if (mn < .006) return new T.BoxGeometry(w, h, d);
+    const c = mx < .06 || DET < 1.3 ? 1 : 2, n = c * 2 + 1, r = mn * rf, hx = [w / 2, h / 2, d / 2], g = new T.BoxGeometry(1, 1, 1, n, n, n), pos = g.attributes.position, nor = g.attributes.normal;
+    const lin = (t, hh) => { const i = Math.round((t + .5) * n); return i <= c ? -hh + r * (i / c) : i >= n - c ? hh - r * ((n - i) / c) : 0; };
+    const P = [0, 0, 0], I = [0, 0, 0], O = [0, 0, 0];
+    for (let v = 0; v < pos.count; v++) {
+      P[0] = lin(pos.getX(v), hx[0]); P[1] = lin(pos.getY(v), hx[1]); P[2] = lin(pos.getZ(v), hx[2]);
+      for (let a = 0; a < 3; a++) { const lim = hx[a] - r; I[a] = P[a] < -lim ? -lim : P[a] > lim ? lim : P[a]; O[a] = P[a] - I[a]; }
+      let L = Math.hypot(O[0], O[1], O[2]); if (L < 1e-9) { O[0] = nor.getX(v); O[1] = nor.getY(v); O[2] = nor.getZ(v); L = 1; }
+      const nx = O[0] / L, ny = O[1] / L, nz = O[2] / L; pos.setXYZ(v, I[0] + nx * r, I[1] + ny * r, I[2] + nz * r); nor.setXYZ(v, nx, ny, nz);
+    }
+    return g;
+  }
   const G = {
-    box: (w, h, d) => new T.BoxGeometry(w, h, d),
-    sph: (r, ws = 14, hs = 10, ps, pl, ts, tl) => new T.SphereGeometry(r, ws, hs, ps || 0, pl || TAU, ts || 0, tl || PI),
-    cyl: (rt, rb, h, s = 12, open) => new T.CylinderGeometry(rt, rb, h, s, 1, !!open),
+    box: rbox,
+    sph: (r, ws = 14, hs = 10, ps, pl, ts, tl) => new T.SphereGeometry(r, sg(ws), Math.max(4, Math.round(hs * Math.min(DET, 1.3))), ps || 0, pl || TAU, ts || 0, tl || PI),   // height rings grow slower than the width: triangles scale with both
+    cyl: (rt, rb, h, s = 12, open) => new T.CylinderGeometry(rt, rb, h, sg(s), 1, !!open),
     // the back half of a flared open cylinder (capes, mantles): faces -z, both sides drawn by a thin double layer
-    shell: (rt, rb, h, arc = PI * 1.1, s = 12) => { const a = new T.CylinderGeometry(rt, rb, h, s, 1, true, PI - arc / 2, arc), b = new T.CylinderGeometry(rt * .96, rb * .96, h, s, 1, true, PI - arc / 2, arc); b.index.array.reverse(); const m = BGU.mergeBufferGeometries([a, b]); a.dispose(); b.dispose(); return m; },
-    cone: (r, h, s = 8) => new T.ConeGeometry(r, h, s),
-    tor: (R, r, rs = 6, ts = 28, arc = TAU) => new T.TorusGeometry(R, r, rs, ts, arc),
-    cap: (r, l, rs = 10) => new T.CapsuleGeometry(r, l, 3, rs),
-    oct: r => new T.OctahedronGeometry(r, 0),
-    ico: (r, d = 0) => new T.IcosahedronGeometry(r, d),
-    lathe: (pts, seg = 16) => new T.LatheGeometry(pts.map(p => new T.Vector2(p[0], p[1])), seg),
-    // a tapered tube along a Catmull-Rom path (horns, tails, scythes, antlers, tendrils, ribbons)
-    tube(pts, r, seg = 14, rs = 6, taper = .15) {
-      const cv = new T.CatmullRomCurve3(pts.map(p => V(p[0], p[1], p[2]))), g = new T.TubeGeometry(cv, seg, r, rs, false), pos = g.attributes.position, c = V(0, 0, 0), v = V(0, 0, 0);
-      for (let i = 0; i <= seg; i++) { cv.getPointAt(i / seg, c); const f = 1 + (taper - 1) * (i / seg); for (let j = 0; j <= rs; j++) { const n = i * (rs + 1) + j; v.fromBufferAttribute(pos, n).sub(c).multiplyScalar(f).add(c); pos.setXYZ(n, v.x, v.y, v.z); } }
+    shell: (rt, rb, h, arc = PI * 1.1, s = 12) => { const a = new T.CylinderGeometry(rt, rb, h, sg(s), 2, true, PI - arc / 2, arc), b = new T.CylinderGeometry(rt * .96, rb * .96, h, sg(s), 2, true, PI - arc / 2, arc); b.index.array.reverse(); const m = BGU.mergeBufferGeometries([a, b]); a.dispose(); b.dispose(); return m; },
+    // a curved cloth / armour panel: a thin rounded slab bent around the body (edges swept forward by `curve`) so capes, scarves and tassets read as cloth, not boards
+    panel(w, h, th, curve = .5, rf = .4) {
+      const g = new T.BoxGeometry(w, h, th, sg(5), 2, 1), pos = g.attributes.position;
+      for (let v = 0; v < pos.count; v++) { const x = pos.getX(v), f = (2 * x / w); pos.setZ(v, pos.getZ(v) + curve * f * f * w * .3); const y = pos.getY(v); if (y < 0) pos.setX(v, x * (1 + rf * .3 * (-y / h))); }
       g.computeVertexNormals(); return g;
     },
-    // a flat blade / shard / wing outline (x,y points, blade along +y), extruded thin and centred on z
+    cone: (r, h, s = 8) => new T.ConeGeometry(r, h, s),
+    tor: (R, r, rs = 6, ts = 28, arc = TAU) => new T.TorusGeometry(R, r, sg(rs), sg(ts, 12), arc),
+    cap: (r, l, rs = 10) => new T.CapsuleGeometry(r, l, Math.max(3, Math.round(3 * DET * .75)), sg(rs)),
+    oct: r => new T.OctahedronGeometry(r, 0),
+    ico: (r, d = 0) => new T.IcosahedronGeometry(r, d),
+    // lathe through a Catmull-Rom spline of the profile: a 5-point torso becomes a smooth sculpted form instead of stacked cones
+    lathe: (pts, seg = 16) => { const sp = new T.SplineCurve(pts.map(p => new T.Vector2(p[0], p[1]))), q = sp.getPoints(Math.max(pts.length * Math.round(2 * DET), 6)); q.forEach(v => { if (v.x < 0) v.x = 0; }); return smoothN(new T.LatheGeometry(q, sg(seg))); },
+    // a tapered tube along a Catmull-Rom path (horns, tails, scythes, antlers, tendrils, ribbons)
+    tube(pts, r, seg = 14, rs = 6, taper = .15) {
+      seg = sg(seg); rs = sg(rs);
+      const cv = new T.CatmullRomCurve3(pts.map(p => V(p[0], p[1], p[2]))), g = new T.TubeGeometry(cv, seg, r, rs, false), pos = g.attributes.position, c = V(0, 0, 0), v = V(0, 0, 0);
+      for (let i = 0; i <= seg; i++) { cv.getPointAt(i / seg, c); const f = 1 + (taper - 1) * (i / seg); for (let j = 0; j <= rs; j++) { const n = i * (rs + 1) + j; v.fromBufferAttribute(pos, n).sub(c).multiplyScalar(f).add(c); pos.setXYZ(n, v.x, v.y, v.z); } }
+      return smoothN(g);
+    },
+    // a flat blade / shard / wing outline (x,y points, blade along +y), extruded thin with a two-step bevel and centred on z
     blade(pts, th) {
       const s = new T.Shape(); s.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]); s.closePath();
-      const g = new T.ExtrudeGeometry(s, { depth: th, bevelEnabled: true, bevelThickness: th * .45, bevelSize: th * .5, bevelSegments: 1, curveSegments: 4 }); g.translate(0, 0, -th / 2); return g;
+      const g = new T.ExtrudeGeometry(s, { depth: th, bevelEnabled: true, bevelThickness: th * .45, bevelSize: th * .5, bevelSegments: DET >= 2 ? 2 : 1, curveSegments: 4 }); g.translate(0, 0, -th / 2); return g;
     },
     // a helix ribbon (the Nova glaive's solar ribbon, gravity coils)
-    helix(r, h, turns, w, y0 = 0) { const pts = []; for (let i = 0; i <= turns * 10; i++) { const a = i / 10 * TAU; pts.push([Math.cos(a) * r, y0 + h * i / (turns * 10), Math.sin(a) * r]); } return G.tube(pts, w, turns * 22, 5, 1); }
+    helix(r, h, turns, w, y0 = 0) { const pts = []; for (let i = 0; i <= turns * 10; i++) { const a = i / 10 * TAU; pts.push([Math.cos(a) * r, y0 + h * i / (turns * 10), Math.sin(a) * r]); } return G.tube(pts, w, turns * 22 / DET, 5, 1); }
   };
   const IDX = n => { const a = new (n > 65535 ? Uint32Array : Uint16Array)(n); for (let i = 0; i < n; i++) a[i] = i; return new T.BufferAttribute(a, 1); };
   function clean(g) {
@@ -94,20 +131,25 @@
 
   /* a Kit collects bones + parts for one archetype, then bakes them into shared skinned geometry */
   function Kit(H, team) {
-    const P = PAL[team], bones = [], by = {}, parts = { b: [], g: [] }, refs = {}, meta = { chains: [], spin: [], orbit: [] };
+    const P = PAL[team], bones = [], by = {}, parts = { b: [], g: [] }, refs = {}, meta = { chains: [], spin: [], orbit: [] }, halos = [], hcand = [];
     const k = {
       H, team, P, u: n => n * H, by, meta, refs,
       bone(name, parent, x, y, z, rx = 0, ry = 0, rz = 0) { const b = new T.Bone(); b.name = name; b.position.set(x, y, z); b.rotation.set(rx, ry, rz); if (parent) by[parent].add(b); b.userData.i = bones.length; bones.push(b); by[name] = b; return b; },
       // part(bone, geometry, 'b' | 'g', colour, [x,y,z], [rx,ry,rz], [sx,sy,sz] | s, glowK)
       part(bone, geo, mat, col, p, r, s, gk) {
         _p.set(...(p || [0, 0, 0])); _q.setFromEuler(_e.set(...(r || [0, 0, 0]))); if (typeof s === 'number') _s.setScalar(s); else _s.set(...(s || [1, 1, 1]));
-        geo = clean(geo); geo.applyMatrix4(_m.compose(_p, _q, _s)); parts[mat].push({ bone: by[bone], geo, col: _c.set(col).multiplyScalar(mat === 'g' ? (gk || 2.4) : 1).clone() }); return k;
+        geo = clean(geo); geo.applyMatrix4(_m.compose(_p, _q, _s)); parts[mat].push({ bone: by[bone], geo, col: _c.set(col).multiplyScalar(mat === 'g' ? (gk || 2.4) : 1).clone() });
+        // bright cores (eyes, chest cores, gems) become halo candidates: the biggest few per archetype get a soft additive glow sprite
+        if (mat === 'g' && (gk || 2.4) >= 2.8) { geo.computeBoundingSphere(); const bs = geo.boundingSphere; if (bs.radius > H * .006) hcand.push({ bone, p: [bs.center.x, bs.center.y, bs.center.z], col, size: Math.max(bs.radius * 5, H * .05) }); }
+        return k;
       },
       b(bone, geo, col, p, r, s) { return k.part(bone, geo, 'b', col, p, r, s); },
       g(bone, geo, col, gk, p, r, s) { return k.part(bone, geo, 'g', col, p, r, s, gk); },
       ref(name, bone, p, r, len) { refs[name] = { bone, p: p || [0, 0, 0], r: r || [0, 0, 0], len: len || 0 }; return k; },
       chain(names, o) { meta.chains.push(Object.assign({ names, amp: .25, freq: 2.2, drag: .45, axis: 'x', sign: 1 }, o)); return k; },
       spin(name, axis, speed) { meta.spin.push({ name, axis, speed }); return k; },
+      // an explicit glow halo (weapon tips, the Juggernaut's micro black hole): size = world diameter of the soft sprite
+      halo(bone, p, col, size) { halos.push({ bone, p: p || [0, 0, 0], col, size }); return k; },
       bake() {
         bones[0].updateMatrixWorld(true); const out = {};
         ['b', 'g'].forEach(mk => {
@@ -119,7 +161,9 @@
           });
           const m = BGU.mergeBufferGeometries(geos, false); geos.forEach(g => g.dispose()); m.computeBoundingSphere(); m.boundingSphere.radius *= 1.6; m.computeBoundingBox(); out[mk] = m;
         });
-        return { H, team, geo: out, defs: bones.map(b => ({ n: b.name, parent: b.parent && b.parent.isBone ? b.parent.userData.i : -1, p: b.position.clone(), r: b.rotation.clone() })), refs, meta };
+        hcand.sort((a, b) => b.size - a.size); const hl = halos.concat(hcand.slice(0, Math.max(0, 5 - halos.length)));
+        const wp = bones.map(b => b.getWorldPosition(new T.Vector3()));
+        return { H, team, geo: out, wp, halos: hl.map(h => ({ bone: h.bone, p: h.p, col: new T.Color(h.col), size: h.size })), defs: bones.map(b => ({ n: b.name, parent: b.parent && b.parent.isBone ? b.parent.userData.i : -1, p: b.position.clone(), r: b.rotation.clone() })), refs, meta };
       }
     };
     return k;
@@ -286,7 +330,7 @@
     k.g('wR', G.blade([[0, 0], [u(.012), u(.05)], [u(.008), u(.15)], [-u(.004), u(.24)], [-u(.01), u(.1)]], u(.01)), P.mint, 3.2, [0, u(.71), u(.001)]);
     k.g('wR', G.tube([[u(.02), u(.62), 0], [u(.05), u(.72), u(.01)], [u(.02), u(.84), 0], [u(.04), u(.92), 0]], u(.004), 12, 4, .4), P.gold, 1.6);
     k.b('wR', G.cone(u(.01), u(.06), 6), P.gold, [0, -u(.47), 0], [PI, 0, 0]); k.g('wR', G.oct(u(.008)), P.core, 2.6, [0, -u(.44), 0], 0, [1, 1.6, 1]);
-    k.ref('blade', 'wR', [0, u(.69), 0], [0, 0, PI / 2], u(.3)); k.ref('tip', 'wR', [0, u(.98), 0]);
+    k.ref('blade', 'wR', [0, u(.69), 0], [0, 0, PI / 2], u(.3)); k.ref('tip', 'wR', [0, u(.98), 0]); k.halo('wR', [0, u(.98), 0], P.core, u(.16));
   } };
 
   /* ----- BLACK QUEEN · Eclipse Empress (sheet 2): six-armed obsidian monarch, horned crown + halo ring, magenta-veined chitin, spiked pauldrons,
@@ -366,7 +410,7 @@
     k.b('head', G.box(u(.012), u(.03), u(.07)), P.iv, [0, u(.1), 0]);
     // the scarf: a collar wrap + two streaming tails
     k.g('neck', G.tor(u(.045), u(.016), 6, 18), P.mint, 1.5, [0, u(.0), 0], [PI / 2 + .15, 0, 0], [1, 1, 1.6]);
-    [1, -1].forEach(s => clothChain(k, 'scf' + (s > 0 ? 'L' : 'R') + '_', 'neck', 3, [s * u(.02), u(.0), -u(.04)], u(.09), (nm, i) => k.g(nm, G.box(u(.06 - i * .01), u(.12), u(.005)), P.mint, 1.7 - i * .2, [0, -u(.06), 0], [0, 0, s * .1]), { amp: .3, drag: .9, rx: 1.2 + (s > 0 ? 0 : .15), bend: .1, freq: 3.2 }));
+    [1, -1].forEach(s => clothChain(k, 'scf' + (s > 0 ? 'L' : 'R') + '_', 'neck', 3, [s * u(.02), u(.0), -u(.04)], u(.09), (nm, i) => k.g(nm, G.panel(u(.06 - i * .01), u(.12), u(.005), .25), P.mint, 1.7 - i * .2, [0, -u(.06), 0], [0, 0, s * .1]), { amp: .3, drag: .9, rx: 1.2 + (s > 0 ? 0 : .15), bend: .1, freq: 3.2 }));
     // arms: shoulder shells, segmented vambraces, mantis-arc blades
     ['L', 'R'].forEach((S, j) => {
       const s = j ? -1 : 1;
@@ -496,11 +540,11 @@
     [1, -1].forEach(s => { k.b('chest', G.box(u(.09), u(.035), u(.13)), P.iv, [s * u(.09), u(.15), 0], [0, 0, s * .3]); k.b('chest', G.box(u(.09), u(.012), u(.13)), P.gold, [s * u(.1), u(.13), 0], [0, 0, s * .3]); });
     k.b('head', G.sph(u(.05), 14, 12), P.skin, [0, u(.045), u(.004)], 0, [.85, 1, .92]); k.b('head', G.sph(u(.062), 16, 12, 0, TAU, 0, PI * .6), P.iv, [0, u(.045), -u(.012)]); k.g('head', G.box(u(.06), u(.01), u(.008)), P.core, 2.8, [0, u(.052), u(.046)]);
     k.b('head', G.cyl(u(.045), u(.055), u(.03), 8), P.gold, [0, u(.1), 0]); for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; k.g('head', G.cone(u(.008), u(.03), 4), P.core, 2.6, [Math.sin(a) * u(.048), u(.125), Math.cos(a) * u(.048)]); }
-    clothChain(k, 'cape', 'chest', 3, [0, u(.14), -u(.06)], u(.16), (nm, i) => k.b(nm, G.box(u(.22 + i * .04), u(.17), u(.01)), i ? P.iv : P.ivS, [0, -u(.08), 0]), { amp: .12, drag: .4, rx: .12, bend: .05 });
+    clothChain(k, 'cape', 'chest', 3, [0, u(.14), -u(.06)], u(.16), (nm, i) => k.b(nm, G.panel(u(.22 + i * .04), u(.17), u(.012), .55 + i * .1), i ? P.iv : P.ivS, [0, -u(.08), 0]), { amp: .12, drag: .4, rx: .12, bend: .05 });
     k.bone('astro', 'head', 0, u(.05), -u(.1)); k.g('astro', G.tor(u(.15), u(.006), 4, 48), P.gold, 2, 0, [0, 0, 0]); k.g('astro', G.tor(u(.12), u(.005), 4, 40), P.core, 2.6, 0, [0, PI / 2, 0]); k.g('astro', G.tor(u(.1), u(.004), 4, 40), P.mint, 2.4, 0, [PI / 2, .5, 0]); k.g('astro', G.sph(u(.02), 8, 6), P.core, 3.2); k.spin('astro', 'z', .35);
     ['L', 'R'].forEach((S, j) => { const s = j ? -1 : 1; limb(k, 'u' + S, u(.16), u(.03), u(.026), P.iv); k.b('u' + S, G.sph(u(.04), 10, 8), P.gold, [s * u(.01), u(.01), 0]); joint(k, 'f' + S, u(.025), P.suit); k.b('f' + S, G.cyl(u(.03), u(.055), u(.14), 10, true), P.iv, [0, -u(.07), 0]); k.b('h' + S, G.box(u(.035), u(.045), u(.022)), P.suitD, [0, -u(.02), 0]); });
     k.bone('wR', 'hR', 0, -u(.025), u(.005)); k.b('wR', G.cyl(u(.011), u(.011), u(1.15), 8), P.gold, [0, u(.12), 0]); k.b('wR', G.tor(u(.04), u(.006), 6, 24), P.gold, [0, u(.72), 0]); k.g('wR', G.tor(u(.055), u(.004), 4, 24), P.core, 2.4, [0, u(.72), 0], [PI / 2, 0, 0]); k.g('wR', G.oct(u(.03)), P.core, 3.2, [0, u(.72), 0], 0, [1, 1.4, 1]); k.b('wR', G.cone(u(.012), u(.05), 6), P.gold, [0, -u(.46), 0], [PI, 0, 0]);
-    k.ref('blade', 'wR', [0, u(.6), 0], [0, 0, PI / 2], u(.15)); k.ref('tip', 'wR', [0, u(.72), 0]);
+    k.ref('blade', 'wR', [0, u(.6), 0], [0, 0, PI / 2], u(.15)); k.ref('tip', 'wR', [0, u(.72), 0]); k.halo('wR', [0, u(.72), 0], P.core, u(.16));
   } };
   /* BLACK PAWN · Void Mite: a four-eyed chitinous skitterer with plasma mandibles on six segmented legs */
   ARCH['black:pawn'] = { H: .72, style: 'mite', loco: 'skitter', build(k) {
@@ -527,9 +571,9 @@
     const u = k.u, P = k.P, o = { leg: .42, th: .18, sh: .18, hipW: .085, shW: .18, ua: .17, fa: .17, sp: .08, ch: .14, nk: .16, hd: .03 };
     humanoid(k, o); legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .07, tr1: .06, kr: .055, sr0: .07, sr1: .065, footL: .17, footW: .1, kneeCol: P.suit });
     k.b('hips', G.box(u(.2), u(.09), u(.14)), P.iv, [0, 0, 0]); k.b('spine', G.cyl(u(.09), u(.1), u(.12), 8), P.suitD, [0, u(.05), 0]);
-    k.b('chest', G.box(u(.32), u(.2), u(.2)), P.iv, [0, u(.09), 0]); k.b('chest', G.box(u(.28), u(.06), u(.22)), P.ivS, [0, u(.2), 0]);
+    k.b('chest', G.box(u(.32), u(.2), u(.2), .42), P.iv, [0, u(.09), 0]); k.b('chest', G.box(u(.28), u(.06), u(.22), .4), P.ivS, [0, u(.2), 0]);
     k.b('chest', G.cyl(u(.075), u(.075), u(.04), 18), P.ivS, [0, u(.09), u(.09)], [PI / 2, 0, 0]); k.b('chest', G.sph(u(.05), 14, 10), '#000000', [0, u(.09), u(.11)]);
-    k.bone('core', 'chest', 0, u(.09), u(.115)); k.g('core', G.tor(u(.065), u(.008), 4, 32), P.core, 3, 0, [.2, 0, 0], [1, 1, .3]); k.g('core', G.tor(u(.08), u(.004), 4, 32), P.mint, 2.6, 0, [-.3, .2, 0], [1, 1, .3]); k.spin('core', 'z', 2.5);
+    k.bone('core', 'chest', 0, u(.09), u(.115)); k.g('core', G.tor(u(.065), u(.008), 4, 32), P.core, 3, 0, [.2, 0, 0], [1, 1, .3]); k.g('core', G.tor(u(.08), u(.004), 4, 32), P.mint, 2.6, 0, [-.3, .2, 0], [1, 1, .3]); k.spin('core', 'z', 2.5); k.halo('core', [0, 0, 0], P.core, u(.34));
     [1, -1].forEach(s => { k.b('chest', G.box(u(.12), u(.12), u(.14)), P.iv, [s * u(.2), u(.17), 0], [0, 0, s * .2]); for (let i = 0; i < 3; i++) { k.b('chest', G.cyl(u(.025), u(.03), u(.14), 8), P.ivS, [s * u(.06 + i * .0), u(.18), -u(.12 + i * .0)].map((v, q) => q === 0 ? s * u(.05 + i * .05) : v), [-.3, 0, 0]); k.g('chest', G.cyl(u(.017), u(.017), u(.02), 8), P.core, 2.6, [s * u(.05 + i * .05), u(.25), -u(.15)], [-.3, 0, 0]); } });
     k.b('head', G.box(u(.1), u(.07), u(.1)), P.iv, [0, u(.02), u(.04)]); k.g('head', G.box(u(.08), u(.01), u(.01)), P.core, 3.4, [0, u(.025), u(.092)]);
     ['L', 'R'].forEach((S, j) => { const s = j ? -1 : 1; limb(k, 'u' + S, u(.17), u(.05), u(.045), P.suitD); joint(k, 'f' + S, u(.05), P.iv); k.b('f' + S, G.box(u(.12), u(.17), u(.12)), P.iv, [0, -u(.085), 0]); strip(k, 'f' + S, u(.01), u(.12), P.core, 2.4, [s * u(.062), -u(.085), 0]); k.b('h' + S, G.box(u(.11), u(.1), u(.1)), P.ivS, [0, -u(.06), 0]); });
@@ -544,7 +588,7 @@
     for (let i = 0; i < 4; i++) k.b('spine', G.cyl(u(.045 - i * .002), u(.04), u(.03), 8), i % 2 ? P.iv : P.ivS, [0, u(.015 + i * .03), 0]);
     k.b('chest', G.lathe([[u(.05), 0], [u(.07), u(.06)], [u(.07), u(.11)], [u(.04), u(.14)], [0, u(.15)]]), P.iv, 0, 0, [1, 1, .7]); for (let i = 0; i < 4; i++) k.g('chest', G.box(u(.06 - i * .01), u(.005), u(.005)), i % 2 ? P.mint : P.core, 2.4, [0, u(.03 + i * .03), u(.052)]);
     k.b('head', G.cone(u(.06), u(.18), 10), P.suitD, [0, u(.08), -u(.01)], [-.15, 0, 0]); k.b('head', G.sph(u(.04), 10, 8), '#000000', [0, u(.04), u(.02)]); [1, -1].forEach(s => k.g('head', G.sph(u(.008), 6, 5), P.core, 3.4, [s * u(.016), u(.045), u(.055)])); k.g('head', G.sph(u(.008), 6, 5), P.mint, 3.4, [0, u(.065), u(.05)]);
-    clothChain(k, 'cape', 'chest', 4, [0, u(.13), -u(.05)], u(.13), (nm, i) => { k.b(nm, G.box(u(.2 + i * .03), u(.14), u(.008)), P.suit, [0, -u(.065), 0]); if (i === 3) for (let j = 0; j < 4; j++) k.b(nm, G.cone(u(.03), u(.12), 3), P.suit, [u(-.08 + j * .055), -u(.17), 0], [PI, 0, 0], [1, 1, .15]); k.g(nm, G.oct(u(.005)), '#ffffff', 2.2, [u(.04 * (i % 3 - 1)), -u(.05), -u(.006)]); }, { amp: .15, drag: .45, rx: .08, bend: .05 });
+    clothChain(k, 'cape', 'chest', 4, [0, u(.13), -u(.05)], u(.13), (nm, i) => { k.b(nm, G.panel(u(.2 + i * .03), u(.14), u(.01), .55 + i * .1), P.suit, [0, -u(.065), 0]); if (i === 3) for (let j = 0; j < 4; j++) k.b(nm, G.cone(u(.03), u(.12), 3), P.suit, [u(-.08 + j * .055), -u(.17), 0], [PI, 0, 0], [1, 1, .15]); k.g(nm, G.oct(u(.005)), '#ffffff', 2.2, [u(.04 * (i % 3 - 1)), -u(.05), -u(.006)]); }, { amp: .15, drag: .45, rx: .08, bend: .05 });
     ['L', 'R'].forEach((S, j) => { const s = j ? -1 : 1; k.b('u' + S, G.sph(u(.035), 8, 6), P.iv, [s * u(.008), 0, 0]); limb(k, 'u' + S, u(.17), u(.022), u(.018), P.iv); joint(k, 'f' + S, u(.02), P.ivS); limb(k, 'f' + S, u(.16), u(.018), u(.015), P.iv); claws(k, 'h' + S, u(.03), P.iv, P.core, 4); k.b('u' + S, G.cyl(u(.04), u(.07), u(.17), 8, true), P.suit, [0, -u(.08), 0]); });
     [1, -1].forEach(s => { const S = s > 0 ? 'L' : 'R'; clothChain(k, 'tdr' + S, 'chest', 4, [s * u(.05), u(.08), -u(.05)], u(.1), (nm, i) => k.g(nm, G.cyl(u(.008 - i * .0015), u(.01 - i * .0015), u(.1), 5), i % 2 ? P.mint : P.core, 2.2, [0, -u(.05), 0]), { amp: .45, drag: .2, rx: 2.3, bend: .25, freq: 1.7, sway: .5, side: s }); });
     k.ref('blade', 'hR', [0, -u(.04), 0], [0, 0, -PI / 2], u(.08)); k.ref('tip', 'hR', [0, -u(.06), u(.02)]);
@@ -559,11 +603,11 @@
     k.b('head', G.sph(u(.055), 14, 12), P.iv, [0, u(.045), 0], 0, [.9, 1.05, .95]); [1, -1].forEach(s => k.g('head', G.box(u(.022), u(.008), u(.006)), P.core, 3.4, [s * u(.02), u(.05), u(.05)], [0, s * .3, -s * .2]));
     for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU; k.b('head', G.cone(u(.012), u(.07 + (i === 0 ? .06 : (i % 2) * .02)), 4), P.iv, [Math.sin(a) * u(.05), u(.1), Math.cos(a) * u(.05)], [Math.cos(a) * .25, 0, -Math.sin(a) * .25]); if (i % 2 === 0) k.g('head', G.oct(u(.008)), P.core, 3, [Math.sin(a) * u(.06), u(.15 + (i === 0 ? .05 : 0)), Math.cos(a) * u(.06)]); }
     k.b('head', G.tor(u(.055), u(.01), 6, 24), P.iv, [0, u(.09), 0], [PI / 2, 0, 0]);
-    clothChain(k, 'cape', 'chest', 4, [0, u(.14), -u(.065)], u(.15), (nm, i) => { k.b(nm, G.box(u(.26 + i * .04), u(.16), u(.01)), i % 2 ? P.suit : P.suitD, [0, -u(.075), 0]); for (let j = 0; j < 5; j++) k.g(nm, G.oct(u(.004 + (j % 3) * .002)), j % 2 ? '#ffffff' : (j % 3 ? P.mint : P.core), 2.4, [u(((j * 29 + i * 17) % 22 - 11) * .012), -u(.02 + (j * 7 % 12) * .011), (j % 2 ? 1 : -1) * u(.007)]); if (i === 3) for (let j = 0; j < 5; j++) k.b(nm, G.cone(u(.035), u(.1), 3), P.suitD, [u(-.12 + j * .06), -u(.18), 0], [PI, 0, 0], [1, 1, .15]); }, { amp: .12, drag: .4, rx: .1, bend: .05 });
+    clothChain(k, 'cape', 'chest', 4, [0, u(.14), -u(.065)], u(.15), (nm, i) => { k.b(nm, G.panel(u(.26 + i * .04), u(.16), u(.012), .55 + i * .1), i % 2 ? P.suit : P.suitD, [0, -u(.075), 0]); for (let j = 0; j < 5; j++) k.g(nm, G.oct(u(.004 + (j % 3) * .002)), j % 2 ? '#ffffff' : (j % 3 ? P.mint : P.core), 2.4, [u(((j * 29 + i * 17) % 22 - 11) * .012), -u(.02 + (j * 7 % 12) * .011), (j % 2 ? 1 : -1) * u(.007)]); if (i === 3) for (let j = 0; j < 5; j++) k.b(nm, G.cone(u(.035), u(.1), 3), P.suitD, [u(-.12 + j * .06), -u(.18), 0], [PI, 0, 0], [1, 1, .15]); }, { amp: .12, drag: .4, rx: .1, bend: .05 });
     ['L', 'R'].forEach((S, j) => { const s = j ? -1 : 1; k.b('u' + S, G.sph(u(.048), 12, 8, 0, TAU, 0, PI * .6), P.iv, [s * u(.01), u(.01), 0], [0, 0, s * .3]); limb(k, 'u' + S, u(.16), u(.03), u(.026), P.iv); joint(k, 'f' + S, u(.026), P.suit); limb(k, 'f' + S, u(.14), u(.028), u(.032), P.iv); strip(k, 'f' + S, u(.005), u(.08), P.core, 2.2, [s * u(.024), -u(.07), u(.012)]); claws(k, 'h' + S, u(.035), P.iv, P.core, 4); });
     k.bone('wR', 'hR', 0, -u(.04), u(.005)); k.b('wR', G.cyl(u(.012), u(.012), u(1.1), 8), P.ivS, [0, u(.12), 0]); k.b('wR', G.tube([[0, u(.62), 0], [u(.06), u(.7), 0], [u(.03), u(.8), 0], [-u(.04), u(.76), 0], [-u(.05), u(.66), 0]], u(.01), 14, 5, .4), P.iv);
     k.b('wR', G.sph(u(.035), 12, 10), '#000000', [0, u(.72), 0]); k.g('wR', G.tor(u(.05), u(.005), 4, 28), P.core, 3, [0, u(.72), 0], [PI / 2 + .3, 0, 0]); k.g('wR', G.tor(u(.06), u(.003), 4, 28), P.mint, 2.8, [0, u(.72), 0], [PI / 2 - .4, .3, 0]); k.b('wR', G.cone(u(.014), u(.06), 6), P.iv, [0, -u(.45), 0], [PI, 0, 0]);
-    k.ref('blade', 'wR', [0, u(.6), 0], [0, 0, PI / 2], u(.15)); k.ref('tip', 'wR', [0, u(.72), 0]);
+    k.ref('blade', 'wR', [0, u(.6), 0], [0, 0, PI / 2], u(.15)); k.ref('tip', 'wR', [0, u(.72), 0]); k.halo('wR', [0, u(.72), 0], P.core, u(.16));
   } };
   STYLE.mite = { idle: {}, ready: {}, wind: {}, strike: {}, cast: {}, alt: {}, hit: {} };
 
@@ -572,7 +616,9 @@
   const TPL = {};
   function template(type, team) {
     const key = team + ':' + type; if (TPL[key]) return TPL[key];
+    DET = (mobile() ? .85 : 1.5) * (type === 'pawn' ? .78 : 1);   // pawns: eight a side, so they get the lightest build
     const A = ARCH[key], k = Kit(A.H, team); A.build(k); const tp = k.bake(); tp.A = A; tp.key = key;
+    if (GLB[key]) { let gg = null; try { gg = fromGLB(GLB[key], tp); } catch (e) { console.warn('[VG.CX] GLB unusable, procedural fallback for', key, e); } if (gg) { if (tp.geo.b) tp.geo.b.dispose(); if (tp.geo.g) tp.geo.g.dispose(); tp.geo = gg; tp.glb = true; } }
     const nb = tp.defs.length, names = tp.defs.map(d => d.n), ix = n => names.indexOf(n), table = merge(STYLE[A.style] || STYLE.caster, A.poses);
     tp.P = POSES.map(p => { const arr = new Float32Array(nb * 3), src = table[p] || {}; Object.keys(src).forEach(b => { const i = ix(b); if (i >= 0) { arr[i * 3] = src[b][0]; arr[i * 3 + 1] = src[b][1]; arr[i * 3 + 2] = src[b][2]; } }); return arr; });
     tp.rest = new Float32Array(nb * 3); tp.defs.forEach((d, i) => { tp.rest[i * 3] = d.r.x; tp.rest[i * 3 + 1] = d.r.y; tp.rest[i * 3 + 2] = d.r.z; });
@@ -581,7 +627,93 @@
     tp.mite = []; if (A.loco === 'skitter') ['1', '2', '3'].forEach((n, li) => ['L', 'R'].forEach((S, si) => tp.mite.push({ a: ix('lg' + n + S), b: ix('lk' + n + S), ph: (li + si) % 2 ? PI : 0, s: si ? -1 : 1 })));
     TPL[key] = tp; return tp;
   }
+
+  /* ======================================================= glow halos =======================================================
+     Every soft additive halo on the board (cores, eyes, weapon tips, the Juggernaut's micro black hole) is ONE THREE.Points draw call. Each rig registers its
+     halo anchors (bone + offset) at build and removes them on dispose. Positions are written in scene.onBeforeRender, after three has updated the world matrices
+     and before it uploads attributes, so halos never trail a frame behind a dash. No allocation per frame. */
+  const HALO = { list: [], pts: null, max: 224 };
+  const HALO_V = 'attribute float aSize; attribute vec3 aCol; varying vec3 vC; uniform float uScale; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = aSize * uScale / max(-mv.z, .1); vC = aCol; }';
+  const HALO_F = 'varying vec3 vC; void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float d = dot(q, q); if (d > 1.0) discard; float a = (1.0 - d); a = a * a * .5 + exp(-d * 16.0) * .8; gl_FragColor = vec4(vC * a, 1.0); }';
+  const _hv = new T.Vector3(), _hb = new T.Vector2();
+  function writeHalos(renderer, camera, scn) {
+    const H = HALO.pts; if (!H) return; const g = H.geometry, P = g.attributes.position.array, C = g.attributes.aCol.array, Z = g.attributes.aSize.array, L = HALO.list;
+    let n = 0;
+    for (let i = 0; i < L.length && n < HALO.max; i++) {
+      const e = L[i], r = e.root; if (r.parent !== scn || !r.visible || e.st.d >= .98) continue;
+      _hv.copy(e.p).applyMatrix4(e.bone.matrixWorld); const f = 1 - e.st.d, k = e.st.k;
+      P[n * 3] = _hv.x; P[n * 3 + 1] = _hv.y; P[n * 3 + 2] = _hv.z; Z[n] = e.size * (.8 + .2 * k) * f;
+      const b = .32 * k * f; C[n * 3] = e.col.r * b; C[n * 3 + 1] = e.col.g * b; C[n * 3 + 2] = e.col.b * b; n++;
+    }
+    g.setDrawRange(0, n); g.attributes.position.needsUpdate = g.attributes.aCol.needsUpdate = g.attributes.aSize.needsUpdate = true;
+    renderer.getDrawingBufferSize(_hb);
+    H.material.uniforms.uScale.value = _hb.y / (2 * Math.tan((camera.fov || 36) * PI / 360));
+    // the ink outline's clip-space width tracks the buffer size and the pixel ratio (1.6 px at 1x)
+    U.inkRes.value.set(2 / Math.max(1, _hb.x), 2 / Math.max(1, _hb.y)); U.ink.value = 1.6 * Math.max(1, renderer.getPixelRatio());
+  }
+  // called by the cosmos container's mount (js/cosmos_env.js): one Points object owned by the container, and the scene hook restored on unmount
+  function mountHalos(ctx, c) {
+    const g = new T.BufferGeometry(), m = HALO.max;
+    g.setAttribute('position', new T.BufferAttribute(new Float32Array(m * 3), 3).setUsage(T.DynamicDrawUsage)); g.setAttribute('aCol', new T.BufferAttribute(new Float32Array(m * 3), 3).setUsage(T.DynamicDrawUsage)); g.setAttribute('aSize', new T.BufferAttribute(new Float32Array(m), 1).setUsage(T.DynamicDrawUsage));
+    g.setDrawRange(0, 0);
+    const mat = new T.ShaderMaterial({ uniforms: { uScale: { value: 400 } }, vertexShader: HALO_V, fragmentShader: HALO_F, transparent: true, depthWrite: false, blending: T.AdditiveBlending });
+    const pts = new T.Points(g, mat); pts.name = 'cx_halos'; pts.frustumCulled = false; pts.renderOrder = 5; ctx.scene.add(pts); c.own(pts); HALO.pts = pts;
+    const sc = ctx.scene, prev = sc.onBeforeRender; sc.onBeforeRender = function (r, s, cam, rt) { prev.call(this, r, s, cam, rt); writeHalos(r, cam, s); };
+    c.restore(() => { sc.onBeforeRender = prev; HALO.pts = null; });
+  }
+
+  /* ======================================================= sculpted .glb slot =======================================================
+     play/models/cosmos/manifest.json lists the sculpted bodies that exist ({ "models": ["white_queen", ...] }); preload() loads them while the theme prepares.
+     A listed GLB replaces the procedural body of that archetype but keeps its skeleton, pose tables, refs and halos, so every move, beat and dissolve still works:
+     - scale / pivot normalised: feet on y = 0, centred on the square, height = the archetype's H;
+     - skinning: a skinned GLB's joints are matched to our bones by name (an unknown joint falls back to its nearest named ancestor); a static GLB is bound
+       rigidly, every vertex to the nearest bone segment of the procedural skeleton;
+     - materials: base colour (x vertex colour) goes into our toon + rim + ink material; emissive materials / names with glow|core|emis go to the glow mesh.
+     An archetype with no GLB (or a GLB that fails to load) keeps the procedural cel rig. */
+  const GLB = {}, GLB_DIR = 'models/cosmos/';
+  let _glbP = null;
+  function preload() {
+    if (_glbP) return _glbP;
+    if (!T.GLTFLoader || typeof fetch !== 'function') return (_glbP = Promise.resolve());
+    return (_glbP = fetch(GLB_DIR + 'manifest.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : { models: [] })).catch(() => ({ models: [] })).then(man => Promise.all((man.models || []).filter(n => /^(white|black)_(pawn|rook|knight|bishop|queen|king)$/.test(n)).map(n => new Promise(res => {
+      new T.GLTFLoader().load(GLB_DIR + n + '.glb', g => { GLB[n.replace('_', ':')] = g.scene; res(); }, null, e => { console.warn('[VG.CX] GLB failed, procedural fallback for', n, e); res(); });
+    })))));
+  }
+  const _ga = new T.Vector3(), _gb = new T.Vector3(), _gp = new T.Vector3(), _gbox = new T.Box3();
+  function fromGLB(src, tp) {
+    const H = tp.H, names = tp.defs.map(d => d.n), wp = tp.wp, kids = names.map(() => []);
+    tp.defs.forEach((d, i) => { if (d.parent >= 0) kids[d.parent].push(i); });
+    src.updateMatrixWorld(true); _gbox.setFromObject(src); if (_gbox.isEmpty()) return null;
+    const sz = _gbox.getSize(_gp), sc = H / Math.max(sz.y, 1e-4), cx = (_gbox.min.x + _gbox.max.x) / 2, cz = (_gbox.min.z + _gbox.max.z) / 2, y0 = _gbox.min.y;
+    const norm = new T.Matrix4().makeScale(sc, sc, sc).multiply(new T.Matrix4().makeTranslation(-cx, -y0, -cz));
+    // nearest bone segment (bone head -> each child head; leaf bones are points)
+    const nearest = (x, y, z) => { let best = 0, bd = 1e9; _gp.set(x, y, z); for (let i = 0; i < wp.length; i++) { const ks = kids[i]; if (!ks.length) { const d = _gp.distanceToSquared(wp[i]); if (d < bd) { bd = d; best = i; } continue; } for (let j = 0; j < ks.length; j++) { _ga.copy(_gp).sub(wp[i]); _gb.copy(wp[ks[j]]).sub(wp[i]); const L = _gb.lengthSq() || 1e-9, t = clamp(_ga.dot(_gb) / L, 0, 1); const d = _ga.sub(_gb.multiplyScalar(t)).lengthSq(); if (d < bd) { bd = d; best = i; } } } return best; };
+    const out = { b: [], g: [] };
+    src.traverse(o => {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material], mt = mats[0] || {};
+      const glowy = (mt.emissive && (mt.emissive.r + mt.emissive.g + mt.emissive.b) > .3) || /glow|core|emis/i.test((mt.name || '') + ' ' + (o.name || ''));
+      const g = o.geometry.clone(); g.applyMatrix4(new T.Matrix4().multiplyMatrices(norm, o.matrixWorld));
+      const n = g.attributes.position.count, col = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), vc = g.attributes.color;
+      const base = glowy ? (mt.emissive || mt.color || new T.Color(1, 1, 1)).clone().multiplyScalar(2.4) : (mt.color || new T.Color(1, 1, 1));
+      const skin = o.isSkinnedMesh && o.skeleton && g.attributes.skinIndex ? o.skeleton.bones.map(b => { let q = b; while (q) { const i = names.indexOf(q.name); if (i >= 0) return i; q = q.parent && q.parent.isBone ? q.parent : null; } return 0; }) : null;
+      for (let v = 0; v < n; v++) {
+        col[v * 3] = base.r * (vc ? vc.getX(v) : 1); col[v * 3 + 1] = base.g * (vc ? vc.getY(v) : 1); col[v * 3 + 2] = base.b * (vc ? vc.getZ(v) : 1);
+        if (skin) { for (let j = 0; j < 4; j++) { si[v * 4 + j] = skin[g.attributes.skinIndex.getComponent(v, j)] || 0; sw[v * 4 + j] = g.attributes.skinWeight.getComponent(v, j); } }
+        else { si[v * 4] = nearest(g.attributes.position.getX(v), g.attributes.position.getY(v), g.attributes.position.getZ(v)); sw[v * 4] = 1; }
+      }
+      Object.keys(g.attributes).forEach(kk => { if (kk !== 'position' && kk !== 'normal') g.deleteAttribute(kk); }); if (!g.attributes.normal) g.computeVertexNormals();
+      if (g.index === null) g.setIndex(IDX(n)); g.clearGroups(); g.morphAttributes = {};
+      g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(sw, 4));
+      (glowy ? out.g : out.b).push(g);
+    });
+    if (!out.b.length) { out.g.forEach(g => g.dispose()); return null; }
+    const res = {}; ['b', 'g'].forEach(k => { if (!out[k].length) return; const m = BGU.mergeBufferGeometries(out[k], false); out[k].forEach(g => g.dispose()); m.computeBoundingSphere(); m.boundingSphere.radius *= 1.6; m.computeBoundingBox(); res[k] = m; });
+    return res;
+  }
+
   const IDM = new T.Matrix4();
+  const inkOn = () => !(VG.gfx && VG.gfx.settings && VG.gfx.settings.quality === 'low');   // the outline is one extra pass per piece; Low quality drops it
   const _w = new Float32Array(7);
 
   function build(type, team) {
@@ -590,10 +722,12 @@
     tp.defs.forEach((d, i) => { if (d.parent >= 0) bones[d.parent].add(bones[i]); }); root.add(bones[0]); root.updateMatrixWorld(true);
     const sk = new T.Skeleton(bones), glow = M.glow.clone(), meshes = [];
     const add = (geo, mat, o = {}) => { const m = new T.SkinnedMesh(geo, mat); m.bind(sk, IDM); m.castShadow = !!o.cast; m.receiveShadow = !!o.recv; if (o.ink) { m.userData.ink = true; m.renderOrder = -1; } root.add(m); meshes.push(m); return m; };
-    const body = add(tp.geo.b, M.body, { cast: !!(VG.theme && VG.theme.shadows), recv: true }); const core = tp.geo.g ? add(tp.geo.g, glow) : null; const ink = !mobile() ? add(tp.geo.b, M.ink, { ink: true }) : null;
+    const body = add(tp.geo.b, M.body, { cast: !!(VG.theme && VG.theme.shadows), recv: true }); const core = tp.geo.g ? add(tp.geo.g, glow) : null; const ink = inkOn() ? add(tp.geo.b, M.ink, { ink: true }) : null;
     const refs = {}; Object.keys(tp.refs).forEach(n => { const r = tp.refs[n], o = new T.Object3D(); o.position.set(...r.p); o.rotation.set(...r.r); if (r.len) o.scale.setScalar(r.len); bones[tp.defs.findIndex(d => d.n === r.bone)].add(o); refs[n] = o; });
     const I = tp.I, nb = bones.length, P = tp.P, rest = tp.rest, hipsY = bones[0].position.y, hover = A.loco === 'hover' || A.loco === 'glide';
     let glowK = -1, diss = null, trailSet = false;
+    const hst = { k: 1, d: 0 }, hs = tp.halos.map(h => ({ root, st: hst, bone: bones[tp.defs.findIndex(d => d.n === h.bone)], p: new T.Vector3(h.p[0], h.p[1], h.p[2]), col: h.col, size: h.size })).filter(h => h.bone);
+    for (let i = 0; i < hs.length; i++) HALO.list.push(hs[i]);
     const st = { ph: Math.random() * 10, chainV: 0 };
     const ch = {
       group: root, hSq: H, type, team, key: tp.key, loco: A.loco, isSprite: false, cx: true, bones, refs, meshes,
@@ -623,7 +757,7 @@
         for (let c = 0; c < tp.chains.length; c++) { const C = tp.chains[c], n = C.idx.length; for (let i = 0; i < n; i++) { const b = bones[C.idx[i]], f = (i + 1) / n; b.rotation.x += (vz * C.drag + sp * C.drag * .6) * f * (C.rx > 1.5 ? -1 : 1) + Math.sin(t * C.freq - i * .9 + st.ph) * C.amp * f * .5 + (_w[3] * .25 - _w[2] * .15) * f; b.rotation.z += (-vx * C.drag * .6 + (C.sway ? Math.sin(t * C.freq * .7 - i * .7 + st.ph) * C.sway * f : 0)) * (C.side || 1); } }
         for (let s = 0; s < tp.spin.length; s++) { const S = tp.spin[s]; bones[S.i].rotation[S.axis] += t * S.speed * (1 + act * 1.5); }
         // the core flare: idle shimmer + whatever the choreography pushes through a.glowK
-        if (core) { const k = 1 + (a.glowK || 0) * 1.6 + .08 * Math.sin(t * 3.1 + st.ph); if (Math.abs(k - glowK) > .01) { glowK = k; glow.color.setScalar(k); } }
+        if (core) { const k = 1 + (a.glowK || 0) * 1.6 + .08 * Math.sin(t * 3.1 + st.ph); if (Math.abs(k - glowK) > .01) { glowK = k; glow.color.setScalar(k); } hst.k = k; }
       },
       anchor(name) {
         const v = new T.Vector3(); root.updateMatrixWorld(true);
@@ -640,18 +774,18 @@
       // noise dissolve: 0 = solid, 1 = gone. The first call swaps this piece onto its dissolve twins.
       dissolve(k, col) {
         if (!diss) { const u = { uDiss: { value: 0 }, uDH: { value: H * 1.1 }, uDCol: { value: new T.Color(col || PAL[team].fx).multiplyScalar(1.4) } }; diss = { u, b: bodyMat(team, u), g: glowMat(u), i: inkMat(u) }; diss.g.color.copy(glow.color); body.material = diss.b; if (core) core.material = diss.g; if (ink) ink.material = diss.i; body.castShadow = false; }
-        diss.u.uDiss.value = k;
+        diss.u.uDiss.value = k; hst.d = k;
       },
-      dispose() { sk.dispose(); glow.dispose(); if (diss) { diss.b.dispose(); diss.g.dispose(); diss.i.dispose(); } }
+      dispose() { for (let i = 0; i < hs.length; i++) { const j = HALO.list.indexOf(hs[i]); if (j >= 0) HALO.list.splice(j, 1); } sk.dispose(); glow.dispose(); if (diss) { diss.b.dispose(); diss.g.dispose(); diss.i.dispose(); } }
     };
     if (VG.ThemeRuntime) VG.ThemeRuntime.throttle(ch);
     return ch;
   }
 
   VG.CX = {
-    build, PAL, U, ARCH, mats: teamMats, bodyMat, glowMat, inkMat,
+    build, PAL, U, ARCH, mats: teamMats, preload, mountHalos, HALO, GLB, bodyMat, glowMat, inkMat,
     // rehearsal for the pre-warm: the dissolve programs on a scratch rig, so no program is built mid-capture
     dissolveTwins(team) { const u = { uDiss: { value: .5 }, uDH: { value: 1 }, uDCol: { value: new T.Color(1, 1, 1) } }; return [bodyMat(team, u), glowMat(u), inkMat(u)]; },
-    release() { Object.keys(TPL).forEach(k => { const g = TPL[k].geo; if (g.b) g.b.dispose(); if (g.g) g.g.dispose(); delete TPL[k]; }); Object.keys(MATS).forEach(t => { const m = MATS[t]; m.body.dispose(); m.glow.dispose(); m.ink.dispose(); delete MATS[t]; }); }
+    release() { Object.keys(TPL).forEach(k => { const g = TPL[k].geo; if (g.b) g.b.dispose(); if (g.g) g.g.dispose(); delete TPL[k]; }); Object.keys(MATS).forEach(t => { const m = MATS[t]; m.body.dispose(); m.glow.dispose(); m.ink.dispose(); delete MATS[t]; }); HALO.list.length = 0; }
   };
 })();

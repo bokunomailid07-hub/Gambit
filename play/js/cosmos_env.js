@@ -134,6 +134,7 @@
   let sporePh = 0;
   function update(S, dt, t, camera) {
     if (!G || !G.visible) return;
+    msaaTick();
     const g = VG.game, chk = !!(g && g.active && !g.over && g.status && g.status.check); CK.v += ((chk ? 1 : 0) - CK.v) * Math.min(1, dt * 2.2); const k = CK.v;
     E.sky.position.copy(camera.position); const su = E.sky.material.uniforms; su.uT.value = t; su.uCk.value = k;
     E.sw.uT.value = t; E.sw.uSw.value = 1 + k * 1.2;
@@ -148,13 +149,27 @@
     E.fault.material.color.setRGB(2.1 * (1 + k * .4), .9 * (1 - k * .5), .62 * (1 + k * .3));
     if (S.hlGroup) S.hlGroup.children.forEach(h => { const u = h.userData; if (!u || !u.gl) return; const f = (.78 + .22 * Math.sin(t * 8 + u.ph) + (ENV.vn(t * 9 + u.ph, 1, 4) - .5) * .35) * u.a * 1.2; u.gl.material.opacity = .42 * f; u.bars.forEach(b => b.material.color.copy(u.base).multiplyScalar(.55 + .6 * f)); });
   }
-  VG.CENV = { enter, leave, update, get check() { return CK.v; } };
+  /* ---------- multisampled anti-aliasing ----------
+     The canvas' own antialias flag does nothing here: the game draws through the bloom composer into a half-float render target, and that target had no MSAA,
+     so every edge (rings, blades, armour, the ink outline) was aliased. While Cosmos is up the composer's read target gets 4x MSAA (WebGL2), resolved by three
+     after each pass. The final pass is told not to swap, so ONE target needs samples. At a pixel ratio of 1.75+ the supersampling already smooths edges and the
+     samples are dropped (4x MSAA at 2x on a big monitor would cost ~200 MB). The governor / quality can change the ratio at any time, so it is re-checked per frame. */
+  const MS = { rb: null, fp: null, sw: true, r: null };
+  function msaaMount(ctx, c) {
+    const r = ctx.renderer, comp = ctx.composer; if (!r || !comp || !r.capabilities.isWebGL2 || !comp.passes.length) return;
+    MS.r = r; MS.fp = comp.passes[comp.passes.length - 1]; MS.sw = MS.fp.needsSwap; MS.fp.needsSwap = false; MS.rb = comp.readBuffer; msaaTick();
+    c.restore(() => { if (MS.fp) MS.fp.needsSwap = MS.sw; if (MS.rb && MS.rb.samples) { MS.rb.samples = 0; MS.rb.dispose(); } MS.rb = MS.fp = MS.r = null; });
+  }
+  function msaaTick() { const rb = MS.rb; if (!rb) return; const want = MS.r.getPixelRatio() >= 1.75 || (VG.gfx && VG.gfx.settings.quality === 'low') ? 0 : 4; if (rb.samples !== want) { rb.samples = want; rb.dispose(); } }
+
+  VG.CENV = { enter, leave, update, get check() { return CK.v; }, get msaa() { return MS.rb ? MS.rb.samples : -1; } };
 
   /* ---------- Theme 3 as a ThemeRuntime container ---------- */
   if (RT) RT.register('cosmos', {
     perf: { managed: true, throttle: {} },
+    prepare: async () => { if (VG.CX && VG.CX.preload) await VG.CX.preload(); },   // sculpted GLB bodies listed in models/cosmos/manifest.json (procedural cel rigs otherwise)
     mount(ctx, c) {
-      enter(ctx); c.own(G);
+      enter(ctx); c.own(G); msaaMount(ctx, c); if (VG.CX && VG.CX.mountHalos) VG.CX.mountHalos(ctx, c);
       const sp = c.pool({ scene: ctx.scene, max: 2048, additive: true, map: RT.glowTexture() }), dp = c.pool({ scene: ctx.scene, max: 512, additive: false, map: RT.puffTexture() });
       RT.fx.sparkle = sp; RT.fx.dust = dp; const SFX = VG.SFX, dust0 = SFX.dust;
       SFX.dust = (pos, o = {}) => dp.emit(pos, { kind: 1, n: o.n || 6, size: o.size || .5, life: o.life || .9, spread: o.spread || .35, up: o.up == null ? .5 : o.up, cols: [o.col || '#6b5a8a'], k: 1 });
