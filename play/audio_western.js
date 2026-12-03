@@ -332,7 +332,7 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
   function ambStart() {
     const k = K(), c = k && k.ctx; if (!c || !k.bus || !k.noiseBuf || AMB.on) return; AMB.on = true;
     const t = c.currentTime, out = c.createGain(); out.gain.value = 0; out.gain.setTargetAtTime(1, t, 1.4);
-    const duck = c.createGain(); duck.gain.value = 1; out.connect(duck); duck.connect(k.dry || k.bus);   // straight to the master, past the shared 2.4 s hall convolver: the score has its own canyon echo, and a constant input kept the convolver busy for the whole match AMB.g = out; AMB.duck = duck;
+    const duck = c.createGain(); duck.gain.value = 1; out.connect(duck); duck.connect(k.dry || k.bus); AMB.g = out; AMB.duck = duck;   // straight to the master, past the shared 2.4 s hall convolver: the score has its own canyon echo, and a constant input kept the convolver busy for the whole match
     const src = (f, q, type) => { const s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); s.buffer = k.noiseBuf; s.loop = true; fl.type = type; fl.frequency.value = f; fl.Q.value = q; g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(out); s.start(t, Math.random() * 1.5); return { s, fl, g }; };
     const lo = src(190, .6, 'lowpass'), mid = src(620, 1.4, 'bandpass'), hi = src(2300, .8, 'bandpass');   // rumble, howl, sand hiss
     const wh = c.createGain(); wh.gain.value = 1; const dl = c.createDelay(1.2); dl.delayTime.value = .46; const fb = c.createGain(); fb.gain.value = .38; const dlp = c.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 2200;
