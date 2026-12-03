@@ -73,7 +73,7 @@
   }
   // walk (never run) to the striking distance
   async function closeIn(A, V, back, o = {}) {
-    const stand = adj(A, V.pos, back); face(A, V.pos); if (A.pos.distanceTo(stand) < .2) return; phase(1);
+    const stand = adj(A, V.pos, back); face(A, V.pos); if (A.pos.distanceTo(stand) < .2) return; phase(0);
     await walk(A, stand, { per: .8, speed: o.speed || SPEED[A.type] }); face(A, V.pos); await settle(A, .8);
   }
   // the signature Action Pose: the camera pushes in, the attacker SNAPS into the pose, then holds a beat of tension. Returns the camera restore.
