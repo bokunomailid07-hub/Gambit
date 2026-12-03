@@ -1,0 +1,92 @@
+name: Android debug APK
+
+# Quick test build: wraps the web game in play/ with Capacitor and uploads app-debug.apk as a downloadable workflow artifact.
+#   Actions tab -> "Android debug APK" -> Run workflow -> open the finished run -> download "VoidGambit-debug-apk" (a zip holding app-debug.apk).
+# The debug APK is signed with Android's debug key, so it installs directly on a phone (allow "install unknown apps" for your browser / file manager).
+# For a signed release build and GitHub Releases use the separate "Android release" workflow (android-release.yml).
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['apk-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # GitHub's ubuntu runners already include the Android SDK (ANDROID_HOME); just make sure its licences are accepted.
+      - name: Accept Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Prepare the web app (bundle Three.js so the app also works offline)
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          mkdir -p www
+          cp -r ../play/. www/
+          BASE="https://cdn.jsdelivr.net/npm/three@0.147.0/"
+          grep -oh "${BASE}[^\"' ]*" www/index.html | sort -u | while read -r url; do
+            rel="${url#"$BASE"}"
+            mkdir -p "www/vendor/$(dirname "$rel")"
+            curl -fsSL "$url" -o "www/vendor/$rel"
+          done
+          sed -i "s#${BASE}#vendor/#g" www/index.html
+          if grep -q "cdn.jsdelivr.net" www/index.html; then echo "unbundled CDN reference left in index.html"; exit 1; fi
+          find www/vendor -type f | sort
+
+      - name: Create the Android project
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npx cap add android
+          npx cap sync android
+
+      - name: Install the launcher icons (from app_icon_source.png via tools/make_app_icons.py)
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          cp -r android-res/res/. android/app/src/main/res/
+          grep -q "ic_launcher_foreground" android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          ls android/app/src/main/res/mipmap-xxxhdpi
+
+      - name: Set version
+        working-directory: mobile/android
+        run: |
+          sed -i -E "s/versionCode [0-9]+/versionCode ${GITHUB_RUN_NUMBER}/; s/versionName \"[^\"]*\"/versionName \"0.0.${GITHUB_RUN_NUMBER}-debug\"/" app/build.gradle
+          grep -nE "versionCode|versionName" app/build.gradle
+
+      - name: Build the debug APK
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Locate the APK
+        run: |
+          APK=mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          ls -la "$APK"
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoidGambit-debug-apk
+          path: ${{ env.APK_PATH }}
+          if-no-files-found: error

@@ -35,19 +35,31 @@
     fragmentShader: 'uniform sampler2D tDiffuse; uniform float exposure; varying vec2 vUv; float aces1(float x){ const float a=2.51,b=.03,c=2.43,d=.59,e=.14; return clamp((x*(a*x+b))/(x*(c*x+d)+e),0.,1.); } void main(){ vec3 c=texture2D(tDiffuse,vUv).rgb*exposure; float l=max(dot(c,vec3(.2126,.7152,.0722)),1e-4); vec3 m=clamp(c*(aces1(l)/l),0.,1.); m=pow(m,vec3(1./2.2)); vec2 q=vUv-.5; m*=1.-dot(q,q)*1.15; gl_FragColor=vec4(m,1.); }'
   };
   function init(cv) {
-    canvas = cv; renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.outputEncoding = T.sRGBEncoding; renderer.autoClear = false;
+    const phone = !!(VG.ThemeRuntime && VG.ThemeRuntime.profile.mobile);
+    canvas = cv; renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.25 : 2));   // phones render at most 1.25x: smooth frames, no overheating
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = phone ? T.PCFShadowMap : T.PCFSoftShadowMap; renderer.outputEncoding = T.sRGBEncoding; renderer.autoClear = false;
     scene = new T.Scene(); camera = new T.PerspectiveCamera(36, 16 / 9, .1, 200); fxGroup = new T.Group(); scene.add(fxGroup);
     envTex = makeEnv(renderer); scene.environment = envTex; scene.environmentIntensity = 1;
+    const n0 = scene.children.length;
     buildBackdrop(); buildBoard(); VG.ENV.buildChamber(scene, bgScene, bgCam, S);   // chamber: fog, columns, torches, moonlight
+    const stoneObjs = scene.children.slice(n0).filter(o => o !== hlGroup);          // everything Theme 1 added (kept so the theme switcher can hide it)
     composer = new T.EffectComposer(renderer); const bgp = new T.RenderPass(bgScene, bgCam); composer.addPass(bgp);
     const mp = new T.RenderPass(scene, camera); mp.clear = false; mp.clearDepth = true; composer.addPass(mp);
-    bloom = new T.UnrealBloomPass(new T.Vector2(512, 512), .5, .6, 1.05); composer.addPass(bloom); composer.addPass(new T.ShaderPass(FinalShader));
+    bloom = new T.UnrealBloomPass(new T.Vector2(512, 512), .5, .6, 1.05); composer.addPass(bloom); const finalPass = new T.ShaderPass(FinalShader); composer.addPass(finalPass);
+    S.grade = { bloom, exposure: finalPass.uniforms.exposure };   // per-theme lighting grade (js/themes.js)
+    VG.theme && VG.theme.attach({ scene, bgScene, renderer, composer, bloom, S, stoneObjs, hl: hlGroup, fx: fxGroup });
     resize(); new ResizeObserver(resize).observe(canvas.parentElement || canvas); window.addEventListener('resize', resize);
     let lx = 0, ly = 0;
-    canvas.addEventListener('pointerdown', e => { orb.drag = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
-    canvas.addEventListener('pointermove', e => { if (!orb.drag) return; orb.uAz -= (e.clientX - lx) * .0065; orb.uEl = clamp(orb.uEl + (e.clientY - ly) * .004, -.5, .55); lx = e.clientX; ly = e.clientY; });
-    const up = () => { orb.drag = false; }; canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+    // touch: one finger orbits, two fingers pinch to zoom (a second pointer cancels the orbit), lifting one finger of a pinch hands the orbit to the other
+    const ptrs = new Map(); let pinch = 0; const span = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    canvas.addEventListener('pointerdown', e => { ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptrs.size === 2) { pinch = span(); orb.drag = false; } else if (ptrs.size === 1) { orb.drag = true; lx = e.clientX; ly = e.clientY; } try { canvas.setPointerCapture(e.pointerId); } catch (_) { } });
+    canvas.addEventListener('pointermove', e => {
+      const p = ptrs.get(e.pointerId); if (p) { p.x = e.clientX; p.y = e.clientY; }
+      if (ptrs.size === 2) { const d = span(); orb.uR = clamp((orb.uR || 0) - (d - pinch) * .014, -3, 5); pinch = d; return; }
+      if (!orb.drag) return; orb.uAz -= (e.clientX - lx) * .0065; orb.uEl = clamp(orb.uEl + (e.clientY - ly) * .004, -.5, .55); lx = e.clientX; ly = e.clientY;
+    });
+    const up = e => { ptrs.delete(e.pointerId); if (ptrs.size === 1) { const r = [...ptrs.values()][0]; orb.drag = true; lx = r.x; ly = r.y; } else orb.drag = false; };
+    canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
     canvas.addEventListener('dblclick', () => { orb.uAz = 0; orb.uEl = 0; });
     canvas.addEventListener('wheel', e => { e.preventDefault(); orb.uR = clamp((orb.uR || 0) + e.deltaY * .004, -3, 5); }, { passive: false });
     S.ready = true; requestAnimationFrame(frame);
@@ -114,7 +126,7 @@
     for (let i = 0; i < tr.N; i++) { const p = tr.pts[Math.min(i, tr.pts.length - 1)] || { t: _tip, b: _base }, f = (1 - i / tr.N) * on * .9; pos.setXYZ(i * 2, p.t.x, p.t.y, p.t.z); pos.setXYZ(i * 2 + 1, p.b.x, p.b.y, p.b.z); col.setXYZ(i * 2, glow.r * f * 2, glow.g * f * 2, glow.b * f * 2); col.setXYZ(i * 2 + 1, glow.r * f * .3, glow.g * f * .3, glow.b * f * .3); }
     pos.needsUpdate = true; col.needsUpdate = true; tr.mesh.visible = on > .02;
   }
-  function removeActor(a) { a.dead = true; scene.remove(a.group); if (a.trail) { scene.remove(a.trail.mesh); a.trail = null; } }
+  function removeActor(a) { a.dead = true; scene.remove(a.group); if (a.trail) { scene.remove(a.trail.mesh); a.trail.mesh.geometry.dispose(); a.trail.mesh.material.dispose(); a.trail = null; } if (a.ch && a.ch.dispose) a.ch.dispose(); }   // a.ch.dispose: rigs that own GPU data (Theme 2 skeletons) free it here
 
   /* ---------- tween + fx helpers ---------- */
   const ease = { lin: t => t, io: t => (t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2), o: t => 1 - Math.pow(1 - t, 3), i: t => t * t * t };
@@ -189,7 +201,7 @@
   }
   // a defeated statue bursts into stone chunks (js/shatter_fx.js)
   function breakActor(a, kind, o = {}) { VG.SFX.shatter(a, o); }
-  function removeActorLater(a) { a.dead = true; setTimeout(() => { scene.remove(a.group); if (a.trail) { scene.remove(a.trail.mesh); a.trail = null; } }, 100); }
+  function removeActorLater(a) { a.dead = true; setTimeout(() => { scene.remove(a.group); if (a.trail) { scene.remove(a.trail.mesh); a.trail.mesh.geometry.dispose(); a.trail.mesh.material.dispose(); a.trail = null; } if (a.ch && a.ch.dispose) a.ch.dispose(); }, 100); }
 
   /* ---------- thumbnails (portraits, lineup) rendered once with a second small renderer ---------- */
   let snapR = null, snapEnv = null;

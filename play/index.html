@@ -1,6 +1,9 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d1a">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Void Gambit">
+<link rel="manifest" href="manifest.webmanifest?v=3"><link rel="icon" type="image/png" sizes="32x32" href="icons/favicon.png?v=3"><link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=3">
 <title>Void Gambit</title>
 <meta name="claude:viewport-fit-sides" content="cover"><link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -32,7 +35,7 @@
   .tag.lumen i { background: var(--blue); box-shadow: 0 0 10px var(--blue); } .tag.umbra i { background: var(--red); box-shadow: 0 0 10px var(--red); }
 
   .stage { position: relative; aspect-ratio: 16 / 9; max-height: 78vh; width: 100%; border: 1px solid var(--line2); border-radius: 14px; overflow: hidden; background: #02030a; }
-  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; outline: none; }
   .stage canvas:active { cursor: grabbing; }
   .hud { position: absolute; left: 12px; right: 12px; top: 10px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; flex-wrap: wrap; }
   .chip { font: 500 11px/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; padding: 7px 10px; border-radius: 999px; background: rgba(4, 6, 12, .62); border: 1px solid var(--line); color: #c9d3ea; backdrop-filter: blur(6px); }
@@ -131,11 +134,23 @@
   .gcols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; } .gcols h4 { margin: 4px 0; font: 500 11px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--tc); }
   .gmoves { margin: 0; padding: 0; list-style: none; max-height: 150px; overflow: auto; font: 13px/1.6 var(--f-mono); color: #d3dbec; columns: 2; } .gcap { margin: 2px 0 10px; font-size: 20px; letter-spacing: 2px; min-height: 26px; }
   .gpromo { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(4, 5, 8, .82); border-radius: 12px; z-index: 5; } .gpromo[hidden] { display: none; } .pp { text-align: center; } .pp p { margin: 0 0 10px; font-weight: 600; } .pp .btn { margin: 4px; } .gl { font-size: 20px; }
-  @media (max-width: 640px) { .gcols { grid-template-columns: minmax(0, 1fr); } .gmoves { columns: 1; } }</style>
+  @media (max-width: 640px) { .gcols { grid-template-columns: minmax(0, 1fr); } .gmoves { columns: 1; } }
+  /* ---- phones and tablets: no pull-to-refresh / pinch-zoom / accidental selection, comfortable tap targets, a taller stage ---- */
+  html, body { overscroll-behavior-y: contain; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+  .stage, .stage *, .modebar, .seg, .btn, .gpanel .btn, .hud { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  button, .btn, select, .portrait figure, .seg button { touch-action: manipulation; }
+  html.touch .seg button, html.touch .btn, html.touch select { min-height: 44px; min-width: 44px; padding-top: 12px; padding-bottom: 12px; }
+  html.touch .modebar, html.touch .row, html.touch .grow { gap: 10px; }
+  html.touch .modebar { flex-wrap: wrap; }
+  html.touch .vx-tog { min-height: 44px; }
+  @media (max-width: 560px) { .stage { aspect-ratio: 1 / 1; max-height: 74dvh; } .hud { left: 8px; right: 8px; top: 8px; } .chip { padding: 6px 8px; font-size: 10px; } }
+  @media (orientation: landscape) and (max-height: 520px) { .stage { aspect-ratio: auto; height: calc(100dvh - 20px); max-height: none; } header.top { padding-block: 12px 8px; } }
+  @supports not (height: 100dvh) { @media (orientation: landscape) and (max-height: 520px) { .stage { height: calc(100vh - 20px); } } }
+</style>
 
 <div class="wrap team-white" id="app">
   <header class="top">
-    <div class="kicker">Set 1 · The Stone Chamber</div>
+    <div class="kicker">Set 1 · Arcane Citadel</div>
     <h1>Void Gambit</h1>
     <p class="lede">A real-time 3D chess set in a living chess match in a torchlit stone chamber: heavy, articulated stone statues that march, glare and shatter their victims into rubble, with sound built from real-world acoustics. The camera sits above and behind the team you pick, both armies face each other across a weathered stone board, and the whole scene can be orbited. Choose Play chess to play a full two-player game under the strict rules of chess, with every legal move highlighted on the board, or stay in Showcase to watch each piece's move and kill beat by beat.</p>
     <div class="legend"><span class="tag lumen"><i></i>Lumen Vanguard · white marble · pale eyes</span><span class="tag umbra"><i></i>Umbra Dominion · black basalt · crimson eyes</span></div>
@@ -148,6 +163,7 @@
   </div>
 
   <div class="modebar"><span class="lbl">Mode</span><div class="seg" role="group" aria-label="Mode"><button id="mShow" aria-pressed="true">Showcase</button><button id="mPlay" aria-pressed="false">Play chess</button></div></div>
+  <div class="modebar"><span class="lbl">Theme</span><div class="seg" role="group" aria-label="Theme"><button id="tStone" aria-pressed="true">Arcane Citadel</button><button id="tWest" aria-pressed="false">Amber Canyon</button></div></div>
   <section class="gpanel" id="gamePanel" hidden aria-label="Chess game">
     <div class="gtop"><p class="gstatus" id="gStatus" role="status" aria-live="polite">White (Lumen) to move</p>
       <div class="grow"><button class="btn" id="gNew">New game</button><button class="btn" id="gUndo" disabled>Undo</button><button class="btn" id="gFlip">Flip view</button><button class="btn" id="gSoundBtn">Sound off</button><label class="lbl"><input type="checkbox" id="gFollow"> Turn the camera each move</label></div></div>
@@ -217,6 +233,7 @@
       <div class="card"><h4>Arc-blade</h4><p>Two detuned sawtooth oscillators whose beat frequency makes the throb. Swings use a Doppler pass: pitch rises as the blade closes, then falls as it passes. The King runs lowest and grittiest; the Queen higher and cleaner.</p></div>
       <div class="card"><h4>Laser</h4><p>A fast exponential chirp from 2.6 kHz down to 260 Hz plus a high-passed crack. The charge-up is an exponential rise with tremolo, like a capacitor filling.</p></div>
       <div class="card"><h4>Impacts</h4><p>Cleave: ringing metal partials. Shatter: dozens of random glass pings. Vaporize and dissolve: crackle bursts and falling blips. Everything shares one synthetic hall for the spatial tail.</p></div>
+      <div class="card"><h4>Citadel ambience</h4><p>A slow dark-fantasy score ("Citadel Vigil", D minor, 55 BPM) under every move: low chamber strings, a breathy arcane choir pad, harp arpeggios, a celesta motif and a deep tolling bell, never repeating the same bar twice. Beneath it the torches and braziers crackle in warm filtered noise with soft ember pops, and a distant thunder rolls through now and then, low and gentle. It ducks softly under every capture, then swells back, and it fades out completely when you switch to the other theme.</p></div>
     </div>
   </section>
 
@@ -232,15 +249,21 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/MaskPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/BufferGeometryUtils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/SkeletonUtils.js"></script>
 <!-- every local script is an ES module so they load in this order: audio, stone statues (js/statues.js), scene, sequencer, stone shatter (js/shatter_fx.js), choreography (moves.js), info, then boot -->
-<script type="module" src="audio.js?v=95"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/board_stone.js?v=95"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=95"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/game.js?v=95"></script><script type="module" src="info.js?v=95"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
+<script src="mobile.js?v=3"></script><script type="module" src="audio.js?v=99"></script><script type="module" src="audio_stone.js?v=1"></script><script type="module" src="audio_western.js?v=115"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=7"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=101"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=116"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/game.js?v=99"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/themes.js?v=102"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=4"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
 <script>
 (function () {
   const TYPES = ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn'];
   const st = { type: 'king', team: 'white', victim: 'pawn', kind: 'cap', reel: 0 };
   const $ = id => document.getElementById(id);
 
-  const INFO = new Proxy({}, { get: (_, k) => window.INFO[k] });   // info.js is a module that runs after this script
+  const west = () => !!(window.VG && VG.theme && VG.theme.id === 'western' && window.INFO_W);
+  const infoFor = (k, team) => (west() && window.INFO_W[team] && window.INFO_W[team][k]) || window.INFO[k];   // Theme 2 has its own cast per team; Theme 1 copy is info.js, unchanged
+  const INFO = new Proxy({}, { get: (_, k) => infoFor(k, st.team) });   // info.js is a module that runs after this script
+  const teamLbl = team => west() ? (team === 'white' ? 'White Swordsmen' : 'Black Gunmen') : VG.R.PAL[team].name;
+  const TEAMN = () => west() ? ['Swordsmen', 'Gunmen', 'white', 'black'] : ['Lumen', 'Umbra', 'blue', 'red'];
   const uri = (t, team, w, h, y, ref) => VG.scene.snapshot(t, team, w || 300, h || 360, y == null ? .6 : y, ref);
 
   function renderTabs() {
@@ -250,12 +273,12 @@
   function syncTabs() { [...$('tabs').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.t === st.type)); }
 
   function renderSpec() {
-    const d = INFO[st.type];
+    const d = INFO[st.type], TN = TEAMN();
     const cuesRows = d.cues.map((c, i) => `<tr data-i="${i}"><td>${['Anticipation', 'Strike', 'Impact', 'Aftermath'][i]}</td><td class="t">${c[0]}</td><td>${c[1]}</td><td>${c[2]}</td></tr>`).join('');
     $('spec').innerHTML = `
       <div class="portrait" aria-label="Both teams">
-        <figure data-team="white" class="${st.team === 'white' ? 'sel' : ''}"><img alt="${d.name}, Lumen" src="${uri(st.type, 'white', 300, 380)}"><figcaption>Lumen · blue</figcaption></figure>
-        <figure data-team="black" class="${st.team === 'black' ? 'sel' : ''}"><img alt="${d.name}, Umbra" src="${uri(st.type, 'black', 300, 380)}"><figcaption>Umbra · red</figcaption></figure>
+        <figure data-team="white" class="${st.team === 'white' ? 'sel' : ''}"><img alt="${infoFor(st.type, 'white').name}, ${TN[0]}" src="${uri(st.type, 'white', 300, 380)}"><figcaption>${TN[0]} · ${TN[2]}</figcaption></figure>
+        <figure data-team="black" class="${st.team === 'black' ? 'sel' : ''}"><img alt="${infoFor(st.type, 'black').name}, ${TN[1]}" src="${uri(st.type, 'black', 300, 380)}"><figcaption>${TN[1]} · ${TN[3]}</figcaption></figure>
       </div>
       <div>
         <span class="role">${d.role}</span>
@@ -280,7 +303,7 @@
     const L = $('lineups'); L.innerHTML = '';
     ['white', 'black'].forEach(team => {
       const box = document.createElement('div'); box.className = 'lineup';
-      box.innerHTML = `<p class="team" style="color:${team === 'white' ? 'var(--blue)' : 'var(--red)'}">${VG.R.PAL[team].name}</p><div class="strip">${TYPES.map(t => `<figure><img alt="${INFO[t].name}, ${VG.R.PAL[team].name}" style="height:230px;width:auto" src="${uri(t, team, 230, 300, .7, 1.75)}"><figcaption>${INFO[t].role}</figcaption></figure>`).join('')}</div>`;
+      box.innerHTML = `<p class="team" style="color:${team === 'white' ? 'var(--blue)' : 'var(--red)'}">${teamLbl(team)}</p><div class="strip">${TYPES.map(t => `<figure><img alt="${infoFor(t, team).name}, ${teamLbl(team)}" style="height:230px;width:auto" src="${uri(t, team, 230, 300, .7, 1.75)}"><figcaption>${INFO[t].role}</figcaption></figure>`).join('')}</div>`;
       L.appendChild(box);
     });
     const sil = document.createElement('div'); sil.className = 'sil'; sil.setAttribute('aria-label', 'Silhouette test at phone size');
@@ -302,7 +325,7 @@
   function setTeam(team) {
     st.team = team; $('app').className = 'wrap team-' + team;
     $('tWhite').setAttribute('aria-pressed', team === 'white'); $('tBlack').setAttribute('aria-pressed', team === 'black');
-    $('spec').querySelectorAll('figure').forEach(f => f.classList.toggle('sel', f.dataset.team === team));
+    $('spec').querySelectorAll('figure').forEach(f => f.classList.toggle('sel', f.dataset.team === team)); if (west()) renderSpec();   // Theme 2 has a different cast per team
     if (VG.scene.mode === 'duel') { stopReel(); VG.scene.stage(st.type, st.team, st.victim); } else VG.scene.setView(team);
   }
   function setType(t) {
@@ -332,6 +355,7 @@
 
   function init() {
     renderTabs(); renderSpec(); renderLineups(); renderSwatches();
+    document.addEventListener('vg-theme', () => setTimeout(() => { renderSpec(); renderLineups(); }, 60));   // the showcase copy + roster follow the active theme
     $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setType(b.dataset.t); });
     $('tWhite').onclick = () => setTeam('white'); $('tBlack').onclick = () => setTeam('black');
     $('bMove').onclick = () => play('move'); $('bCap').onclick = () => play('cap');
