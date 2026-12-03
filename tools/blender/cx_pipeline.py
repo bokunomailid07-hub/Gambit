@@ -1,6 +1,6 @@
 """Void Gambit - Theme 3 production pipeline: raw image-to-3D mesh (.glb / .obj / .ply) -> game-ready rigged character.
 
-    python tools/blender/cx_pipeline.py RAW.glb OUT.glb [--skel data/cx_skel_white_knight.json] [--tris 10000] [--preview DIR] [--rx DEG] [--rz DEG] [--weights auto|heat|prox]
+    python tools/blender/cx_pipeline.py RAW.glb OUT.glb   (bpy wheel)   or   blender -b --python tools/blender/cx_pipeline.py -- RAW.glb OUT.glb   (installed Blender) [--skel data/cx_skel_white_knight.json] [--tris 10000] [--preview DIR] [--rx DEG] [--rz DEG] [--weights auto|heat|prox]
 
 Runs headless on the `bpy` wheel (Blender 5.x). Steps: import and clean -> normalise (upright, facing -Y, feet on z = 0, height = rig H) -> weld / drop strays / hole-fill / decimate to the triangle target
 -> smooth + weighted normals -> classify faces into the faction slots (Armor_Mat / Undersuit_Mat / Emissive_Energy_Mat) from the texture -> armature from the game's skeleton dump
@@ -13,7 +13,7 @@ from cx_common import SRig, key_clip, export, preview, lin, B, V, rot3, PI
 from mathutils import Vector, Matrix
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-argv = sys.argv[1:]
+argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]      # under `blender -b --python cx_pipeline.py -- RAW OUT ...` the script's arguments come after --
 def opt(n, d=None): return argv[argv.index(n) + 1] if n in argv else d
 pos = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or not argv[i - 1].startswith('--'))]
 RAW, OUT = pos[0], pos[1]
