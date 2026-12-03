@@ -33,6 +33,21 @@
   const SPEED = { walk: .62, glide: .5, hover: .55, leap: .5, prowl: .38, skitter: .34, stomp: .8 };   // seconds per square
   const beat = A => BEATS[A.team + ':' + A.type] || BEATS['white:pawn'];
 
+  /* ================================ motion curves ================================
+     Cubic-bezier easing (CSS-style, Newton + bisection fallback, closures made once) for the anime snap: slow wind-up, violent burst, soft arrival. A damped-spring settle
+     (sin(wd t) e^(-zeta w t) along the travel direction) gives the landing its overshoot-and-rebound without ever leaving the target square for long. */
+  function bez(x1, y1, x2, y2) {
+    const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx, cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by, X = t => ((ax * t + bx) * t + cx) * t, Y = t => ((ay * t + by) * t + cy) * t, dX = t => (3 * ax * t + 2 * bx) * t + cx;
+    return x => { if (x <= 0) return 0; if (x >= 1) return 1; let t = x; for (let i = 0; i < 6; i++) { const e = X(t) - x; if (Math.abs(e) < 1e-5) return Y(t); const d = dX(t); if (Math.abs(d) < 1e-6) break; t -= e / d; } let lo = 0, hi = 1; t = x; for (let i = 0; i < 24; i++) { const e = X(t); if (Math.abs(e - x) < 1e-5) break; if (e < x) lo = t; else hi = t; t = (lo + hi) / 2; } return Y(t); };
+  }
+  const EZ = { dash: bez(.7, 0, .15, 1), travel: bez(.42, 0, .18, 1), anticip: bez(.2, .9, .3, 1) };
+  const HIT_STOP = .05;   // seconds of frozen impact (the engine runs at 4 % speed for this long)
+  const SPR = { zeta: .5, w: 18, amp: .075, dur: .34 };
+  async function settle(A, bx, bz, dx, dz) {   // dx, dz = travel direction (any length)
+    const L = Math.hypot(dx, dz); if (L < 1e-4 || A.dead) return; dx /= L; dz /= L; const wd = SPR.w * Math.sqrt(1 - SPR.zeta * SPR.zeta);
+    await tween(SPR.dur, (p, raw) => { const t = raw * SPR.dur, o = SPR.amp * Math.sin(wd * t) * Math.exp(-SPR.zeta * SPR.w * t); A.pos.x = bx + dx * o; A.pos.z = bz + dz * o; }); A.pos.x = bx; A.pos.z = bz;
+  }
+
   /* ================================ helpers ================================ */
   const _a = new T.Vector3(), _b = new T.Vector3(), _c = new T.Vector3();
   const colFx = (c, fn) => { const o = S.fxCol; S.fxCol = c; try { return fn(); } finally { S.fxCol = o; } };
@@ -75,22 +90,23 @@
 
   /* ================================ travel styles ================================ */
   async function travel(A, B, style) {
-    const n = squares(A, B), per = SPEED[style] || .6; let lastStep = Math.floor((A.gait || 0) / PI);
+    const n = squares(A, B), per = SPEED[style] || .6, x0 = A.pos.x, z0 = A.pos.z; let lastStep = Math.floor((A.gait || 0) / PI);
     const steps = (gain, nm) => () => { const s = Math.floor((A.gait || 0) / PI); if (s !== lastStep) { lastStep = s; snd(nm || 'step', gain); if (style === 'stomp') { S.shake = Math.max(S.shake, .12); colFx(COL[A.team][0], () => X.ring(A.pos, A.team, .1, .7, .4, .05)); } } };
     if (style === 'glide' || style === 'hover') {
       snd('hover', .7); await chan(A, { hover: style === 'glide' ? 1 : .6, cReady: .25 }, .25);
-      await go(A, B, per * n + .35, ease.io, () => { if (pool() && Math.random() < .35) { _a.set(A.pos.x, A.ch.hSq * .1 + .05, A.pos.z); pool().emit(_a, EMO[A.team]); } });
+      await go(A, B, per * n + .35, EZ.travel, () => { if (pool() && Math.random() < .35) { _a.set(A.pos.x, A.ch.hSq * .1 + .05, A.pos.z); pool().emit(_a, EMO[A.team]); } });
       await chan(A, { hover: 0, cReady: 0 }, .25);
     } else if (style === 'leap') {
       await chan(A, { cReady: .7 }, .16); snd('blink', .8); flashAt(A, .4);
-      const h = .75 + .12 * n; await go(A, B, .38 + .1 * n, ease.io, p => { A.zx = Math.sin(p * PI) * h; A.cCast = Math.sin(p * PI) * .7; A.cReady = .7 * (1 - Math.sin(p * PI)); });
+      const h = .75 + .12 * n; await go(A, B, .38 + .1 * n, EZ.travel, p => { A.zx = Math.sin(p * PI) * h; A.cCast = Math.sin(p * PI) * .7; A.cReady = .7 * (1 - Math.sin(p * PI)); });
       A.zx = 0; A.cCast = 0; snd('land', .8); flashAt(A, .3); VG.SFX.dust(A.pos.clone().setY(.05), { n: 5, size: .4, life: .7, spread: .3, up: .2 }); await chan(A, { cReady: 0 }, .2);
     } else if (style === 'prowl') {
       await chan(A, { cReady: .6 }, .18); const h = .25 + .05 * n, st = steps(.5);
-      await go(A, B, per * n + .2, ease.io, (p) => { A.zx = Math.abs(Math.sin(p * PI * (n + 1))) * h * .4 + Math.sin(p * PI) * h; st(); }); A.zx = 0; snd('land', .6); await chan(A, { cReady: 0 }, .22);
+      await go(A, B, per * n + .2, EZ.travel, (p) => { A.zx = Math.abs(Math.sin(p * PI * (n + 1))) * h * .4 + Math.sin(p * PI) * h; st(); }); A.zx = 0; snd('land', .6); await chan(A, { cReady: 0 }, .22);
     } else {
-      await go(A, B, per * n + .3, ease.io, steps(style === 'skitter' ? .45 : style === 'stomp' ? 1 : .6, style === 'skitter' ? 'chitter' : style === 'stomp' ? 'stomp' : 'step'));
+      await go(A, B, per * n + .3, EZ.travel, steps(style === 'skitter' ? .45 : style === 'stomp' ? 1 : .6, style === 'skitter' ? 'chitter' : style === 'stomp' ? 'stomp' : 'step'));
     }
+    if (style !== 'leap') await settle(A, B.x, B.z, B.x - x0, B.z - z0);   // spring rebound on arrival (the leap lands with its own squash)
   }
   function flashAt(A, s) { colFx(COL[A.team][1], () => { X.flash(body(A, .5), A.team, s * 2.2, .25); X.ring(A.pos, A.team, .1, .8 * s * 2, .35, .06); }); }
 
@@ -125,18 +141,18 @@
     // ANTICIPATION
     phase(0); face(A, V.pos); face(V, A.pos); const back = camPush(A, V, .62); snd('charge', .9);
     colFx(col, () => X.lock(V.pos, team, D.antic + D.dash + .2));
-    await chan(A, { cReady: 1, glowK: .7 }, D.antic * .45, ease.o);
+    await chan(A, { cReady: 1, glowK: .7 }, D.antic * .45, EZ.anticip);
     await Promise.all([chan(A, { cWind: 1, glowK: 1.3 }, D.antic * .55, ease.io), chan(V, { cReady: .5 }, D.antic * .5)]);
     // DASH_STRIKE
     phase(1); const dist = A.pos.distanceTo(V.pos);
     if (dist > D.reach + .15) {
       const stand = adj(A, V.pos, D.reach), from = A.pos.clone(); snd('dash', 1);
-      await go(A, stand, D.dash, ease.i, p => { smear(A, from, 1 - p * .3); if (pool() && p > .1) { _a.set(A.pos.x, A.ch.hSq * .45, A.pos.z); pool().emit(_a, EMO[team]); } });
+      await go(A, stand, D.dash, EZ.dash, p => { smear(A, from, 1 - p * .3); if (pool() && p > .1) { _a.set(A.pos.x, A.ch.hSq * .45, A.pos.z); pool().emit(_a, EMO[team]); } });
       fadeSmear(A, from); face(A, V.pos);
     }
     await STRIKE[D.kind](A, V);
     // HIT_STOP: the freeze frame on contact
-    phase(2); S.hs = D.hs / 1000; S.shake = Math.max(S.shake, D.hs > 100 ? .5 : .35); const c = body(V, .55); snd('impact', 1); snd(D.hs > 100 ? 'boom' : 'zap', .8, .02);
+    phase(2); S.hs = HIT_STOP; S.shake = Math.max(S.shake, D.hs > 100 ? .5 : .35); const c = body(V, .55); snd('impact', 1); snd(D.hs > 100 ? 'boom' : 'zap', .8, .02);
     colFx(col, () => { X.flash(c, team, 2.2, .3, true); X.ring(V.pos, team, .2, 1.6, .5, .1); X.sparks(c, 14, team, 4, .5, .07, { white: true, g: 3 }); }); if (pool()) pool().emit(c, BURST[team]);
     callout(A); A.glowK = 2;
     // FINISHER_DISSOLVE: the victim reels and dissolves; the attacker settles and takes the square
@@ -146,7 +162,7 @@
     back(); await travel(A, B, D.travel === 'leap' || D.travel === 'prowl' ? 'walk' : D.travel);
     await chan(A, { cReady: 0, glowK: 0 }, .25); await fall; reset(A);
   }
-  function fadeSmear(A, from) { const m = FXO.smear; if (!m) return; const o0 = m.material.opacity; tween(.2, p => { m.material.opacity = o0 * (1 - p); }).then(() => { m.visible = false; }); }
+  function fadeSmear(A, from) { const m = FXO.smear; if (!m) return; const o0 = m.material.opacity; tween(.18, p => { m.material.opacity = o0 * (1 - p); }).then(() => { m.visible = false; }); }
 
   // the victim: snaps back (cHit), slides, tilts, then dissolves in noise with motes rising; removed when gone
   async function finisher(V, A, dur) {

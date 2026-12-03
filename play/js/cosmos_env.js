@@ -152,7 +152,7 @@
   /* ---------- multisampled anti-aliasing ----------
      The canvas' own antialias flag does nothing here: the game draws through the bloom composer into a half-float render target, and that target had no MSAA,
      so every edge (rings, blades, armour, the ink outline) was aliased. While Cosmos is up the composer's read target gets 4x MSAA (WebGL2), resolved by three
-     after each pass. The final pass is told not to swap, so ONE target needs samples. At a pixel ratio of 1.75+ the supersampling already smooths edges and the
+     after each pass. The final pass is told not to swap, so ONE target needs samples (4x desktop, 2x phones). At a pixel ratio of 1.75+ the supersampling already smooths edges and the
      samples are dropped (4x MSAA at 2x on a big monitor would cost ~200 MB). The governor / quality can change the ratio at any time, so it is re-checked per frame. */
   const MS = { rb: null, fp: null, sw: true, r: null };
   function msaaMount(ctx, c) {
@@ -160,7 +160,7 @@
     MS.r = r; MS.fp = comp.passes[comp.passes.length - 1]; MS.sw = MS.fp.needsSwap; MS.fp.needsSwap = false; MS.rb = comp.readBuffer; msaaTick();
     c.restore(() => { if (MS.fp) MS.fp.needsSwap = MS.sw; if (MS.rb && MS.rb.samples) { MS.rb.samples = 0; MS.rb.dispose(); } MS.rb = MS.fp = MS.r = null; });
   }
-  function msaaTick() { const rb = MS.rb; if (!rb) return; const want = MS.r.getPixelRatio() >= 1.75 || (VG.gfx && VG.gfx.settings.quality === 'low') ? 0 : 4; if (rb.samples !== want) { rb.samples = want; rb.dispose(); } }
+  function msaaTick() { const rb = MS.rb; if (!rb) return; const want = MS.r.getPixelRatio() >= 1.75 || (VG.gfx && VG.gfx.settings.quality === 'low') ? 0 : (RT && RT.profile.mobile ? 2 : 4); /* phones: 2x (a half-float target is bandwidth-heavy on tilers) */ if (rb.samples !== want) { rb.samples = want; rb.dispose(); } }
 
   VG.CENV = { enter, leave, update, get check() { return CK.v; }, get msaa() { return MS.rb ? MS.rb.samples : -1; } };
 

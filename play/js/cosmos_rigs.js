@@ -1,4 +1,8 @@
-/* Void Gambit - Theme 3 (Multiverse Cosmos) characters: VG.CX.build(type, team) -> { group, hSq, update(a, dt, t), anchor(name), mouth(), weapon, dispose() }.
+/* Rig modes: the DEFAULT is the anime character rigs below (2 draw calls per piece: body + glow; the ink line is drawn in the body shader, no outline mesh). `?rig=totem` swaps in a plain
+   chess-piece stand-in (a few thousand triangles per piece) that keeps the same skeleton, pose tables and FX anchors; it exists for profiling only. Sculpted `.glb` bodies in
+   play/assets/cosmos/ replace the procedural character of any archetype they are listed for.
+
+   Void Gambit - Theme 3 (Multiverse Cosmos) characters: VG.CX.build(type, team) -> { group, hSq, update(a, dt, t), anchor(name), mouth(), weapon, dispose() }.
    White = Astral Symbionts (ivory cyber-organic armour, cyan #00F0FF / mint #80FFDB cores). Black = Abyssal Parasites (obsidian chitin, magenta #FF007F / ultraviolet #9E00FF veins).
 
    How a rig is made (cheap on phones):
@@ -13,40 +17,44 @@
 (function () {
   const VG = window.VG, T = window.THREE, PI = Math.PI, TAU = PI * 2, BGU = T.BufferGeometryUtils;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const RIG = new URLSearchParams(location.search).get('rig') === 'totem' ? 'totem' : 'detail', TOTEM = RIG === 'totem';   // default = the anime character rigs; ?rig=totem = the chess-piece stand-in
   const mobile = () => !!(VG.ThemeRuntime && VG.ThemeRuntime.profile.mobile);
 
   /* ======================================================= palette ======================================================= */
   const PAL = {
     white: { iv: '#eae7e1', ivS: '#e2ddd2', suit: '#1d3a40', suitD: '#122429', joint: '#28343b', gold: '#d6b25a', bronze: '#8a6a3a', skin: '#e9c7ab', hair: '#a9f5e2', visor: '#062027',
       core: '#00f5d4', mint: '#80ffdb', rim: '#00f0ff', fx: '#00f5d4', fx2: '#80ffdb', name: 'Astral Symbionts' },
-    black: { iv: '#2c2338', ivS: '#1a1424', suit: '#3c1462', suitD: '#22113a', joint: '#140d1c', gold: '#4a1c74', bronze: '#2e1642', skin: '#1c1424', hair: '#3c1462', visor: '#050308',
+    black: { iv: '#3a1a60', ivS: '#120c1c', suit: '#1c0f30', suitD: '#120c1c', joint: '#120c1c', gold: '#4a1c74', bronze: '#2e1642', skin: '#1c1424', hair: '#3c1462', visor: '#050308',
       core: '#ff007f', mint: '#b21cff', rim: '#ff007f', fx: '#ff007f', fx2: '#9e00ff', name: 'Abyssal Parasites' }
   };
 
   /* ======================================================= materials ======================================================= */
   // rim = the pure team accent (#00F0FF / #FF007F); ink = outline width in drawing-buffer pixels (kept constant on screen by extruding in clip space), inkRes = 2 / buffer size
-  const U = { rimK: { value: 1 }, rim: { white: { value: new T.Color(PAL.white.rim) }, black: { value: new T.Color(PAL.black.rim) } }, ink: { value: 1.6 }, inkRes: { value: new T.Vector2(1 / 640, 1 / 360) } };
+  const U = { rimK: { value: 1 }, rim: { white: { value: new T.Color(PAL.white.rim) }, black: { value: new T.Color(PAL.black.rim) } }, ink: { value: 1.6 }, inkK: { value: 1 }, inkRes: { value: new T.Vector2(1 / 640, 1 / 360) } };
   /* 3-step cel ramps (NearestFilter = hard bands). The ramp is the diffuse irradiance, so its tint colours the shadow bands: cool grey-cyan under the White ivory
      (and a lit step below 1 so alabaster never clips to flat white), violet under the Black obsidian. */
-  const RAMPS = {}, RAMP_RGB = { white: [[74, 100, 116], [150, 176, 184], [238, 232, 218]], black: [[52, 34, 78], [138, 108, 166], [255, 246, 255]] };
+  const RAMPS = {}, RAMP_RGB = { white: [[46, 71, 83], [150, 176, 184], [238, 232, 218]], black: [[110, 86, 130], [190, 160, 215], [255, 246, 255]] };
   const ramp = team => { if (RAMPS[team]) return RAMPS[team]; const d = new Uint8Array(12); RAMP_RGB[team].forEach((c, i) => { d.set([c[0], c[1], c[2], 255], i * 4); }); const t = new T.DataTexture(d, 3, 1, T.RGBAFormat); t.minFilter = t.magFilter = T.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return (RAMPS[team] = t); };
   // Fresnel rim: a crisp band on the silhouette, strongest where the surface turns away from the camera; added as emissive so it holds in shadow and feeds the bloom a little
   const RIM = '\n{ float cxR = 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0); totalEmissiveRadiance += uRimCol * (smoothstep(0.52, 0.72, cxR) * 0.85 + pow(cxR, 4.0) * 0.35) * uRimK; }';
   const DISS_V = ['#include <common>', '#include <common>\nvarying vec3 vCxP;'], DISS_V2 = ['#include <begin_vertex>', '#include <begin_vertex>\nvCxP = position;'];
   const DISS_F = '#include <common>\nvarying vec3 vCxP; uniform float uDiss; uniform float uDH; uniform vec3 uDCol;\nfloat cxH(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }\n';
   const DISS_CUT = '\nfloat cxN = cxH(floor(vCxP * 26.0)) * .6 + cxH(floor(vCxP * 7.0)) * .4; float cxTh = mix(cxN, 1.0 - clamp(vCxP.y / uDH, 0.0, 1.0), .42); if (cxTh < uDiss * 1.08) discard; float cxE = (1.0 - smoothstep(0.0, .075, cxTh - uDiss * 1.08)) * step(.001, uDiss);';
+  const INK_F = '\n{ float cxF = dot(normal, normalize(vViewPosition)); float cxL = 1.0 - smoothstep(0.1, 0.23, cxF); gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.012, 0.008, 0.03), cxL * uInkK); }';
   function bodyMat(team, diss) {
     const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp(team) }); m.name = 'cx_body';
     m.onBeforeCompile = sh => {
-      sh.uniforms.uRimCol = U.rim[team]; sh.uniforms.uRimK = U.rimK;
-      let f = sh.fragmentShader.replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimK;');
+      sh.uniforms.uRimCol = U.rim[team]; sh.uniforms.uRimK = U.rimK; sh.uniforms.uInkK = U.inkK;
+      let f = sh.fragmentShader.replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimK; uniform float uInkK;');
       if (diss) { Object.assign(sh.uniforms, diss); sh.vertexShader = sh.vertexShader.replace(...DISS_V).replace(...DISS_V2); f = f.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT); }
+      // single-pass ink: the grazing-angle band of the silhouette is blended to a dark ink after lighting (no extra mesh, no extra draw call)
+      f = f.replace('#include <output_fragment>', '#include <output_fragment>' + INK_F);
       sh.fragmentShader = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + RIM + (diss ? '\ntotalEmissiveRadiance += uDCol * cxE * 4.0;' : ''));
     };
     m.customProgramCacheKey = () => (diss ? 'cxBodyD' : 'cxBody') + team; return m;
   }
   function glowMat(diss) {
-    const m = new T.MeshBasicMaterial({ vertexColors: true }); m.name = 'cx_glow';
+    const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }); m.name = 'cx_glow';   // double sided: the scarf / mantle ribbons are single sheets
     if (diss) { m.onBeforeCompile = sh => { Object.assign(sh.uniforms, diss); sh.vertexShader = sh.vertexShader.replace(...DISS_V).replace(...DISS_V2); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', DISS_F).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT).replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb += uDCol * cxE * 3.0;'); }; m.customProgramCacheKey = () => 'cxGlowD'; }
     return m;
   }
@@ -122,6 +130,9 @@
     // a helix ribbon (the Nova glaive's solar ribbon, gravity coils)
     helix(r, h, turns, w, y0 = 0) { const pts = []; for (let i = 0; i <= turns * 10; i++) { const a = i / 10 * TAU; pts.push([Math.cos(a) * r, y0 + h * i / (turns * 10), Math.sin(a) * r]); } return G.tube(pts, w, turns * 22 / DET, 5, 1); }
   };
+  // totem mode never needs the detailed parts: the kit's geometry calls become free (one shared empty geometry) so no archetype pays for geometry it will not draw
+  const G0 = Object.assign({}, G), EMPTY = new T.BufferGeometry();
+  if (TOTEM) Object.keys(G).forEach(n => { G[n] = () => EMPTY; });
   const IDX = n => { const a = new (n > 65535 ? Uint32Array : Uint16Array)(n); for (let i = 0; i < n; i++) a[i] = i; return new T.BufferAttribute(a, 1); };
   function clean(g) {
     if (g.index === null) g.setIndex(IDX(g.attributes.position.count));
@@ -137,6 +148,7 @@
       bone(name, parent, x, y, z, rx = 0, ry = 0, rz = 0) { const b = new T.Bone(); b.name = name; b.position.set(x, y, z); b.rotation.set(rx, ry, rz); if (parent) by[parent].add(b); b.userData.i = bones.length; bones.push(b); by[name] = b; return b; },
       // part(bone, geometry, 'b' | 'g', colour, [x,y,z], [rx,ry,rz], [sx,sy,sz] | s, glowK)
       part(bone, geo, mat, col, p, r, s, gk) {
+        if (TOTEM) return k;
         _p.set(...(p || [0, 0, 0])); _q.setFromEuler(_e.set(...(r || [0, 0, 0]))); if (typeof s === 'number') _s.setScalar(s); else _s.set(...(s || [1, 1, 1]));
         geo = clean(geo); geo.applyMatrix4(_m.compose(_p, _q, _s)); parts[mat].push({ bone: by[bone], geo, col: _c.set(col).multiplyScalar(mat === 'g' ? (gk || 2.4) : 1).clone() });
         // bright cores (eyes, chest cores, gems) become halo candidates: the biggest few per archetype get a soft additive glow sprite
@@ -653,14 +665,102 @@
     const key = team + ':' + type; if (TPL[key]) return TPL[key];
     DET = (mobile() ? .85 : 1.5) * (type === 'pawn' ? .78 : 1);   // pawns: eight a side, so they get the lightest build
     const A = ARCH[key], k = Kit(A.H, team); A.build(k); const tp = k.bake(); tp.A = A; tp.key = key;
-    if (GLB[key]) { let gg = null; try { gg = fromGLB(GLB[key], tp); } catch (e) { console.warn('[VG.CX] GLB unusable, procedural fallback for', key, e); } if (gg) { if (tp.geo.b) tp.geo.b.dispose(); if (tp.geo.g) tp.geo.g.dispose(); tp.geo = gg; tp.glb = true; } }
     const nb = tp.defs.length, names = tp.defs.map(d => d.n), ix = n => names.indexOf(n), table = merge(STYLE[A.style] || STYLE.caster, A.poses);
     tp.P = POSES.map(p => { const arr = new Float32Array(nb * 3), src = table[p] || {}; Object.keys(src).forEach(b => { const i = ix(b); if (i >= 0) { arr[i * 3] = src[b][0]; arr[i * 3 + 1] = src[b][1]; arr[i * 3 + 2] = src[b][2]; } }); return arr; });
     tp.rest = new Float32Array(nb * 3); tp.defs.forEach((d, i) => { tp.rest[i * 3] = d.r.x; tp.rest[i * 3 + 1] = d.r.y; tp.rest[i * 3 + 2] = d.r.z; });
     tp.I = {}; ['hips', 'spine', 'chest', 'neck', 'head', 'uL', 'uR', 'fL', 'fR', 'tL', 'tR', 'kL', 'kR', 'aL', 'aR'].forEach(n => { tp.I[n] = ix(n); });
     tp.chains = tp.meta.chains.map(c => Object.assign({}, c, { idx: c.names.map(ix) })); tp.spin = tp.meta.spin.map(s => ({ i: ix(s.name), axis: s.axis, speed: s.speed }));
     tp.mite = []; if (A.loco === 'skitter') ['1', '2', '3'].forEach((n, li) => ['L', 'R'].forEach((S, si) => tp.mite.push({ a: ix('lg' + n + S), b: ix('lk' + n + S), ph: (li + si) % 2 ? PI : 0, s: si ? -1 : 1 })));
+    tp.kitHalos = tp.halos; tp.halos = TOTEM ? [] : tp.halos; if (TOTEM) tp.geo = totemGeo(tp);
+    if (GLB[key]) { let gg = null; try { gg = fromGLB(GLB[key], tp); } catch (e) { console.warn('[VG.CX] GLB unusable, procedural fallback for', key, e); } if (gg) { if (tp.geo.b) tp.geo.b.dispose(); if (tp.geo.g) tp.geo.g.dispose(); tp.geo = gg; tp.glb = true; tp.halos = tp.kitHalos; tp.anim = ANIM[key] || null; } }
     TPL[key] = tp; return tp;
+  }
+
+
+  /* ======================================================= totem fallback =======================================================
+     A clean, sculpted chess-piece silhouette per archetype (lathe bodies, an extruded horse head for the knights, crowns / crenellations / mitres) with the faction's emblem:
+       Astral Symbionts: polished alabaster, a mint halo ring at the collar and a cyan core gem;   Abyssal Parasites: obsidian plum with thorn crowns and a magenta rift-eye.
+     Two merged SkinnedMeshes per piece (body + glow). The body bends between the hips and chest bones (weights by height), cloth chains become skinned ribbons (scarf / mantle sway),
+     and the archetype's spinning ring keeps spinning. Everything is built once per archetype and shared. */
+  const tmpC = new T.Color();
+  function lathe0(pts, H, sy, rs, seg) { return G0.lathe(pts.map(q => [q[0] * rs * H * sy, q[1] * H * sy]), seg); }
+  const PROF = {
+    pawn: [[0, 0], [.2, 0], [.215, .012], [.2, .03], [.15, .052], [.1, .1], [.075, .2], [.07, .3], [.11, .34], [.12, .37], [.085, .395], [.1, .42], [.125, .46], [.133, .5], [.125, .54], [.1, .575], [.06, .6], [0, .61]],
+    rook: [[0, 0], [.21, 0], [.225, .015], [.2, .04], [.16, .075], [.145, .16], [.135, .46], [.15, .5], [.2, .56], [.205, .64], [.14, .64], [0, .64]],
+    knight: [[0, 0], [.21, 0], [.225, .015], [.2, .04], [.15, .07], [.13, .12], [.12, .16], [0, .17]],
+    bishop: [[0, 0], [.2, 0], [.215, .015], [.18, .04], [.125, .075], [.09, .13], [.075, .3], [.095, .36], [.12, .4], [.105, .43], [.125, .5], [.13, .58], [.105, .68], [.065, .76], [.025, .82], [0, .84]],
+    queen: [[0, 0], [.23, 0], [.245, .015], [.215, .04], [.155, .08], [.105, .14], [.085, .3], [.09, .42], [.145, .5], [.165, .58], [.125, .62], [.15, .66], [.17, .7], [0, .7]],
+    king: [[0, 0], [.235, 0], [.25, .015], [.22, .04], [.16, .08], [.11, .14], [.09, .3], [.1, .44], [.15, .53], [.17, .62], [.13, .66], [.155, .7], [.175, .75], [0, .75]]
+  };
+  const TOP = { pawn: .61, rook: .7, knight: .83, bishop: .87, queen: .86, king: .98 };   // unscaled height of each profile incl. crowns / finials
+  function totemGeo(tp) {
+    const [team, type] = tp.key.split(':'), H = tp.H, P = PAL[team], white = team === 'white', names = tp.defs.map(d => d.n), ix = n => names.indexOf(n), wp = tp.wp;
+    const sy = .97 / TOP[type], rs = Math.min(1, .37 / (Math.max.apply(null, PROF[type].map(q => q[0])) * sy * H)), W = (r, y) => [r * H * sy * rs, y * H * sy];   // world radius / height of a profile unit
+    const bLo = ix('hips'), bHi = ix('chest'), yLo = wp[bLo].y, yHi = wp[bHi].y + .3 * H, out = { b: [], g: [] };
+    const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    // add a geometry: kind 'b' | 'g'; weights: 'grad' (hips -> chest by height) | a bone index
+    const add = (g, kind, col, bind, gk) => {
+      g = clean(g); const n = g.attributes.position.count, pos = g.attributes.position, c = tmpC.set(col).multiplyScalar(kind === 'g' ? (gk || 2) : 1), cl = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+      for (let v = 0; v < n; v++) {
+        cl[v * 3] = c.r; cl[v * 3 + 1] = c.g; cl[v * 3 + 2] = c.b;
+        if (bind === 'grad') { const w = sm(yLo, yHi, pos.getY(v)); si[v * 4] = bLo; si[v * 4 + 1] = bHi; sw[v * 4] = 1 - w; sw[v * 4 + 1] = w; } else { si[v * 4] = bind; sw[v * 4] = 1; }
+      }
+      g.setAttribute('color', new T.BufferAttribute(cl, 3)); g.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(sw, 4)); out[kind].push(g); return g;
+    };
+    const at = (g, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, syy = 1, sz = 1) => { _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, syy, sz)); g.applyMatrix4(_m); return g; };
+    const BODY = white ? P.iv : P.iv, TRIM = P.ivS, BASE = white ? '#1e2d34' : P.suit;
+    // body of revolution + a dark foot plinth
+    add(lathe0(PROF[type], H, sy, rs, 30), 'b', BODY, 'grad');
+    { const [r0, y0] = W(.235, .028); add(at(G0.cyl(r0, r0 * 1.04, y0 * 1.1, 30), 0, y0 * .55, 0), 'b', BASE, 'grad'); }
+    // collar ring (trim) at the neck of every piece
+    { const cy = { pawn: .36, rook: .5, knight: .15, bishop: .4, queen: .5, king: .52 }[type], cr = { pawn: .12, rook: .15, knight: .13, bishop: .115, queen: .15, king: .16 }[type], [R, Y] = W(cr, cy); add(at(G0.tor(R * 1.02, H * .018, 8, 30), 0, Y, 0, PI / 2), 'b', TRIM, 'grad'); }
+    let eY = .5, eR = .13;   // emblem height / radius (profile units)
+    if (type === 'rook') { for (let i = 0; i < 6; i++) { const a = i / 6 * TAU, [R, Y] = W(.172, .67); add(at(G0.box(H * sy * .075, H * sy * .09, H * sy * .075, .3), Math.sin(a) * R, Y, Math.cos(a) * R, 0, a), 'b', BODY, 'grad'); } eY = .34; eR = .14; }
+    if (type === 'pawn') { eY = .5; eR = .133; }
+    if (type === 'bishop') { const [, Y] = W(0, .875); add(at(G0.sph(H * sy * .04, 14, 10), 0, Y, 0), 'b', TRIM, 'grad'); eY = .58; eR = .13;
+      const [, Y2] = W(0, .62); add(at(G0.box(H * sy * .014, H * sy * .2, H * sy * .02, .5), 0, Y2, W(.115, 0)[0], -.0, 0, .55), 'g', P.core, 'grad', 3.2); }
+    if (type === 'queen' || type === 'king') {
+      const [Rc, Yc] = W(.15, type === 'king' ? .73 : .7), n = white ? 9 : 7, ch = H * sy * (white ? .11 : .16), cr = H * sy * (white ? .026 : .032);
+      for (let i = 0; i < n; i++) { const a = i / n * TAU; add(at(G0.cone(cr, ch, 8), Math.sin(a) * Rc, Yc + ch * .5, Math.cos(a) * Rc, white ? 0 : Math.cos(a) * .35, 0, white ? 0 : -Math.sin(a) * .35), 'b', white ? TRIM : P.ivS, 'grad'); }
+      if (type === 'king') { const [, Y] = W(0, .84); add(at(G0.box(H * sy * .038, H * sy * .17, H * sy * .038, .3), 0, Y, 0), 'b', TRIM, 'grad'); add(at(G0.box(H * sy * .11, H * sy * .036, H * sy * .038, .3), 0, Y + H * sy * .03, 0), 'b', TRIM, 'grad'); }
+      else { const [, Y] = W(0, .76); add(at(G0.sph(H * sy * .045, 14, 10), 0, Y, 0), 'g', P.mint, 'grad', 1.8); }
+      eY = type === 'king' ? .4 : .38; eR = .1;
+    }
+    if (type === 'knight') {
+      // extruded horse head over the plinth, plus a short neck column; swept toward +z
+      const U = H * sy, pts = [[-.1, .1], [-.13, .3], [-.1, .45], [-.06, .58], [-.02, .64], [0, .72], [.03, .63], [.08, .6], [.17, .5], [.2, .42], [.185, .37], [.14, .38], [.1, .34], [.09, .25], [.12, .1]];
+      const sh = new T.Shape(); pts.forEach((q, i) => { if (i) sh.lineTo(q[0] * U, q[1] * U); else sh.moveTo(q[0] * U, q[1] * U); }); sh.closePath();
+      const hd = new T.ExtrudeGeometry(sh, { depth: U * .09, bevelEnabled: true, bevelThickness: U * .035, bevelSize: U * .03, bevelSegments: 3, curveSegments: 6 }); hd.translate(0, 0, -U * .045); hd.rotateY(-PI / 2); hd.translate(0, H * sy * .12, 0);
+      add(hd, 'b', BODY, 'grad');
+      if (!white) for (let i = 0; i < 5; i++) add(at(G0.cone(U * .025, U * .1, 6), 0, U * (.36 + i * .1) + H * sy * .12 - H * sy * .05, -U * (.14 - i * .012), -.9, 0, 0), 'b', P.ivS, 'grad');
+      else add(at(G0.tor(U * .07, U * .012, 6, 24, PI * 1.2), 0, U * .72, -U * .08, 0, PI / 2, 0), 'g', P.mint, 'grad', 1.6);
+      eY = .18; eR = .13;
+    }
+    // faction emblem on the chest (front, +z)
+    { const [R, Y] = W(eR, eY), z = R * 1.02;
+      if (white) { add(at(G0.oct(H * sy * .034), 0, Y, z, 0, 0, 0, .8, 1.25, .6), 'g', P.core, 'grad', 3);
+        add(at(G0.tor(R * 1.06, H * sy * .011, 6, 30), 0, Y + H * sy * .08, 0, PI / 2), 'g', P.mint, 'grad', 1.5); }
+      else { add(at(G0.sph(H * sy * .05, 14, 10), 0, Y, z, 0, 0, 0, .34, 1.3, .3), 'g', P.core, 'grad', 3.4);
+        for (let i = 0; i < 6; i++) { const a = i / 6 * TAU, [rb] = W(.2, 0); add(at(G0.cone(H * sy * .026, H * sy * .12, 6), Math.sin(a) * rb, H * sy * .07, Math.cos(a) * rb, Math.cos(a) * -.5, 0, Math.sin(a) * .5), 'g', P.mint, 'grad', 2); } }
+      tp.halos = [{ bone: 'chest', p: [0, Y - wp[bHi].y, z], col: new T.Color(white ? P.core : P.core), size: H * .2 }]; }
+    // cloth chains -> skinned ribbons (scarf / mantle / hair / tail sway with the chain bones)
+    const WID = { cape: .2, scf: .075, tail: .035, tdr: .02 };   // (hair chains are left out: on a totem they would float above the crown)
+    tp.chains.slice(0, 3).forEach(C => {
+      const key = Object.keys(WID).find(k => C.names[0].indexOf(k) === 0); if (!key || C.idx.length < 2) return; const n = C.idx.length, w0 = WID[key] * H, cv = key === 'cape' ? .45 : .2, glow = key === 'scf' || key === 'tdr';
+      const gp = [], gi = [], nn = n + 1; gp.length = 0;
+      const pos = new Float32Array(nn * 2 * 3), idx = [], si = new Uint16Array(nn * 2 * 4), sw = new Float32Array(nn * 2 * 4), cl = new Float32Array(nn * 2 * 3), col = tmpC.set(glow ? (white ? P.mint : P.core) : (white ? P.ivS : P.suit)).multiplyScalar(glow ? 1.4 : 1);
+      for (let i = 0; i < nn; i++) {
+        const bi = C.idx[Math.min(i, n - 1)], a = wp[C.idx[Math.min(i, n - 1)]], b = i < n ? a : wp[C.idx[n - 1]], base = i < n ? a : _p.copy(wp[C.idx[n - 1]]).add(_s.copy(wp[C.idx[n - 1]]).sub(wp[C.idx[n - 2]])), f = i / n, w = w0 * (1 - .35 * f);
+        for (let sd = 0; sd < 2; sd++) { const v = i * 2 + sd, x = (sd ? 1 : -1) * w / 2; pos[v * 3] = base.x + x; pos[v * 3 + 1] = base.y; pos[v * 3 + 2] = base.z - cv * w * (x / w) * (x / w) * 4 * .5; si[v * 4] = bi; sw[v * 4] = 1; cl[v * 3] = col.r; cl[v * 3 + 1] = col.g; cl[v * 3 + 2] = col.b; }
+        if (i < nn - 1) { const v = i * 2; idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2); }
+      }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); g.setAttribute('color', new T.BufferAttribute(cl, 3)); g.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(sw, 4));
+      if (glow) out.g.push(g); else { const g2 = g.clone(); g2.index.array.reverse(); out.b.push(g, g2); }   // dark mantles are lit, so they are drawn as two single-sided sheets
+    });
+    // the archetype's spinning ring (astrolabe / gravity ring / halo): a thin tilted torus kept on its spin bone
+    if (tp.spin.length) { const S0 = tp.spin[0], q = wp[S0.i], Rr = (type === 'rook' ? .26 : type === 'queen' ? .2 : .12) * H; if (S0.i >= 0) add(at(G0.tor(Rr, H * .007, 6, 44), q.x, q.y, q.z, PI / 2 + .35), 'g', white ? P.core : P.mint, S0.i, 2.4); }
+    const res = {}; ['b', 'g'].forEach(k => { if (!out[k].length) return; const m = BGU.mergeBufferGeometries(out[k], false); out[k].forEach(g => g.dispose()); m.computeBoundingSphere(); m.boundingSphere.radius *= 1.6; m.computeBoundingBox(); res[k] = m; });
+    return res;
   }
 
   /* ======================================================= glow halos =======================================================
@@ -698,24 +798,37 @@
   }
 
   /* ======================================================= sculpted .glb slot =======================================================
-     play/models/cosmos/manifest.json lists the sculpted bodies that exist ({ "models": ["white_queen", ...] }); preload() loads them while the theme prepares.
+     play/assets/cosmos/manifest.json lists the sculpted bodies that exist ({ "models": ["white_queen", ...] }) next to <team>_<type>.glb (the list avoids a 404 per missing file);
+     preload() loads them while the theme prepares. Clips in the file (an `idle` loop, or the first clip) are played with an AnimationMixer on our skeleton: name the joints like ours
+     (hips, spine, chest, neck, head, uL / fL / hL ...) and the game's pose deltas (strike, wind, hit, cloth sway) are layered on top of the clip.
      A listed GLB replaces the procedural body of that archetype but keeps its skeleton, pose tables, refs and halos, so every move, beat and dissolve still works:
      - scale / pivot normalised: feet on y = 0, centred on the square, height = the archetype's H;
      - skinning: a skinned GLB's joints are matched to our bones by name (an unknown joint falls back to its nearest named ancestor); a static GLB is bound
        rigidly, every vertex to the nearest bone segment of the procedural skeleton;
      - materials: base colour (x vertex colour) goes into our toon + rim + ink material; emissive materials / names with glow|core|emis go to the glow mesh.
      An archetype with no GLB (or a GLB that fails to load) keeps the procedural cel rig. */
-  const GLB = {}, GLB_DIR = 'models/cosmos/';
+  const GLB = {}, ANIM = {}, GLB_DIR = 'assets/cosmos/';
   let _glbP = null;
   function preload() {
     if (_glbP) return _glbP;
     if (!T.GLTFLoader || typeof fetch !== 'function') return (_glbP = Promise.resolve());
     return (_glbP = fetch(GLB_DIR + 'manifest.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : { models: [] })).catch(() => ({ models: [] })).then(man => Promise.all((man.models || []).filter(n => /^(white|black)_(pawn|rook|knight|bishop|queen|king)$/.test(n)).map(n => new Promise(res => {
-      new T.GLTFLoader().load(GLB_DIR + n + '.glb', g => { GLB[n.replace('_', ':')] = g.scene; res(); }, null, e => { console.warn('[VG.CX] GLB failed, procedural fallback for', n, e); res(); });
+      new T.GLTFLoader().load(GLB_DIR + n + '.glb', g => { GLB[n.replace('_', ':')] = g.scene; ANIM[n.replace('_', ':')] = g.animations && g.animations.length ? g.animations : null; res(); }, null, e => { console.warn('[VG.CX] GLB failed, procedural fallback for', n, e); res(); });
     })))));
+  }
+  /* material-slot auto-binding: whatever the artist's colours, a slot lands in the faction palette. Emissive / glow-named slots keep their authored hue (HDR); dark slots (undersuit, joints,
+     names with suit / under / joint / skin / dark, or albedo luminance < .22) become the faction's suit colour; everything else becomes the faction armour colour (White alabaster #EAE7E1,
+     Black obsidian-plum) with the slot's relative brightness kept, so painted plates still read. The cel ramp then supplies the slate-teal (White) / violet (Black) shadow bands. */
+  const lum = c => c.r * .2126 + c.g * .7152 + c.b * .0722, _sc = new T.Color();
+  function slotColor(team, mt, glowy, nm) {
+    const P = PAL[team]; if (glowy) return (mt.emissive && lum(mt.emissive) > .02 ? mt.emissive : mt.color || _sc.set(P.core)).clone().multiplyScalar(2.4);
+    const c = mt.color || _sc.set('#ffffff'), L = lum(c);
+    if (L < .22 || /suit|under|joint|skin|dark|inner/i.test(nm)) return new T.Color(P.suit);
+    return new T.Color(P.iv).multiplyScalar(Math.min(1.05, Math.max(.72, L / .8)));
   }
   const _ga = new T.Vector3(), _gb = new T.Vector3(), _gp = new T.Vector3(), _gbox = new T.Box3();
   function fromGLB(src, tp) {
+    const tm = tp.key.split(':')[0];
     const H = tp.H, names = tp.defs.map(d => d.n), wp = tp.wp, kids = names.map(() => []);
     tp.defs.forEach((d, i) => { if (d.parent >= 0) kids[d.parent].push(i); });
     src.updateMatrixWorld(true); _gbox.setFromObject(src); if (_gbox.isEmpty()) return null;
@@ -730,7 +843,7 @@
       const glowy = (mt.emissive && (mt.emissive.r + mt.emissive.g + mt.emissive.b) > .3) || /glow|core|emis/i.test((mt.name || '') + ' ' + (o.name || ''));
       const g = o.geometry.clone(); g.applyMatrix4(new T.Matrix4().multiplyMatrices(norm, o.matrixWorld));
       const n = g.attributes.position.count, col = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), vc = g.attributes.color;
-      const base = glowy ? (mt.emissive || mt.color || new T.Color(1, 1, 1)).clone().multiplyScalar(2.4) : (mt.color || new T.Color(1, 1, 1));
+      const base = slotColor(tm, mt, glowy, (mt.name || '') + ' ' + (o.name || ''));
       const skin = o.isSkinnedMesh && o.skeleton && g.attributes.skinIndex ? o.skeleton.bones.map(b => { let q = b; while (q) { const i = names.indexOf(q.name); if (i >= 0) return i; q = q.parent && q.parent.isBone ? q.parent : null; } return 0; }) : null;
       for (let v = 0; v < n; v++) {
         col[v * 3] = base.r * (vc ? vc.getX(v) : 1); col[v * 3 + 1] = base.g * (vc ? vc.getY(v) : 1); col[v * 3 + 2] = base.b * (vc ? vc.getZ(v) : 1);
@@ -748,7 +861,7 @@
   }
 
   const IDM = new T.Matrix4();
-  const inkOn = () => !(VG.gfx && VG.gfx.settings && VG.gfx.settings.quality === 'low');   // the outline is one extra pass per piece; Low quality drops it
+  const inkOn = () => new URLSearchParams(location.search).get('ink') === 'hull';   // the extra inverted-hull mesh is opt-in (?ink=hull); the default outline is drawn in the body shader, so no second mesh per character
   const _w = new Float32Array(7);
 
   function build(type, team) {
@@ -756,11 +869,12 @@
     const bones = tp.defs.map(d => { const b = new T.Bone(); b.name = d.n; b.position.copy(d.p); b.rotation.copy(d.r); return b; });
     tp.defs.forEach((d, i) => { if (d.parent >= 0) bones[d.parent].add(bones[i]); }); root.add(bones[0]); root.updateMatrixWorld(true);
     const sk = new T.Skeleton(bones), glow = M.glow.clone(), meshes = [];
-    const add = (geo, mat, o = {}) => { const m = new T.SkinnedMesh(geo, mat); m.bind(sk, IDM); m.castShadow = !!o.cast; m.receiveShadow = !!o.recv; if (o.ink) { m.userData.ink = true; m.renderOrder = -1; } root.add(m); meshes.push(m); return m; };
+    const add = (geo, mat, o = {}) => { const m = new T.SkinnedMesh(geo, mat); m.bind(sk, IDM); m.castShadow = !!o.cast; m.receiveShadow = !!o.recv && !TOTEM; /* a totem is one smooth closed surface: receiving shadow would only add self-shadow acne */ if (o.ink) { m.userData.ink = true; m.renderOrder = -1; } root.add(m); meshes.push(m); return m; };
     const body = add(tp.geo.b, M.body, { cast: !!(VG.theme && VG.theme.shadows), recv: true }); const core = tp.geo.g ? add(tp.geo.g, glow) : null; const ink = inkOn() ? add(tp.geo.b, M.ink, { ink: true }) : null;
     const refs = {}; Object.keys(tp.refs).forEach(n => { const r = tp.refs[n], o = new T.Object3D(); o.position.set(...r.p); o.rotation.set(...r.r); if (r.len) o.scale.setScalar(r.len); bones[tp.defs.findIndex(d => d.n === r.bone)].add(o); refs[n] = o; });
     const I = tp.I, nb = bones.length, P = tp.P, rest = tp.rest, hipsY = bones[0].position.y, hover = A.loco === 'hover' || A.loco === 'glide';
-    let glowK = -1, diss = null, trailSet = false;
+    let glowK = -1, diss = null, trailSet = false, mixer = null; const tracked = new Uint8Array(bones.length);
+    if (tp.anim) { mixer = new T.AnimationMixer(root); const clip = tp.anim.find(c => /idle/i.test(c.name)) || tp.anim[0]; mixer.clipAction(clip).play(); clip.tracks.forEach(t => { const i = tp.defs.findIndex(d => d.n === t.name.split('.')[0]); if (i >= 0) tracked[i] = 1; }); }
     const hst = { k: 1, d: 0 }, hs = tp.halos.map(h => ({ root, st: hst, bone: bones[tp.defs.findIndex(d => d.n === h.bone)], p: new T.Vector3(h.p[0], h.p[1], h.p[2]), col: h.col, size: h.size })).filter(h => h.bone);
     for (let i = 0; i < hs.length; i++) HALO.list.push(hs[i]);
     const st = { ph: Math.random() * 10, chainV: 0 };
@@ -770,7 +884,8 @@
       update(a, dt, t) {
         if (!a) return; if (!trailSet && a.trail) { trailSet = true; a.trail.glow.set(PAL[team].fx); }
         _w[0] = 1; for (let j = 1; j < 7; j++) _w[j] = a[CHN[j]] || 0;
-        for (let i = 0; i < nb; i++) { let x = rest[i * 3], y = rest[i * 3 + 1], z = rest[i * 3 + 2]; for (let j = 0; j < 7; j++) { const w = _w[j]; if (!w) continue; const p = P[j]; x += p[i * 3] * w; y += p[i * 3 + 1] * w; z += p[i * 3 + 2] * w; } bones[i].rotation.set(x, y, z); }
+        if (mixer) mixer.update(dt);   // authored clip first; our pose deltas are then added on top of it (clip-driven joints) or of the rest pose (the others)
+        for (let i = 0; i < nb; i++) { let x = 0, y = 0, z = 0; for (let j = 0; j < 7; j++) { const w = _w[j]; if (!w) continue; const p = P[j]; x += p[i * 3] * w; y += p[i * 3 + 1] * w; z += p[i * 3 + 2] * w; } if (tracked[i]) bones[i].rotation.set(bones[i].rotation.x + x, bones[i].rotation.y + y, bones[i].rotation.z + z); else bones[i].rotation.set(rest[i * 3] + x, rest[i * 3 + 1] + y, rest[i * 3 + 2] + z); }
         const sp = Math.min(1.2, a.speed || 0), g = a.gait || 0, br = Math.sin(t * 1.7 + st.ph), act = clamp(_w[1] + _w[2] + _w[3] + _w[4], 0, 1);
         // locomotion
         let lift = 0;
@@ -811,7 +926,7 @@
         if (!diss) { const u = { uDiss: { value: 0 }, uDH: { value: H * 1.1 }, uDCol: { value: new T.Color(col || PAL[team].fx).multiplyScalar(1.4) } }; diss = { u, b: bodyMat(team, u), g: glowMat(u), i: inkMat(u) }; diss.g.color.copy(glow.color); body.material = diss.b; if (core) core.material = diss.g; if (ink) ink.material = diss.i; body.castShadow = false; }
         diss.u.uDiss.value = k; hst.d = k;
       },
-      dispose() { for (let i = 0; i < hs.length; i++) { const j = HALO.list.indexOf(hs[i]); if (j >= 0) HALO.list.splice(j, 1); } sk.dispose(); glow.dispose(); if (diss) { diss.b.dispose(); diss.g.dispose(); diss.i.dispose(); } }
+      dispose() { if (mixer) mixer.stopAllAction(); for (let i = 0; i < hs.length; i++) { const j = HALO.list.indexOf(hs[i]); if (j >= 0) HALO.list.splice(j, 1); } sk.dispose(); glow.dispose(); if (diss) { diss.b.dispose(); diss.g.dispose(); diss.i.dispose(); } }
     };
     if (VG.ThemeRuntime) VG.ThemeRuntime.throttle(ch);
     return ch;
