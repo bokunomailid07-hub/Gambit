@@ -1,6 +1,6 @@
 /* Void Gambit - physically-flavoured synthesized SFX (Web Audio). No samples; every sound is built from oscillators, filtered noise and envelopes. */
 (function () {
-  let ctx = null, bus = null, noiseBuf = null, on = false, drone = null;
+  let ctx = null, bus = null, noiseBuf = null, on = false, drone = null, bedOn = true;
 
   function ensure() {
     if (ctx) return ctx;
@@ -75,14 +75,16 @@
       if (ctx.state === 'suspended') ctx.resume();
       on = true;
       if (!drone) {
-        const g = ctx.createGain(); g.gain.value = 0.0001; g.gain.linearRampToValueAtTime(0.028, now() + 2);
+        const g = ctx.createGain(); g.gain.value = 0.0001; g.gain.linearRampToValueAtTime(bedOn ? 0.028 : 0.0001, now() + 2);
         const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), l = ctx.createOscillator(), lg = ctx.createGain();
         o1.frequency.value = 49; o2.frequency.value = 73.4; o2.detune.value = 6; l.frequency.value = 0.07; lg.gain.value = 0.012;
         l.connect(lg); lg.connect(g.gain); o1.connect(g); o2.connect(g); g.connect(bus);
-        o1.start(); o2.start(); l.start(); drone = { g, o1, o2, l };
+        o1.start(); o2.start(); l.start(); drone = { g, o1, o2, l, lg }; if (!bedOn) lg.gain.value = 0;
       }
       return true;
     },
+    // the chamber's low drone belongs to the Arcane Citadel soundscape (audio_stone.js turns it down while another theme is showing, so no Theme 1 sound bleeds into it)
+    chamberBed(v) { bedOn = !!v; if (drone && ctx) { const t = now(); drone.g.gain.cancelScheduledValues(t); drone.g.gain.setTargetAtTime(bedOn ? 0.028 : 0.0001, t, 0.3); drone.lg.gain.cancelScheduledValues(t); drone.lg.gain.setTargetAtTime(bedOn ? 0.012 : 0, t, 0.3); } },
     disable() { on = false; if (drone) { try { drone.g.gain.cancelScheduledValues(now()); drone.g.gain.value = 0; drone.o1.stop(); drone.o2.stop(); drone.l.stop(); } catch (e) {} drone = null; } },
 
     // ---- movement ----

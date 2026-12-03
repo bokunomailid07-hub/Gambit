@@ -135,7 +135,7 @@
 
 <div class="wrap team-white" id="app">
   <header class="top">
-    <div class="kicker">Set 1 · The Stone Chamber</div>
+    <div class="kicker">Set 1 · Arcane Citadel</div>
     <h1>Void Gambit</h1>
     <p class="lede">A real-time 3D chess set in a living chess match in a torchlit stone chamber: heavy, articulated stone statues that march, glare and shatter their victims into rubble, with sound built from real-world acoustics. The camera sits above and behind the team you pick, both armies face each other across a weathered stone board, and the whole scene can be orbited. Choose Play chess to play a full two-player game under the strict rules of chess, with every legal move highlighted on the board, or stay in Showcase to watch each piece's move and kill beat by beat.</p>
     <div class="legend"><span class="tag lumen"><i></i>Lumen Vanguard · white marble · pale eyes</span><span class="tag umbra"><i></i>Umbra Dominion · black basalt · crimson eyes</span></div>
@@ -148,7 +148,7 @@
   </div>
 
   <div class="modebar"><span class="lbl">Mode</span><div class="seg" role="group" aria-label="Mode"><button id="mShow" aria-pressed="true">Showcase</button><button id="mPlay" aria-pressed="false">Play chess</button></div></div>
-  <div class="modebar"><span class="lbl">Theme</span><div class="seg" role="group" aria-label="Theme"><button id="tStone" aria-pressed="true">Medieval Stone</button><button id="tWest" aria-pressed="false">Western Sunset</button></div></div>
+  <div class="modebar"><span class="lbl">Theme</span><div class="seg" role="group" aria-label="Theme"><button id="tStone" aria-pressed="true">Arcane Citadel</button><button id="tWest" aria-pressed="false">Amber Canyon</button></div></div>
   <section class="gpanel" id="gamePanel" hidden aria-label="Chess game">
     <div class="gtop"><p class="gstatus" id="gStatus" role="status" aria-live="polite">White (Lumen) to move</p>
       <div class="grow"><button class="btn" id="gNew">New game</button><button class="btn" id="gUndo" disabled>Undo</button><button class="btn" id="gFlip">Flip view</button><button class="btn" id="gSoundBtn">Sound off</button><label class="lbl"><input type="checkbox" id="gFollow"> Turn the camera each move</label></div></div>
@@ -218,6 +218,7 @@
       <div class="card"><h4>Arc-blade</h4><p>Two detuned sawtooth oscillators whose beat frequency makes the throb. Swings use a Doppler pass: pitch rises as the blade closes, then falls as it passes. The King runs lowest and grittiest; the Queen higher and cleaner.</p></div>
       <div class="card"><h4>Laser</h4><p>A fast exponential chirp from 2.6 kHz down to 260 Hz plus a high-passed crack. The charge-up is an exponential rise with tremolo, like a capacitor filling.</p></div>
       <div class="card"><h4>Impacts</h4><p>Cleave: ringing metal partials. Shatter: dozens of random glass pings. Vaporize and dissolve: crackle bursts and falling blips. Everything shares one synthetic hall for the spatial tail.</p></div>
+      <div class="card"><h4>Citadel ambience</h4><p>A slow dark-fantasy score ("Citadel Vigil", D minor, 55 BPM) under every move: low chamber strings, a breathy arcane choir pad, harp arpeggios, a celesta motif and a deep tolling bell, never repeating the same bar twice. Beneath it the torches and braziers crackle in warm filtered noise with soft ember pops, and a distant thunder rolls through now and then, low and gentle. It ducks softly under every capture, then swells back, and it fades out completely when you switch to the other theme.</p></div>
     </div>
   </section>
 
@@ -236,7 +237,7 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/SkeletonUtils.js"></script>
 <!-- every local script is an ES module so they load in this order: audio, stone statues (js/statues.js), scene, sequencer, stone shatter (js/shatter_fx.js), choreography (moves.js), info, then boot -->
-<script type="module" src="audio.js?v=98"></script><script type="module" src="audio_western.js?v=112"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=7"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=100"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=116"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/game.js?v=98"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/themes.js?v=101"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=3"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
+<script type="module" src="audio.js?v=99"></script><script type="module" src="audio_stone.js?v=1"></script><script type="module" src="audio_western.js?v=112"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=7"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=100"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=116"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/game.js?v=98"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/themes.js?v=102"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=4"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
 <script>
 (function () {
   const TYPES = ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn'];

@@ -1,4 +1,4 @@
-/* Void Gambit - Theme 2 characters (VG.W): articulated stylised live-action figures for the Western Sunset set.
+/* Void Gambit - Theme 2 characters (VG.W): articulated stylised live-action figures for the Amber Canyon set.
    Hierarchy: root > hips > (thigh > shin > foot) x2, torso > chest > (neck > head, upper arm > forearm > hand) x2, plus weapon pivots in chest space and spring-driven cloth chains
    (coats, capes, scarves, sashes, hoods). Legs and arms are solved with a two-bone IK. The stride is driven by the DISTANCE walked (feet are planted, never slide): weight transfer
    with hip drop and sway, knee bend, push-off, a counter-twisting torso, counter-swinging arms and a footstep event on every heel strike. Cloth is driven by speed, acceleration

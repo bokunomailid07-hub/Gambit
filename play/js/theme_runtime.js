@@ -1,5 +1,5 @@
 /* Void Gambit - COMMON THEME RUNTIME (VG.ThemeRuntime). One shared module that every 3D theme / set uses, so a new set (Theme 3, 4 ...) gets the same lifecycle and the same performance
-   rules for free. Theme 1 (Medieval Stone) is registered as a pass-through container and keeps its exact behaviour.
+   rules for free. Theme 1 (Arcane Citadel, id "stone") is registered as a pass-through container and keeps its exact behaviour.
 
    ── 1. isolated theme container with an explicit lifecycle ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
      VG.ThemeRuntime.register('mytheme', {
@@ -273,6 +273,6 @@
   RT.resetStats = function () { if (dbg) { dbg.ms = 0; dbg.frames = 0; dbg.max = 0; } const P = RT.perf; P.ran = P.skipped = P.awake = P.idle = P.ms = 0; };
   function debugTick() { const now = performance.now(); if (now - lastLog < 3000) return; lastLog = now; const s = RT.stats(); if (s) { log(JSON.stringify(s)); RT.resetStats(); } }
 
-  /* the Theme 1 container: a pass-through. Medieval Stone keeps its own scene lifecycle (js/chamber.js + board_stone.js); it is registered so switchTheme() can treat every set the same way. */
+  /* the Theme 1 container: a pass-through. Arcane Citadel keeps its own scene lifecycle (js/chamber.js + board_stone.js); it is registered so switchTheme() can treat every set the same way. */
   RT.register('stone', { warm: false });
 })();

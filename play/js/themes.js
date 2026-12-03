@@ -1,4 +1,4 @@
-/* Void Gambit - theme registry and switcher (VG.theme). Theme 1 = Medieval Stone (untouched, the default), Theme 2 = Western Sunset (swordsmen vs gunmen).
+/* Void Gambit - theme registry and switcher (VG.theme). Theme 1 = Arcane Citadel (internal id 'stone', untouched, the default), Theme 2 = Amber Canyon (internal id 'western', swordsmen vs gunmen).
    Switching swaps the character builder, the choreography table (VG.SEQ), the environment (stone chamber <-> frontier showdown), the lighting grade and the sound set,
    then rebuilds the pieces from the current position - so a game in progress keeps its board state. It never edits the Theme 1 modules; it only wraps their entry points. */
 (function () {
@@ -6,8 +6,8 @@
   const coarse = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || Math.min(screen.width, screen.height) < 700;
   const stoneBuild = VG.build, stoneSEQ = Object.assign({}, VG.SEQ), stoneUpdate = ENV.update;
   const LIST = {
-    stone: { name: 'Medieval Stone', kicker: 'Set 1 · The Stone Chamber', labels: { w: 'White (Lumen)', b: 'Black (Umbra)' }, aria: 'Animated chess arena: a stone chessboard in a torchlit medieval chamber', tags: ['Lumen Vanguard · white marble · pale eyes', 'Umbra Dominion · black basalt · crimson eyes'] },
-    western: { name: 'Western Sunset', kicker: 'Set 2 · Western Sunset', labels: { w: 'White (Swordsmen)', b: 'Black (Gunmen)' }, aria: 'Animated chess arena: a sandstone and timber chessboard at a dusty frontier showdown at sunset, swordsmen against gunmen', tags: ['White Swordsmen · ivory & silver · duelists and blade masters', 'Black Gunmen · charcoal & gunmetal · outlaws and marksmen'] }
+    stone: { name: 'Arcane Citadel', kicker: 'Set 1 · Arcane Citadel', labels: { w: 'White (Lumen)', b: 'Black (Umbra)' }, aria: 'Animated chess arena: a stone chessboard in a torchlit medieval chamber', tags: ['Lumen Vanguard · white marble · pale eyes', 'Umbra Dominion · black basalt · crimson eyes'] },
+    western: { name: 'Amber Canyon', kicker: 'Set 2 · Amber Canyon', labels: { w: 'White (Swordsmen)', b: 'Black (Gunmen)' }, aria: 'Animated chess arena: a sandstone and timber chessboard at a dusty frontier showdown at sunset, swordsmen against gunmen', tags: ['White Swordsmen · ivory & silver · duelists and blade masters', 'Black Gunmen · charcoal & gunmetal · outlaws and marksmen'] }
   };
   let ctx = null, changing = false, cur = 'stone';
   const TH = VG.theme = {

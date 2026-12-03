@@ -1,4 +1,4 @@
-/* Void Gambit - Theme 2 (Western Sunset) sound set, synthesized with Web Audio (no samples). Built on the building blocks exported by audio.js (VG.audio._k).
+/* Void Gambit - Theme 2 (Amber Canyon) sound set, synthesized with Web Audio (no samples). Built on the building blocks exported by audio.js (VG.audio._k).
    Gunshots are layered the way a real report is: a sharp ballistic crack, a body of muzzle blast, a low thump, a canyon slap-back echo and the small mechanical sounds around it
    (hammer click, shotgun pump, ejected casings). Blades are air-cutting whooshes shaped by blade length, a ringing katana "shing", a thin rapier swish. Kills are all-ages:
    bright chimes and a shimmering sparkle tail with a crisp impact thud, never a squelch. */

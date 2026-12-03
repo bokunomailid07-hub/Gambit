@@ -1,4 +1,4 @@
-/* Void Gambit - Theme 2 (Western Sunset) showcase copy: window.INFO_W[team][type], the same fields as window.INFO (info.js) so the Showcase panel, the cue sheet and the
+/* Void Gambit - Theme 2 (Amber Canyon) showcase copy: window.INFO_W[team][type], the same fields as window.INFO (info.js) so the Showcase panel, the cue sheet and the
    "beat" caption can follow the active theme. White = Swordsmen (blades and the elf's bow), Black = Gunmen. Theme 1 copy (info.js) is untouched. */
 (function () {
   const ip = ['Original characters and choreography, inspired by the idea of a living chess match at a frontier showdown.', 'Motion, effects and sound are original to the game; all finishers are all-ages sparkle bursts, never gore, and the target stays silent.'];
@@ -151,7 +151,7 @@
         if (west && cs[3]) cs[3].insertAdjacentHTML('beforeend', '<div class="swatches" id="swW">' + PAGE.arena.sw.map(([n, list]) => list.map(([k, c]) => `<div class="sw"><i style="background:${c}"></i>${n.indexOf('White') === 0 ? 'W' : 'B'} ${k}</div>`).join('')).join('') + '</div>');
         else { const x = $('swW'); if (x) x.remove(); }
       }
-      const so = sec('Sound design'); if (so) { put(so.querySelector('.sub'), PAGE.sound.sub, west); const cs = so.querySelectorAll('.card'); PAGE.sound.cards.forEach((h, i) => put(cs[i], h, west)); }
+      const so = sec('Sound design'); if (so) { put(so.querySelector('.sub'), PAGE.sound.sub, west); const cs = so.querySelectorAll('.card'); PAGE.sound.cards.forEach((h, i) => put(cs[i], h, west)); for (let i = PAGE.sound.cards.length; i < cs.length; i++) cs[i].hidden = west; }   // Theme 1 has an extra ambience card
       put($('tWhite'), PAGE.teamBtn[0], west, 'textContent'); put($('tBlack'), PAGE.teamBtn[1], west, 'textContent');
       const gh = document.querySelectorAll('#gamePanel .gcols h4'); put(gh[1], PAGE.gcap[0], west, 'textContent'); put(gh[2], PAGE.gcap[1], west, 'textContent');
       document.querySelectorAll('#gamePanel .glegend i').forEach((e, i) => { if (!saved.has(e)) saved.set(e, e.getAttribute('style')); e.setAttribute('style', west ? 'background:' + PAGE.legend[i] : saved.get(e)); });
