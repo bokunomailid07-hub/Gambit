@@ -1,6 +1,9 @@
 name: Android release
 
 # Builds an installable Android APK and a Play Store App Bundle (.aab) from the web game in play/ (wrapped with Capacitor).
+#  - Merge / push to main    -> builds the APK and AAB and publishes them as a GitHub Release tagged v<version in mobile/package.json>.
+#                               The tag is created by this workflow, so nobody has to push it. If that version already has a tag (the PR forgot to bump
+#                               the version), the build still runs and is attached to the run as an artifact, but no release is published.
 #  - Push a tag like v1.0.0  -> builds the APK and AAB and publishes both as a GitHub Release.
 #  - Run it by hand (Actions tab -> Android release -> Run workflow) -> builds both and attaches them to the run as an artifact.
 # Signing: add the repository secrets below to sign with your own key. Without them the job signs with a throwaway key.
@@ -11,6 +14,7 @@ name: Android release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -19,7 +23,7 @@ permissions:
 
 concurrency:
   group: android-release-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}   # never cancel a release build that a merge started
 
 jobs:
   build:
@@ -85,11 +89,26 @@ jobs:
           DEST=android/app/src/main/java/com/voidgambit/app/MainActivity.java
           if [ -f "$DEST" ]; then cp android-src/MainActivity.java "$DEST"; else echo "::warning::$DEST not found - the app will run at the system's default refresh rate"; fi
 
+      - name: Work out the version and whether to publish a release
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            NAME="${GITHUB_REF_NAME#v}"; PUBLISH=true
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            NAME="$(node -p "require('./mobile/package.json').version")"
+            if git ls-remote --exit-code --tags origin "refs/tags/v${NAME}" > /dev/null 2>&1; then
+              echo "::warning::Tag v${NAME} already exists - bump the version in mobile/package.json. Building, but not publishing a release."; PUBLISH=false
+            else PUBLISH=true; fi
+          else
+            NAME="0.0.${GITHUB_RUN_NUMBER}-dev"; PUBLISH=false
+          fi
+          echo "VERSION_NAME=${NAME}" >> "$GITHUB_ENV"; echo "PUBLISH=${PUBLISH}" >> "$GITHUB_ENV"
+
       - name: Set version
         working-directory: mobile/android
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then NAME="${GITHUB_REF_NAME#v}"; else NAME="0.0.${GITHUB_RUN_NUMBER}-dev"; fi
+          NAME="$VERSION_NAME"
           sed -i -E "s/versionCode [0-9]+/versionCode ${GITHUB_RUN_NUMBER}/; s/versionName \"[^\"]*\"/versionName \"${NAME}\"/" app/build.gradle
           echo "APP_VERSION=${NAME}" >> "$GITHUB_ENV"
           grep -nE "versionCode|versionName" app/build.gradle
@@ -106,9 +125,10 @@ jobs:
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           if [ -n "${KS_B64:-}" ]; then
             echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            KS="$RUNNER_TEMP/release.jks"; SPASS="$KS_PASS"; ALIAS="$KS_ALIAS"; KPASS="$KEY_PASS"
+            KS="$RUNNER_TEMP/release.jks"; SPASS="$KS_PASS"; ALIAS="$KS_ALIAS"; KPASS="$KEY_PASS"; echo "SIGNED=true" >> "$GITHUB_ENV"
           else
             echo "::warning::No signing secrets set - signing with a throwaway key. Updates over a previous install will not work."
+            echo "SIGNED=false" >> "$GITHUB_ENV"
             KS="$RUNNER_TEMP/throwaway.jks"; SPASS=throwaway; ALIAS=voidgambit; KPASS=throwaway
             keytool -genkeypair -keystore "$KS" -storepass "$SPASS" -keypass "$KPASS" -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Void Gambit"
           fi
@@ -131,10 +151,14 @@ jobs:
             ${{ env.AAB_PATH }}
           if-no-files-found: error
 
+      # For a push to main this creates the v<version> tag (on the pushed commit) together with the release. A release signed with the throwaway key is marked pre-release.
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.PUBLISH == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.VERSION_NAME }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ env.SIGNED != 'true' }}
           files: |
             ${{ env.APK_PATH }}
             ${{ env.AAB_PATH }}

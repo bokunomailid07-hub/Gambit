@@ -8,12 +8,8 @@ A 3D chess game played by articulated stone statues in a torchlit underground ch
 
 ## Build an Android release
 
-1. Push a version tag:
-   ```
-   git tag v1.0.0
-   git push origin v1.0.0
-   ```
-   The **Android release** workflow builds the APK and publishes it under *Releases*.
+1. Merge a pull request into `main` (with `version` bumped in `mobile/package.json`). The **Android release** workflow builds the APK and App Bundle, creates the `v<version>` tag and publishes both under *Releases*. A release signed with the throwaway key is marked *pre-release*.
+   Pushing a tag such as `v1.0.0` by hand also works.
 2. Or run it by hand: *Actions → Android release → Run workflow*. The APK is attached to the run as an artifact.
 
 ### Signing
