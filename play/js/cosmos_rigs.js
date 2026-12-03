@@ -933,7 +933,9 @@
   }
 
   VG.CX = {
-    build, PAL, U, ARCH, mats: teamMats, preload, mountHalos, HALO, GLB, bodyMat, glowMat, inkMat,
+    build, PAL, U, ARCH, mats: teamMats, preload, mountHalos, HALO, GLB,
+    // the rest-pose skeleton of an archetype (bone name, parent, world head position, chain / spin flags): tools/blender/cx_*.py build their armature from this so a sculpted .glb matches the game's joints exactly
+    skeleton(type, team) { const tp = template(type, team); return { key: tp.key, H: tp.H, bones: tp.defs.map((d, i) => ({ n: d.n, parent: d.parent >= 0 ? tp.defs[d.parent].n : null, head: [tp.wp[i].x, tp.wp[i].y, tp.wp[i].z] })), chains: tp.meta.chains.map(c => c.names), spin: tp.meta.spin }; }, bodyMat, glowMat, inkMat,
     // rehearsal for the pre-warm: the dissolve programs on a scratch rig, so no program is built mid-capture
     dissolveTwins(team) { const u = { uDiss: { value: .5 }, uDH: { value: 1 }, uDCol: { value: new T.Color(1, 1, 1) } }; return [bodyMat(team, u), glowMat(u), inkMat(u)]; },
     release() { Object.keys(TPL).forEach(k => { const g = TPL[k].geo; if (g.b) g.b.dispose(); if (g.g) g.g.dispose(); delete TPL[k]; }); Object.keys(MATS).forEach(t => { const m = MATS[t]; m.body.dispose(); m.glow.dispose(); m.ink.dispose(); delete MATS[t]; }); HALO.list.length = 0; }
