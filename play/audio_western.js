@@ -124,13 +124,16 @@
   const PAWN_LINES = [{ file: 'pawn_1.mp3', t: "Tonight's the night.", start: .05, end: 2.7, strike: 2.55, lag: .45 },
                       { file: 'pawn_2.mp3', t: "This'll do the job. Cut you into exactly the right size pieces.", start: .55, end: 7.35, strike: 7.15 }];
   const CUSTOM_CAPTURE_CLIPS = {
-    // one clip per archetype (the black knight has none: foley + callout badge only)
+    // recorded clips per archetype (a missing file falls back to foley + callout badge only)
     'white:king': [{ file: 'gunslinger_2.mp3', t: 'I like the way you die, boy.' }],
     'black:king': [{ file: 'gunslinger_1.mp3', t: 'Well, do ya, punk?' }],
     'white:queen': [{ file: 'bandicam 2026-12-02 18-02-16-938.mp3', t: "Isn't it past your bedtime?" }],
     'black:queen': [{ file: 'bandicam 2026-12-02 17-55-11-920.mp3', t: 'Kneel before your king.' }],
     'white:rook': [{ file: 'ronin_1.mp3', t: 'Omae wa mou shindeiru... Nani?!', sub: 'You are already finished.', strike: 2.95 }],   // the line ends ~2.9 s and lands on the strike; 'Nani?!' (3.35-4.0 s) plays through the hit
-    'black:rook': [{ file: 'heavy_gunman_1.mp3', t: 'Hasta la vista, baby.', start: 5.4 }],
+    // Tactical Shotgun Enforcer: heavy_gunman_1.mp3 holds two takes - the cold opening line (speech 0-4.2 s, no caption: the words are not transcribed) and the tail "Hasta la vista, baby." (5.55-7 s); the rotation never repeats the last one
+    'black:rook': [{ file: 'heavy_gunman_1.mp3', start: 0, end: 4.35, strike: 4.2 }, { file: 'heavy_gunman_1.mp3', t: 'Hasta la vista, baby.', start: 5.4 }],
+    // Chaotic Demo-Wildcard: the spare clip (speech 0-0.7 s and 1.2-2.85 s), no caption; a short line waits a cold beat so it lands right on the shot
+    'black:knight': [{ file: 'spare_wolverine_1.mp3', start: 0, end: 2.95, strike: 2.85, lag: .5 }],
     'white:bishop': [{ file: 'bishop_2.mp3', t: 'Botiya nochne wala geedarr...' }],
     'black:bishop': [{ file: 'bishop_1.mp3', t: 'Hum kutton se baat nahi karte.' }],
     'white:knight': [{ file: 'bandicam 2026-12-02 18-41-00-699.mp3', t: 'Itami wo shiranu mono ni, hontou no heiwa wa wakaran.', sub: 'Those who do not know pain cannot understand true peace.' }],
