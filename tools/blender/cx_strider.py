@@ -19,6 +19,7 @@ PREV = argv[argv.index('--preview') + 1] if '--preview' in argv else None
 ANIM = '--no-anim' not in argv
 
 ARM, SUIT, EMI = 'Armor_Mat', 'Undersuit_Mat', 'Emissive_Energy_Mat'
+METAL, CLOTH, RUBBER, LEATHER = 'Metal_Mat', 'Cloth_Mat', 'Rubber_Mat', 'Leather_Mat'      # extra slots: the game binds each to its own toon ramp / highlight / rim (cosmos_rigs.js, material kinds)
 rig = SRig(os.path.join(HERE, 'data', 'cx_skel_white_knight.json'))
 mb = MeshBuilder('phase_strider', rig)
 
@@ -74,12 +75,32 @@ def panel(S, p0, p1, y0, y1, d=.008, nu=7, nv=6, bev=.22, edge=-.0015, taper=Non
     return grid(fn, nu, nv, outward=lambda c: V(c.x - S.at(c.y)[1], 0, c.z - S.at(c.y)[2]), smooth=True)
 
 
-def trace(S, pts, r=.0026, off=.011, seg=5):
+def trace(S, pts, r=.0026, off=.011, seg=4):
     """Emissive channel line: pipe through (phi, y) points on S, floating `off` above the base surface (sits on top of the plates)."""
     P = [S.pos(a, y, off) for a, y in pts]; return pipe(P, r, seg, smooth=True, caps=True)
 
 
 def add(p, mat, mode, **k): mb.add(p, mat, mode, **k)
+
+
+def rivets(S, pts, off, w, r=.0040):
+    """Small domed rivet heads (METAL) seated on surface S at (phi, y) points: panel hardware that reads as a different material."""
+    for a, y in pts: add(ellipsoid(tuple(S.pos(a, y, off)), (r, r, r * .8), 5, 3), METAL, w)
+
+
+def cloth_ring(y0, y1, cx, cz, rx, rz, mat_w, folds=7, amp=.006, hem=.006, rows=6, seg=28, flare=0.0, back_open=False):
+    """Fabric band with folds (vertical ripples whose depth grows towards the hem), a thick rolled hem top and bottom, and a stitched seam line (returned separately)."""
+    rings = []; nz = rows + 1
+    for j in range(nz + 2):
+        t = clamp((j - 1) / rows, 0, 1); y = lerp(y0, y1, t); ext = hem if j in (0, nz + 1) else 0.0
+        inset = 0.0 if j not in (0, nz + 1) else .004
+        ring = []
+        for i in range(seg):
+            a = 2 * PI * i / seg; rip = amp * (0.35 + 0.65 * (1 - t)) * math.sin(folds * a + t * 1.4)
+            q = 1.0 + flare * (1 - t)
+            ring.append(V(cx + (rx * q + rip + ext) * math.sin(a), y - (0 if j not in (0, nz + 1) else 0), cz + (rz * q + rip + ext) * math.cos(a)))
+        rings.append(ring)
+    return path_tube(rings, caps=False, smooth=True)
 
 
 def lim(*names):                      # proximity-seg weighting among named bones
@@ -98,7 +119,7 @@ D = math.radians
 torso = Body([(.66, 0, -.004, .096, .068, 2.4), (.74, 0, -.002, .098, .070, 2.4), (.80, 0, 0, .074, .060, 2.3), (.88, 0, .002, .060, .052, 2.2), (.95, 0, 0, .070, .058, 2.2),
               (1.03, 0, .002, .100, .070, 2.3), (1.10, 0, 0, .122, .078, 2.4), (1.16, 0, -.004, .112, .072, 2.5), (1.195, 0, -.006, .064, .056, 2.3), (1.222, 0, -.004, .040, .040, 2.2)])
 tw = ygrad((.70, {'hips': 1}), (.78, {'hips': .55, 'spine': .45}), (.92, {'spine': 1}), (1.02, {'spine': .45, 'chest': .55}), (1.12, {'chest': 1}), (1.2, {'chest': .5, 'neck': .5}), (1.23, {'neck': 1}))
-add(torso.mesh(seg=16), SUIT, tw)
+add(torso.mesh(seg=14), SUIT, tw)
 
 # --- neck + head base
 neck = Body([(1.17, 0, -.004, .050, .048), (1.24, 0, -.006, .040, .040), (1.292, 0, -.004, .038, .040)])
@@ -132,7 +153,7 @@ for s in (1, -1):
     X = s * HX
     th = Body([(.70, X, 0, .068, .072), (.62, X, .004, .064, .070), (.50, X, .002, .052, .060), (.40, X, 0, .043, .050), (.372, X, 0, .040, .045)], 2.1)
     sh = Body([(.372, X, -.002, .040, .045), (.30, X, .004, .045, .055), (.18, X, .005, .040, .048), (.10, X, .002, .031, .038), (.06, X, 0, .028, .032)], 2.1)
-    add(th.mesh(seg=14), SUIT, W_thigh(s)); add(sh.mesh(seg=14), SUIT, W_shin(s))
+    add(th.mesh(seg=12), SUIT, W_thigh(s)); add(sh.mesh(seg=12), SUIT, W_shin(s))
     XA = s * SX
     ua = Body([(1.17, XA, 0, .040, .040), (1.10, XA, 0, .041, .043), (1.02, XA, 0, .036, .038), (.945, XA, 0, .032, .034)], 2.1)
     fa = Body([(.945, XA, 0, .032, .034), (.88, XA, .002, .035, .037), (.80, XA, .002, .031, .033), (.74, XA, 0, .025, .027)], 2.1)
@@ -150,17 +171,20 @@ for s in (1, -1):
     # shoulder (pauldron dome, lower lip, node), collar plate
     XA = s * SX
     dome = Body([(1.100, XA + s * .018, 0, .046, .050, 2.6), (1.135, XA + s * .026, 0, .056, .062, 2.6), (1.178, XA + s * .026, 0, .062, .066, 2.7), (1.212, XA + s * .018, 0, .046, .050, 2.5), (1.226, XA + s * .010, 0, .022, .024, 2.2)])
-    add(dome.mesh(seg=16), ARM, rigid('uL' if s > 0 else 'uR'))
+    add(dome.mesh(seg=14), ARM, rigid('uL' if s > 0 else 'uR'))
     lip = Body([(1.062, XA + s * .012, 0, .040, .044), (1.09, XA + s * .014, 0, .048, .052), (1.118, XA + s * .014, 0, .044, .050)])
     add(lip.mesh(seg=12), ARM, rigid('uL' if s > 0 else 'uR'))
     add(trace(dome, [(D(10), 1.205), (D(40), 1.195), (D(80), 1.180)], r=.0022, off=.004), EMI, rigid('uL' if s > 0 else 'uR'))
-    add(ellipsoid((XA + s * .030, 1.170, .064), (.012, .012, .007), 10, 5), EMI, rigid('uL' if s > 0 else 'uR'))
+    add(ellipsoid((XA + s * .030, 1.170, .064), (.012, .012, .007), 8, 4), EMI, rigid('uL' if s > 0 else 'uR'))
 
 # centre plates
 add(panel(torso, -D(17), D(17), .95, 1.12, d=.016, nu=6, nv=8, bev=.3, taper=lambda v: (-D(15 - 9 * v), D(15 - 9 * v)), sharp=True), ARM, ygrad((.92, {'spine': 1}), (1.04, {'spine': .4, 'chest': .6})))
 for i, (y0, a) in enumerate(((.905, 38), (.862, 33), (.822, 28))):
     add(panel(torso, -D(a), D(a), y0, y0 + .038, d=.010, nu=6, nv=3, bev=.3), ARM, rigid('spine'))
-add(ellipsoid((0, 1.118, .088), (.018, .018, .010), 10, 6), EMI, rigid('chest'))                             # sternum core
+add(ellipsoid((0, 1.118, .088), (.018, .018, .010), 8, 4), EMI, rigid('chest'))
+for s_ in (1, -1):
+    rivets(torso, [(s_ * D(a), 1.066) for a in (22, 42, 62)], .012, rigid('chest'))
+    rivets(torso, [(s_ * D(a), .706) for a in (34, 46)], .017, rigid('hips'))                             # sternum core
 add(trace(torso, [(-D(9), 1.075), (-D(9), 1.045), (-D(14), 1.00)], r=.0020, off=.022), EMI, rigid('chest'))
 add(trace(torso, [(D(9), 1.075), (D(9), 1.045), (D(14), 1.00)], r=.0020, off=.022), EMI, rigid('chest'))
 for s in (1, -1):
@@ -168,9 +192,11 @@ for s in (1, -1):
     add(trace(torso, [(s * D(56), .98), (s * D(48), .92), (s * D(40), .86)], r=.0020, off=.008), EMI, rigid('spine'))      # side channel
 # belt / pelvis plate
 belt = Body([(.79, 0, 0, .092, .070), (.815, 0, 0, .097, .074), (.84, 0, 0, .090, .068)])
-add(belt.mesh(seg=16), ARM, ygrad((.78, {'hips': 1}), (.85, {'hips': .5, 'spine': .5})))
+add(belt.mesh(seg=14), LEATHER, ygrad((.78, {'hips': 1}), (.85, {'hips': .5, 'spine': .5})))
+add(box((0, .815, .077), (.040, .032, .010), smooth=False), METAL, rigid('hips')); add(box((0, .815, .083), (.022, .016, .006), smooth=False), EMI, rigid('hips'))
+for xx in (-.05, .05): add(box((xx, .815, .074), (.012, .036, .004)), METAL, rigid('hips'))
 add(panel(torso, -D(58), D(58), .668, .792, d=.018, nu=8, nv=6, bev=.25, taper=lambda v: (-D(34 + 22 * (1 - v)), D(34 + 22 * (1 - v))), sharp=True), ARM, rigid('hips'))
-add(ellipsoid((0, .775, .082), (.022, .016, .010), 10, 6), EMI, rigid('hips'))
+add(ellipsoid((0, .775, .082), (.022, .016, .010), 8, 4), EMI, rigid('hips'))
 # back: shoulder-blade plates, spine ridge, lumbar plate
 for s in (1, -1):
     add(panel(torso, 0, 0, 1.03, 1.17, d=.016, nu=7, nv=6, bev=.28, taper=lambda v, s=s: (s * D(180 - 12), s * D(180 - 78 + 10 * v)), sharp=True), ARM, ygrad((1.0, {'spine': .6, 'chest': .4}), (1.1, {'chest': 1})))
@@ -179,16 +205,16 @@ add(panel(torso, D(180 - 44), D(180 + 44), .68, .79, d=.014, nu=7, nv=4, bev=.28
 add(trace(torso, [(D(180), .80), (D(180), .95), (D(180), 1.12)], r=.0022, off=.026), EMI, ygrad((.78, {'hips': .5, 'spine': .5}), (.95, {'spine': 1}), (1.1, {'chest': 1})))
 # gorget / collar plates
 gor = Body([(1.180, 0, -.004, .088, .066), (1.20, 0, -.004, .090, .068), (1.226, 0, -.004, .056, .052)])
-add(gor.mesh(seg=14), ARM, ygrad((1.17, {'chest': 1}), (1.23, {'neck': 1})))
+add(gor.mesh(seg=12), ARM, ygrad((1.17, {'chest': 1}), (1.23, {'neck': 1})))
 
 # ============================================================================ arms: elbow cup, bracer, fin, blade, hand
 def hand(s):
     X = s * SX; Hh = 'hL' if s > 0 else 'hR'; g = rigid(Hh)
-    add(loft([(X, .712, 0, .028, .016), (X, .690, .002, .031, .019), (X, .664, .004, .033, .020), (X, .648, .006, .030, .017)], 12, 'y'), SUIT, g)          # palm
+    add(loft([(X, .712, 0, .028, .016), (X, .690, .002, .031, .019), (X, .664, .004, .033, .020), (X, .648, .006, .030, .017)], 12, 'y'), RUBBER, g)          # palm
     for i, fx in enumerate((-.0225, -.0075, .0075, .0225)):
         L = (.040, .046, .044, .036)[i]; p0 = V(X + fx * s, .650, .008)
-        add(pipe([p0, p0 + V(0, -L * .55, .008), p0 + V(0, -L * .95, .022 + .004 * i)], lambda t: .0072 - .0022 * t, 6), SUIT, g)
-    add(pipe([V(X - s * .026, .690, .004), V(X - s * .035, .668, .012), V(X - s * .030, .652, .026)], lambda t: .0085 - .0025 * t, 6), SUIT, g)               # thumb (inner side)
+        add(pipe([p0, p0 + V(0, -L * .55, .008), p0 + V(0, -L * .95, .022 + .004 * i)], lambda t: .0072 - .0022 * t, 6), RUBBER, g)
+    add(pipe([V(X - s * .026, .690, .004), V(X - s * .035, .668, .012), V(X - s * .030, .652, .026)], lambda t: .0085 - .0025 * t, 6), RUBBER, g)               # thumb (inner side)
     add(panel(Body([(.64, X, .005, .031, .022), (.72, X, .0, .031, .020)]), -D(50), D(50), .662, .712, d=.006, nu=5, nv=3, bev=.3), ARM, g)             # back-of-hand plate
 
 
@@ -197,11 +223,20 @@ for s in (1, -1):
     ua, fa = BODY[s]['ua'], BODY[s]['fa']
     add(ellipsoid((XA, .940, -.004), (.040, .038, .042), 12, 7), ARM, ygrad((.9, {F: 1}), (.97, {F: .5, U: .5})))                                         # elbow cup
     brc = Body([(.935, XA, .002, .044, .046, 2.5), (.89, XA + s * .004, .004, .050, .050, 2.6), (.82, XA + s * .005, .004, .048, .048, 2.6), (.76, XA + s * .002, .002, .038, .038, 2.5), (.735, XA, 0, .030, .030)])
-    add(brc.mesh(seg=14), ARM, rigid(F))                                                                                                                  # bracer shell
+    add(brc.mesh(seg=12), ARM, rigid(F))                                                                                                                  # bracer shell
     add(trace(brc, [(s * D(80), .92), (s * D(86), .84), (s * D(80), .775)], r=.0022, off=.003), EMI, rigid(F))
-    add(ellipsoid((XA + s * .004, .885, .058), (.012, .020, .006), 8, 5), EMI, rigid(F))
+    add(ellipsoid((XA + s * .004, .885, .058), (.012, .020, .006), 8, 4), EMI, rigid(F))
     add(panel(ua, 0, 0, 1.01, 1.12, d=.010, nu=5, nv=4, bev=.3, taper=lambda v, s=s: (s * D(-30), s * D(70))), ARM, rigid(U))                                # triceps guard
     hand(s)
+    U_ = rigid(U); Fw = rigid(F)
+    add(Body([(1.086, XA + s * .012, 0, .049, .053), (1.094, XA + s * .012, 0, .050, .054)]).mesh(seg=14), METAL, U_)                      # pauldron trim band
+    rivets(dome, [(s * D(a), 1.112) for a in (-20, 10, 40, 70, 100, 130)], .004, U_)
+    add(Body([(.904, XA, .002, .051, .053), (.914, XA, .002, .052, .054)]).mesh(seg=12), METAL, Fw)                                         # elbow trim
+    add(cloth_ring(.722, .758, XA, 0, .032, .034, Fw, folds=5, amp=.0035, hem=.0035, rows=4, seg=20), CLOTH, Fw)                            # wrist wrap: folds + rolled hem
+    for yy in (.80, .86):                                                                                                                     # leather straps over the bracer
+        add(Body([(yy - .008, XA + s * .005, .004, .052, .052), (yy + .008, XA + s * .005, .004, .053, .053)], 2.4).mesh(seg=12), LEATHER, Fw)
+        add(box((XA + s * .005, yy, .056), (.014, .020, .006)), METAL, Fw)
+    rivets(brc, [(s * D(60), .915), (s * D(60), .835), (s * D(110), .915), (s * D(110), .835)], .004, Fw)
     # mantis-arc blade: bows out from the forearm, sweeps forward and down; bright mint edge on the outer curve, dark spine inside
     pts = []; N = 14
     for i in range(N):
@@ -215,7 +250,7 @@ for s in (1, -1):
     wf = lambda t: .004 + .040 * math.sin(math.pi * min(1, t * 1.04)) ** .8
     add(blade(pts, wf, .0044, (1, .15)), EMI, rigid(F))
     add(blade([p + V(-s * .0015, 0, -.002) for p in pts], lambda t: wf(t) * .6, .0058, (-.1, .55)), SUIT, rigid(F))
-    add(loft([(XA + s * .050, .985, .016, .012, .018), (XA + s * .062, .955, .018, .011, .016), (XA + s * .060, .93, .016, .010, .014)], 8, 'y'), ARM, rigid(F))      # mount
+    add(loft([(XA + s * .050, .985, .016, .012, .018), (XA + s * .062, .955, .018, .011, .016), (XA + s * .060, .93, .016, .010, .014)], 8, 'y'), METAL, rigid(F))      # mount
 
 # ============================================================================ legs: thigh shell, knee, greave, boot
 for s in (1, -1):
@@ -225,25 +260,31 @@ for s in (1, -1):
     add(panel(th, 0, 0, .46, .68, d=.010, nu=4, nv=6, bev=.3, taper=lambda v, s=s: (s * D(-148), s * D(-92))), ARM, W_thigh(s))                           # inner-back sliver
     add(trace(th, [(s * D(112), .66), (s * D(118), .56), (s * D(112), .46)], r=.0024, off=.012), EMI, W_thigh(s))
     add(trace(th, [(s * D(24), .64), (s * D(30), .56), (s * D(22), .48)], r=.0021, off=.012), EMI, W_thigh(s))
-    add(ellipsoid((X + s * .046, .600, .020), (.007, .020, .014), 8, 5), EMI, W_thigh(s))
+    add(ellipsoid((X + s * .046, .600, .020), (.007, .020, .014), 8, 4), EMI, W_thigh(s))
     # knee: guard, cap, dark ring, node
     add(ellipsoid((X, .372, .036), (.052, .054, .036), 14, 8), ARM, ygrad((.34, {K: 1}), (.40, {K: .5, T: .5})))
-    add(ellipsoid((X, .372, .072), (.016, .028, .008), 10, 6), EMI, ygrad((.34, {K: 1}), (.40, {K: .5, T: .5})))
-    ring = Body([(.345, X, 0, .050, .052), (.372, X, -.002, .054, .054), (.40, X, 0, .050, .052)]); add(ring.mesh(seg=14), SUIT, rigid(K))
+    add(ellipsoid((X, .372, .072), (.016, .028, .008), 8, 4), EMI, ygrad((.34, {K: 1}), (.40, {K: .5, T: .5})))
+    ring = Body([(.345, X, 0, .050, .052), (.372, X, -.002, .054, .054), (.40, X, 0, .050, .052)]); add(ring.mesh(seg=12), RUBBER, rigid(K))
+    for yy in (.340, .404): add(Body([(yy - .004, X, 0, .052, .054), (yy + .004, X, 0, .053, .055)]).mesh(seg=12), METAL, rigid(K))
     # greave: plate over the shin, flares toward the ankle, calf plate behind, ankle band
     add(panel(sh, 0, 0, .10, .345, d=.011, nu=8, nv=9, bev=.2, taper=lambda v, s=s: (s * D(-52 + 14 * v), s * D(104)), sharp=True), ARM, W_shin(s))
     add(panel(sh, D(180 - 62), D(180 + 62), .17, .33, d=.014, nu=7, nv=6, bev=.25), ARM, rigid(K))
     add(trace(sh, [(s * D(96), .32), (s * D(100), .22), (s * D(94), .13)], r=.0024, off=.014), EMI, W_shin(s))
     add(trace(sh, [(s * D(8), .30), (s * D(12), .21), (s * D(5), .14)], r=.0021, off=.014), EMI, W_shin(s))
-    add(ellipsoid((X, .20, -.044), (.011, .028, .007), 8, 5), EMI, rigid(K))
-    ank = Body([(.060, X, 0, .034, .038), (.088, X, 0, .040, .042), (.110, X, 0, .036, .040)]); add(ank.mesh(seg=12), SUIT, W_shin(s))
+    add(ellipsoid((X, .20, -.044), (.011, .028, .007), 8, 4), EMI, rigid(K))
+    for yy in (.455, .575):                                                                                                                  # leather straps round the thigh shell (with buckles)
+        add(Body([(yy - .008, X, .003, .060 if yy > .5 else .052, .066 if yy > .5 else .060, 2.2), (yy + .008, X, .003, .061 if yy > .5 else .053, .067 if yy > .5 else .061, 2.2)], 2.2).mesh(seg=14), LEATHER, W_thigh(s))
+        add(box((X + s * (.058 if yy > .5 else .050), yy, .008), (.006, .022, .016)), METAL, W_thigh(s))
+    rivets(th, [(s * D(-36 + 6 * k), .445 + .075 * j) for j in range(3) for k in (0,)], .0125, W_thigh(s))
+    rivets(sh, [(s * D(-40), y_) for y_ in (.15, .23, .31)], .013, W_shin(s))
+    ank = Body([(.060, X, 0, .034, .038), (.088, X, 0, .040, .042), (.110, X, 0, .036, .040)]); add(ank.mesh(seg=12), RUBBER, W_shin(s))
     # boot: sleek white shoe, big toe cap, dark sole band, heel, node
     boot = loft([(X, .052, -.044, .030, .034), (X, .056, -.020, .038, .044), (X, .048, .030, .046, .042), (X, .034, .092, .046, .031), (X, .026, .150, .031, .022), (X, .022, .195, .012, .012)], 14, 'z', pw=2.4)
     add(boot, ARM, rigid(A))
-    add(loft([(X, .018, -.034, .033, .016), (X, .016, .030, .048, .016), (X, .014, .120, .040, .014), (X, .014, .198, .014, .010)], 12, 'z', pw=2.6), SUIT, rigid(A))      # sole band
+    add(loft([(X, .018, -.034, .033, .016), (X, .016, .030, .048, .016), (X, .014, .120, .040, .014), (X, .014, .198, .014, .010)], 12, 'z', pw=2.6), RUBBER, rigid(A))      # sole band
     add(ellipsoid((X, .078, .056), (.034, .020, .040), 10, 6), ARM, rigid(A))                                                                          # instep plate
-    add(ellipsoid((X, .066, .112), (.011, .008, .014), 8, 5), EMI, rigid(A))
-    add(ellipsoid((X + s * .032, .052, -.012), (.006, .012, .018), 8, 5), EMI, rigid(A))
+    add(ellipsoid((X, .066, .112), (.011, .008, .014), 8, 4), EMI, rigid(A))
+    add(ellipsoid((X + s * .032, .052, -.012), (.006, .012, .018), 8, 4), EMI, rigid(A))
 
 # ============================================================================ head: helmet, faceplate, visor, fins, ear discs, scarf collar
 helm = Body([(1.262, 0, .014, .038, .050, 2.4), (1.285, 0, .010, .054, .066, 2.5), (1.315, 0, .004, .064, .078, 2.5), (1.352, 0, 0, .064, .082, 2.5), (1.382, 0, -.008, .052, .068, 2.4), (1.399, 0, -.012, .028, .038, 2.2)])
@@ -254,7 +295,7 @@ add(trace(helm, [(-D(40), 1.338), (-D(24), 1.327), (-D(8), 1.319), (D(8), 1.319)
 add(trace(helm, [(-D(36), 1.300), (-D(26), 1.292)], r=.0020, off=.006), EMI, rigid('head')); add(trace(helm, [(D(36), 1.300), (D(26), 1.292)], r=.0020, off=.006), EMI, rigid('head'))
 add(panel(helm, -D(34), D(34), 1.356, 1.395, d=.007, nu=6, nv=4, bev=.3), ARM, rigid('head'))                                                             # brow / crown plate
 for s in (1, -1):
-    add(loft([(s * .060, 1.318, 0, .026, .026), (s * .074, 1.318, 0, .024, .024)], 14, 'x'), ARM, rigid('head'))                                          # ear disc
+    add(loft([(s * .060, 1.318, 0, .026, .026), (s * .074, 1.318, 0, .024, .024)], 14, 'x'), METAL, rigid('head'))                                          # ear disc
     add(loft([(s * .074, 1.318, 0, .014, .014), (s * .077, 1.318, 0, .010, .010)], 10, 'x'), EMI, rigid('head'))
     def fin(pts, ws, th):
         rings = []
@@ -265,8 +306,9 @@ for s in (1, -1):
     add(fin([V(s * .046, 1.346, .052), V(s * .060, 1.368, .030), V(s * .074, 1.390, .000), V(s * .086, 1.404, -.034)], [.020, .022, .016, .003], .005), ARM, rigid('head'))
     add(fin([V(s * .052, 1.336, -.034), V(s * .066, 1.360, -.052), V(s * .078, 1.384, -.074)], [.016, .016, .003], .004), ARM, rigid('head'))
 # scarf collar (translucent mint) + two trailing tails along the game's scf chains
-col = Body([(1.176, 0, -.004, .082, .070, 2.2), (1.208, 0, -.004, .098, .086, 2.2), (1.250, 0, -.002, .074, .066, 2.2)])
-add(col.mesh(seg=18), EMI, ygrad((1.18, {'chest': 1}), (1.24, {'neck': 1})))
+cw = ygrad((1.18, {'chest': 1}), (1.24, {'neck': 1}))
+add(cloth_ring(1.176, 1.252, 0, -.004, .086, .074, cw, folds=9, amp=.0075, hem=.007, rows=5, seg=24, flare=.12), CLOTH, cw)
+add(pipe([V(0, 1.18, -.092), V(0.001, 1.215, -.089), V(0, 1.250, -.074)], .0018, 5), SUIT, cw)                                                       # back seam
 for s in (1, -1):
     names = ['scf%s_%d' % (sd(s), i) for i in range(4)]; hs = [rig.bones[n][1] for n in names]; tip = rig.bones[names[-1]][2]
     pts = hs + [tip]; cen = [V(p.x + s * .006 * i, p.y + .004 * math.sin(i * 1.3), p.z) for i, p in enumerate(pts)]
@@ -275,7 +317,7 @@ for s in (1, -1):
 
 # ============================================================================ finish: build, rig, clip, preview, export
 col_ = clean('CX')
-mats = {ARM: mat(ARM, '#EAE7E1', .55), SUIT: mat(SUIT, '#1B2830', .75), EMI: mat(EMI, '#00F5D4', .4, e='#00F5D4', ei=4.0)}
+mats = {ARM: mat(ARM, '#EAE7E1', .55), SUIT: mat(SUIT, '#1B2830', .75), EMI: mat(EMI, '#00F5D4', .4, e='#00F5D4', ei=4.0), METAL: mat(METAL, '#B9C4C8', .3, 1.0), CLOTH: mat(CLOTH, '#D9E7E3', .92), RUBBER: mat(RUBBER, '#243942', .85), LEATHER: mat(LEATHER, '#6B8288', .6)}
 for m_ in mats.values(): m_.use_backface_culling = False
 arm_obj = rig.armature(col_); ob = mb.finish(col_, arm_obj, arm_obj); arm_obj.name = 'rig'
 ob.name = 'phase_strider'

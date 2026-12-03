@@ -33,10 +33,33 @@
   const U = { rimK: { value: 1 }, rim: { white: { value: new T.Color(PAL.white.rim) }, black: { value: new T.Color(PAL.black.rim) } }, ink: { value: 1.6 }, inkK: { value: 1 }, inkRes: { value: new T.Vector2(1 / 640, 1 / 360) } };
   /* 3-step cel ramps (NearestFilter = hard bands). The ramp is the diffuse irradiance, so its tint colours the shadow bands: cool grey-cyan under the White ivory
      (and a lit step below 1 so alabaster never clips to flat white), violet under the Black obsidian. */
-  const RAMPS = {}, RAMP_RGB = { white: [[46, 71, 83], [150, 176, 184], [238, 232, 218]], black: [[110, 86, 130], [190, 160, 215], [255, 246, 255]] };
-  const ramp = team => { if (RAMPS[team]) return RAMPS[team]; const d = new Uint8Array(12); RAMP_RGB[team].forEach((c, i) => { d.set([c[0], c[1], c[2], 255], i * 4); }); const t = new T.DataTexture(d, 3, 1, T.RGBAFormat); t.minFilter = t.magFilter = T.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return (RAMPS[team] = t); };
+  /* Material kinds (a per-vertex `aKind` float, set by the .glb loader from the slot name; every other geometry carries 0 = the original look). One body material serves all kinds, so a
+     character is still one draw call: the kind picks a ROW of the ramp sheet (its own toon bands), a rim multiplier and a stylised specular band (see RIM below).
+       0 armour / default: 3 hard bands, a tiny glint    1 metal: 2 hard bands + a sharp bright highlight    2 cloth: soft broad ramp, wide sheen rim
+       3 rubber: low-contrast matte, no highlight        4 leather: 4 bands, a broad soft sheen */
+  const NK = 5, RW = 12, RAMPS = {}, RAMP_RGB = { white: [[46, 71, 83], [150, 176, 184], [238, 232, 218]], black: [[110, 86, 130], [190, 160, 215], [255, 246, 255]] };
+  const _mx = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), _sc3 = (a, k) => a.map(v => Math.min(255, v * k));
+  const ramp = team => {
+    if (RAMPS[team]) return RAMPS[team]; const S = RAMP_RGB[team], d = new Uint8Array(RW * NK * 4);
+    const row = (k, i) => {
+      const x = i / (RW - 1), b = Math.floor(i / 4);
+      if (k === 1) return i < 6 ? _sc3(S[0], .78) : i < 10 ? S[1] : _sc3(S[2], 1.04);
+      if (k === 2) { const L = _mx(S[0], S[1], .32); return x < .5 ? _mx(L, S[1], x / .5) : _mx(S[1], S[2], (x - .5) / .5); }
+      if (k === 3) return [_mx(S[0], S[1], .55), S[1], _mx(S[1], S[2], .5)][b];
+      if (k === 4) return i < 3 ? S[0] : i < 6 ? _mx(S[0], S[1], .6) : i < 9 ? S[1] : _sc3(S[2], .97);
+      return S[b];
+    };
+    for (let k = 0; k < NK; k++) for (let i = 0; i < RW; i++) { const c = row(k, i), o = (k * RW + i) * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255; }
+    const t = new T.DataTexture(d, RW, NK, T.RGBAFormat); t.minFilter = t.magFilter = T.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return (RAMPS[team] = t);
+  };
+  // r147's toon shader reads only the ramp's red channel and has no row select: this copy returns the tinted rgb of row `vCxK`
+  const GRAD_F = 'varying float vCxK;\n#ifdef USE_GRADIENTMAP\n\tuniform sampler2D gradientMap;\n#endif\nvec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {\n\tvec2 coord = vec2( dot( normal, lightDirection ) * 0.5 + 0.5, ( floor( vCxK + 0.5 ) + 0.5 ) / ' + NK + '.0 );\n\treturn texture2D( gradientMap, coord ).rgb;\n}';
   // Fresnel rim: a crisp band on the silhouette, strongest where the surface turns away from the camera; added as emissive so it holds in shadow and feeds the bloom a little
-  const RIM = '\n{ float cxR = 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0); totalEmissiveRadiance += uRimCol * (smoothstep(0.52, 0.72, cxR) * 0.85 + pow(cxR, 4.0) * 0.35) * uRimK; }';
+  const RIM = '\n{ float cxR = 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), cxK = floor(vCxK + 0.5); float rimM = cxK < 0.5 ? 1.0 : cxK < 1.5 ? 0.55 : cxK < 2.5 ? 1.35 : cxK < 3.5 ? 0.4 : 0.7, rimLo = (cxK > 1.5 && cxK < 2.5) ? 0.38 : 0.52;'
+    + ' totalEmissiveRadiance += uRimCol * (smoothstep(rimLo, rimLo + 0.2, cxR) * 0.85 + pow(cxR, 4.0) * 0.35) * uRimK * rimM;'
+    + ' vec3 cxH = normalize(normalize(vec3(-0.35, 0.65, 0.68)) + normalize(vViewPosition)); float cxNH = max(dot(normal, cxH), 0.0), cxS = 0.0;'
+    + ' if (cxK < 0.5) cxS = smoothstep(0.972, 0.978, cxNH) * 0.2; else if (cxK < 1.5) cxS = smoothstep(0.962, 0.968, cxNH) * 0.85 + smoothstep(0.86, 0.865, cxNH) * 0.14; else if (cxK > 3.5) cxS = smoothstep(0.90, 0.95, cxNH) * 0.24;'
+    + ' totalEmissiveRadiance += vec3(1.0, 0.97, 0.9) * cxS; }';
   const DISS_V = ['#include <common>', '#include <common>\nvarying vec3 vCxP;'], DISS_V2 = ['#include <begin_vertex>', '#include <begin_vertex>\nvCxP = position;'];
   const DISS_F = '#include <common>\nvarying vec3 vCxP; uniform float uDiss; uniform float uDH; uniform vec3 uDCol;\nfloat cxH(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }\n';
   const DISS_CUT = '\nfloat cxN = cxH(floor(vCxP * 26.0)) * .6 + cxH(floor(vCxP * 7.0)) * .4; float cxTh = mix(cxN, 1.0 - clamp(vCxP.y / uDH, 0.0, 1.0), .42); if (cxTh < uDiss * 1.08) discard; float cxE = (1.0 - smoothstep(0.0, .075, cxTh - uDiss * 1.08)) * step(.001, uDiss);';
@@ -45,13 +68,14 @@
     const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp(team) }); m.name = 'cx_body';
     m.onBeforeCompile = sh => {
       sh.uniforms.uRimCol = U.rim[team]; sh.uniforms.uRimK = U.rimK; sh.uniforms.uInkK = U.inkK;
-      let f = sh.fragmentShader.replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimK; uniform float uInkK;');
+      let f = sh.fragmentShader.replace('#include <gradientmap_pars_fragment>', GRAD_F).replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimK; uniform float uInkK;');
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aKind; varying float vCxK;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCxK = aKind;');
       if (diss) { Object.assign(sh.uniforms, diss); sh.vertexShader = sh.vertexShader.replace(...DISS_V).replace(...DISS_V2); f = f.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT); }
       // single-pass ink: the grazing-angle band of the silhouette is blended to a dark ink after lighting (no extra mesh, no extra draw call)
       f = f.replace('#include <output_fragment>', '#include <output_fragment>' + INK_F);
       sh.fragmentShader = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + RIM + (diss ? '\ntotalEmissiveRadiance += uDCol * cxE * 4.0;' : ''));
     };
-    m.customProgramCacheKey = () => (diss ? 'cxBodyD' : 'cxBody') + team; return m;
+    m.customProgramCacheKey = () => (diss ? 'cxBodyDK' : 'cxBodyK') + team; return m;
   }
   function glowMat(diss) {
     const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }); m.name = 'cx_glow';   // double sided: the scarf / mantle ribbons are single sheets
@@ -820,9 +844,15 @@
      names with suit / under / joint / skin / dark, or albedo luminance < .22) become the faction's suit colour; everything else becomes the faction armour colour (White alabaster #EAE7E1,
      Black obsidian-plum) with the slot's relative brightness kept, so painted plates still read. The cel ramp then supplies the slate-teal (White) / violet (Black) shadow bands. */
   const lum = c => c.r * .2126 + c.g * .7152 + c.b * .0722, _sc = new T.Color();
-  function slotColor(team, mt, glowy, nm) {
+  /* extra slots: Metal_Mat / Cloth_Mat / Rubber_Mat / Leather_Mat (names matched below) bind to the material kinds of the cel shader (ramp row, rim, highlight: see NK above) and take a faction colour
+     for the kind, scaled by the slot's relative brightness (rubber keeps one flat colour). Anything else lands in the armour / suit rules, as before. */
+  const KINDS = [[1, /metal|steel|chrome|alloy|rivet/i], [2, /cloth|fabric|silk|scarf|cape|cowl|sash/i], [3, /rubber|sole|grip|gasket|tire/i], [4, /leather|strap|belt|holster/i]];
+  const KCOL = { white: [null, '#c5d0d4', '#dcebe6', '#243942', '#6b8288'], black: [null, '#6f5b8c', '#40295a', '#1a1224', '#4d3866'] };
+  const slotKind = nm => { for (let i = 0; i < KINDS.length; i++) if (KINDS[i][1].test(nm)) return KINDS[i][0]; return 0; };
+  function slotColor(team, mt, glowy, nm, kind) {
     const P = PAL[team]; if (glowy) return (mt.emissive && lum(mt.emissive) > .02 ? mt.emissive : mt.color || _sc.set(P.core)).clone().multiplyScalar(2.4);
     const c = mt.color || _sc.set('#ffffff'), L = lum(c);
+    if (kind > 0) return new T.Color(KCOL[team][kind]).multiplyScalar(kind === 3 ? 1 : Math.min(1.15, Math.max(.75, mt.color ? L / .8 : 1)));
     if (L < .22 || /suit|under|joint|skin|dark|inner/i.test(nm)) return new T.Color(P.suit);
     return new T.Color(P.iv).multiplyScalar(Math.min(1.05, Math.max(.72, L / .8)));
   }
@@ -869,7 +899,7 @@
       const glowy = (mt.emissive && (mt.emissive.r + mt.emissive.g + mt.emissive.b) > .3) || /glow|core|emis/i.test((mt.name || '') + ' ' + (o.name || ''));
       const g = o.geometry.clone(); g.applyMatrix4(new T.Matrix4().multiplyMatrices(norm, o.matrixWorld));
       const n = g.attributes.position.count, col = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), vc = g.attributes.color;
-      const base = slotColor(tm, mt, glowy, (mt.name || '') + ' ' + (o.name || ''));
+      const snm = (mt.name || '') + ' ' + (o.name || ''), kind = glowy ? 0 : slotKind(snm), base = slotColor(tm, mt, glowy, snm, kind);
       const skin = o.isSkinnedMesh && o.skeleton && g.attributes.skinIndex ? o.skeleton.bones.map(b => { let q = b; while (q) { const i = names.indexOf(canon(q.name)); if (i >= 0) return i; q = q.parent && q.parent.isBone ? q.parent : null; } return 0; }) : null;
       for (let v = 0; v < n; v++) {
         col[v * 3] = base.r * (vc ? vc.getX(v) : 1); col[v * 3 + 1] = base.g * (vc ? vc.getY(v) : 1); col[v * 3 + 2] = base.b * (vc ? vc.getZ(v) : 1);
@@ -878,7 +908,7 @@
       }
       Object.keys(g.attributes).forEach(kk => { if (kk !== 'position' && kk !== 'normal') g.deleteAttribute(kk); }); if (!g.attributes.normal) g.computeVertexNormals();
       if (g.index === null) g.setIndex(IDX(n)); g.clearGroups(); g.morphAttributes = {};
-      g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(sw, 4));
+      g.setAttribute('aKind', new T.BufferAttribute(new Float32Array(n).fill(kind), 1)); g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(sw, 4));
       (glowy ? out.g : out.b).push(g);
     });
     if (!out.b.length) { out.g.forEach(g => g.dispose()); return null; }
@@ -896,6 +926,7 @@
     tp.defs.forEach((d, i) => { if (d.parent >= 0) bones[d.parent].add(bones[i]); }); root.add(bones[0]); root.updateMatrixWorld(true);
     const sk = new T.Skeleton(bones), glow = M.glow.clone(), meshes = [];
     const add = (geo, mat, o = {}) => { const m = new T.SkinnedMesh(geo, mat); m.bind(sk, IDM); m.castShadow = !!o.cast; m.receiveShadow = !!o.recv && !TOTEM; /* a totem is one smooth closed surface: receiving shadow would only add self-shadow acne */ if (o.ink) { m.userData.ink = true; m.renderOrder = -1; } root.add(m); meshes.push(m); return m; };
+    if (!tp.geo.b.attributes.aKind) tp.geo.b.setAttribute('aKind', new T.BufferAttribute(new Float32Array(tp.geo.b.attributes.position.count), 1));
     const body = add(tp.geo.b, M.body, { cast: !!(VG.theme && VG.theme.shadows), recv: true }); const core = tp.geo.g ? add(tp.geo.g, glow) : null; const ink = inkOn() ? add(tp.geo.b, M.ink, { ink: true }) : null;
     const refs = {}; Object.keys(tp.refs).forEach(n => { const r = tp.refs[n], o = new T.Object3D(); o.position.set(...r.p); o.rotation.set(...r.r); if (r.len) o.scale.setScalar(r.len); bones[tp.defs.findIndex(d => d.n === r.bone)].add(o); refs[n] = o; });
     const I = tp.I, nb = bones.length, P = tp.P, rest = tp.rest, hipsY = bones[0].position.y, hover = A.loco === 'hover' || A.loco === 'glide';
