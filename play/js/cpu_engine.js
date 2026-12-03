@@ -256,10 +256,12 @@
   }
 
   /* ---------------------------------------------------------------- level -> parameters ---------------------------------------------------------------- */
+  /* Nodes grow x1.3 per level over the whole range (no cap), so every step is the same strength gain; above level 24 the depth ceiling rises (7 at L25 ... 11 at L32) and the time cap grows to 5 s so the
+     budget, not the ceiling, is what separates the top levels. (Before this, depth stopped at 8 from L29 and nodes at 1.2M from L30, so L30-L32 searched identically.) */
   function params(L) {
     L = Math.max(3, Math.min(32, Math.round(L))); const t = (L - 3) / 29;
     return {
-      level: L, depth: 1 + Math.floor(t * 7.99), nodes: Math.round(Math.min(1.2e6, 1000 * Math.pow(1.3, L - 3))), ms: Math.round(300 + t * 1700),
+      level: L, depth: L <= 24 ? 1 + Math.floor(t * 7.99) : 7 + Math.floor((L - 25) * .6), nodes: Math.round(1000 * Math.pow(1.3, L - 3)), ms: Math.round(300 + t * 1700 + Math.max(0, L - 24) * 375),
       q: L >= 5, qd: L >= 12 ? 12 : 4, tt: L >= 8, hist: L >= 8, ext: L >= 12, lmr: L >= 14, nul: L >= 18, book: L >= 8,
       sample: L <= 11, temp: L <= 11 ? 170 * Math.pow(1 - (L - 3) / 9, 1.4) : 0, slip: L < 8 ? .16 * (1 - (L - 3) / 5) : 0, ab: L >= 12, feat: featuresFor(L)
     };

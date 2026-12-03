@@ -17,7 +17,9 @@ t('perft agrees with the rules engine the game uses (js/chess_rules.js)', () => 
 
 t('params(): 30 levels, monotone depth / nodes / time, features switch on in order', () => {
   let prev = null; for (let L = 3; L <= 32; L++) { const p = CPU.params(L); if (prev) { assert.ok(p.depth >= prev.depth && p.nodes >= prev.nodes && p.ms >= prev.ms, 'L' + L); assert.ok(p.temp <= prev.temp, 'temperature falls'); } prev = p; }
-  const lo = CPU.params(3), hi = CPU.params(32); assert.strictEqual(lo.depth, 1); assert.strictEqual(hi.depth, 8); assert.ok(lo.nodes <= 1500 && hi.nodes >= 1e6); assert.ok(lo.ms <= 400 && hi.ms <= 2000);
+  const lo = CPU.params(3), hi = CPU.params(32); assert.strictEqual(lo.depth, 1); assert.strictEqual(hi.depth, 11); assert.ok(lo.nodes <= 1500 && hi.nodes >= 1.9e6); assert.ok(lo.ms <= 400 && hi.ms <= 5000);
+  for (let L = 4; L <= 32; L++) assert.ok(CPU.params(L).nodes > CPU.params(L - 1).nodes * 1.25, 'every level searches at least 25% more nodes than the one below (L' + L + ')');   // no flat steps, including the top
+  assert.ok(CPU.params(32).depth > CPU.params(26).depth && CPU.params(32).nodes > CPU.params(30).nodes * 1.6 && CPU.params(32).ms > CPU.params(30).ms);
   assert.ok(!lo.q && CPU.params(5).q); assert.ok(!CPU.params(7).book && CPU.params(8).book); assert.ok(CPU.params(11).sample && !CPU.params(12).sample); assert.ok(CPU.params(18).nul && !CPU.params(17).nul);
   assert.strictEqual(CPU.params(1).level, 3); assert.strictEqual(CPU.params(99).level, 32);   // out-of-range levels clamp
 });
