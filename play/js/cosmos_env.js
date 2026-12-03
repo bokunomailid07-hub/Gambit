@@ -106,7 +106,7 @@
     const spores = new T.Points(spG, spM); spores.frustumCulled = false; spores.renderOrder = 5; G.add(spores); E.spores = spores;
 
     /* ---------- lights ---------- */
-    const hemi = new T.HemisphereLight('#aab4e8', '#2a1430', .5), key = new T.DirectionalLight('#f4efff', .95), rimC = new T.DirectionalLight('#7fe9ff', .22), rimM = new T.DirectionalLight('#ff4fa8', .22);
+    const hemi = new T.HemisphereLight('#a8c2d4', '#2a1a34', .5), key = new T.DirectionalLight('#fff4e4', .95), rimC = new T.DirectionalLight('#7fe9ff', .22), rimM = new T.DirectionalLight('#ff4fa8', .22);
     key.position.set(-5, 11, 6); rimC.position.set(-7, 4, 9); rimM.position.set(7, 4, -9); G.add(hemi, key, key.target, rimC, rimM);
     if (RT) RT.configureSun(key, { enabled: sh, extent: 6.5, size: mobile() ? 1024 : 2048 }); else key.castShadow = sh;
     E.key = key; E.hemi = hemi; E.rimC = rimC; E.rimM = rimM; E.keyBase = key.color.clone(); E.keyAlert = new T.Color('#ff9ab8');

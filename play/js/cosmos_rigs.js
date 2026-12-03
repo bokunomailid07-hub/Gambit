@@ -17,8 +17,8 @@
 
   /* ======================================================= palette ======================================================= */
   const PAL = {
-    white: { iv: '#ebe6d9', ivS: '#cdc5b3', suit: '#1d3a40', suitD: '#122429', joint: '#28343b', gold: '#d6b25a', bronze: '#8a6a3a', skin: '#e9c7ab', hair: '#a9f5e2', visor: '#062027',
-      core: '#00f0ff', mint: '#80ffdb', rim: '#00f0ff', fx: '#00f0ff', fx2: '#80ffdb', name: 'Astral Symbionts' },
+    white: { iv: '#eae7e1', ivS: '#e2ddd2', suit: '#1d3a40', suitD: '#122429', joint: '#28343b', gold: '#d6b25a', bronze: '#8a6a3a', skin: '#e9c7ab', hair: '#a9f5e2', visor: '#062027',
+      core: '#00f5d4', mint: '#80ffdb', rim: '#00f0ff', fx: '#00f5d4', fx2: '#80ffdb', name: 'Astral Symbionts' },
     black: { iv: '#2c2338', ivS: '#1a1424', suit: '#3c1462', suitD: '#22113a', joint: '#140d1c', gold: '#4a1c74', bronze: '#2e1642', skin: '#1c1424', hair: '#3c1462', visor: '#050308',
       core: '#ff007f', mint: '#b21cff', rim: '#ff007f', fx: '#ff007f', fx2: '#9e00ff', name: 'Abyssal Parasites' }
   };
@@ -28,7 +28,7 @@
   const U = { rimK: { value: 1 }, rim: { white: { value: new T.Color(PAL.white.rim) }, black: { value: new T.Color(PAL.black.rim) } }, ink: { value: 1.6 }, inkRes: { value: new T.Vector2(1 / 640, 1 / 360) } };
   /* 3-step cel ramps (NearestFilter = hard bands). The ramp is the diffuse irradiance, so its tint colours the shadow bands: cool grey-cyan under the White ivory
      (and a lit step below 1 so alabaster never clips to flat white), violet under the Black obsidian. */
-  const RAMPS = {}, RAMP_RGB = { white: [[78, 96, 118], [176, 194, 206], [236, 238, 240]], black: [[52, 34, 78], [138, 108, 166], [255, 246, 255]] };
+  const RAMPS = {}, RAMP_RGB = { white: [[74, 100, 116], [150, 176, 184], [238, 232, 218]], black: [[52, 34, 78], [138, 108, 166], [255, 246, 255]] };
   const ramp = team => { if (RAMPS[team]) return RAMPS[team]; const d = new Uint8Array(12); RAMP_RGB[team].forEach((c, i) => { d.set([c[0], c[1], c[2], 255], i * 4); }); const t = new T.DataTexture(d, 3, 1, T.RGBAFormat); t.minFilter = t.magFilter = T.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return (RAMPS[team] = t); };
   // Fresnel rim: a crisp band on the silhouette, strongest where the surface turns away from the camera; added as emissive so it holds in shadow and feeds the bloom a little
   const RIM = '\n{ float cxR = 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0); totalEmissiveRadiance += uRimCol * (smoothstep(0.52, 0.72, cxR) * 0.85 + pow(cxR, 4.0) * 0.35) * uRimK; }';
@@ -389,40 +389,75 @@
     strike: { uL: [-.9, 0, -.85], uR: [-.9, 0, .85], fL: [1.1, 0, 0], fR: [1.1, 0, 0], umL: [-1.2, 0, -.6], umR: [-1.2, 0, .6], fmL: [.7, 0, 0], fmR: [.7, 0, 0], ulL: [-1.1, 0, -.4], ulR: [-1.1, 0, .4], flL: [.5, 0, 0], flR: [.5, 0, 0], chest: [.25, 0, 0] }
   } };
 
-  /* ----- WHITE KNIGHT · Phase Strider (sheet 3): lean cyber-acrobat, ivory plates over a dark-teal suit with cyan circuit lines, finned helm with a V visor,
-          a glowing mint scarf streaming behind, twin mantis-arc blades along both forearms ----- */
+  /* ----- WHITE KNIGHT · Phase Strider (sheet 3): athletic cyber-knight. Layered alabaster armour (pectorals, segmented abdomen and spine, stacked pauldrons, contoured thigh / shin guards,
+          armoured boots) over a recessed slate-charcoal undersuit, angular helm with swept twin fins and a glowing cyan visor slit, a full two-tail mint scarf, and two curved mantis-arc blades
+          bowing out along the forearms (dark inner spine, bright mint edge). Glow is kept to the visor, scarf, core nodes and blade edges. ----- */
   ARCH['white:knight'] = { H: 1.4, style: 'twin', loco: 'leap', build(k) {
-    const u = k.u, P = k.P, o = { leg: .52, th: .235, sh: .22, hipW: .055, shW: .115, ua: .16, fa: .15, sp: .08, ch: .13, nk: .14, hd: .05 };
+    const u = k.u, P = k.P, SU = '#1e2d34', SUD = '#141f25', o = { leg: .52, th: .235, sh: .22, hipW: .062, shW: .13, ua: .16, fa: .15, sp: .08, ch: .13, nk: .14, hd: .05 };
+    const U3 = a => a.map(u), pl = (bone, w, h, d, col, pos, rot, rf) => k.b(bone, G.box(u(w), u(h), u(d), rf == null ? .3 : rf), col, U3(pos), rot);
     humanoid(k, o);
-    legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .055, tr1: .04, kr: .034, sr0: .036, sr1: .026, footL: .12, footW: .05, kneeCol: P.suitD, thighCol: P.suit });
-    ['L', 'R'].forEach((S, j) => { const s = j ? -1 : 1; k.b('t' + S, G.box(u(.05), u(.17), u(.03)), P.iv, [s * u(.015), -u(.1), u(.03)], [-.05, 0, s * .06]); k.b('t' + S, G.box(u(.03), u(.15), u(.04)), P.iv, [s * u(.042), -u(.1), 0]); strip(k, 't' + S, u(.006), u(.1), P.core, 2, [s * u(.05), -u(.1), u(.018)]); });
-    k.b('hips', G.lathe([[0, u(-.07)], [u(.055), u(-.06)], [u(.072), u(-.02)], [u(.07), u(.04)], [u(.06), u(.08)], [0, u(.09)]]), P.suit, 0, 0, [1, 1, .8]);
-    k.b('hips', G.box(u(.13), u(.04), u(.075)), P.iv, [0, u(.01), u(.01)]); [1, -1].forEach(s => k.b('hips', G.box(u(.035), u(.08), u(.06)), P.iv, [s * u(.07), -u(.03), 0], [0, 0, s * .2]));
-    k.b('spine', G.lathe([[u(.055), 0], [u(.05), u(.06)], [u(.06), u(.13)]]), P.suit, 0, 0, [1, 1, .8]);
-    for (let i = 0; i < 3; i++) [1, -1].forEach(s => k.b('spine', G.box(u(.03), u(.025), u(.015)), P.iv, [s * u(.018), u(.02 + i * .035), u(.04)], [-.1, 0, 0]));
-    k.g('spine', G.box(u(.006), u(.1), u(.004)), P.core, 1.8, [0, u(.06), u(.048)]);
-    k.b('chest', G.lathe([[u(.06), 0], [u(.075), u(.05)], [u(.088), u(.09)], [u(.08), u(.13)], [u(.045), u(.155)], [0, u(.16)]]), P.suit, 0, 0, [1, 1, .74]);
-    [1, -1].forEach(s => { k.b('chest', G.box(u(.06), u(.075), u(.025)), P.iv, [s * u(.034), u(.085), u(.05)], [-.08, s * .25, 0]); strip(k, 'chest', u(.006), u(.06), P.core, 2, [s * u(.03), u(.06), u(.066)], [0, 0, s * .7]); k.b('chest', G.box(u(.06), u(.09), u(.02)), P.iv, [s * u(.04), u(.09), -u(.05)], [.1, -s * .3, 0]); });
-    k.g('chest', G.sph(u(.014), 10, 8), P.core, 3, [0, u(.1), u(.07)]); k.b('chest', G.tor(u(.017), u(.005), 6, 16), P.iv, [0, u(.1), u(.066)]);
-    // helm: rounded shell, V visor, ear discs, swept fins
-    k.b('head', G.sph(u(.055), 16, 12), P.iv, [0, u(.045), 0], 0, [.9, 1.04, 1]); k.b('head', G.cone(u(.035), u(.06), 4), P.iv, [0, u(.012), u(.03)], [PI + .4, 0, 0], [1, 1, .6]);
-    [1, -1].forEach(s => { k.g('head', G.box(u(.04), u(.012), u(.01)), P.core, 3, [s * u(.02), u(.05), u(.048)], [0, s * .35, s * .32]); disc(k, 'head', u(.016), P.mint, 2.2, [s * u(.05), u(.045), 0], [0, 0, PI / 2]); k.b('head', G.cone(u(.012), u(.09), 4), P.iv, [s * u(.035), u(.1), -u(.01)], [-.55, 0, -s * .35], [1, 1, .35]); });
-    k.b('head', G.box(u(.012), u(.03), u(.07)), P.iv, [0, u(.1), 0]);
-    // the scarf: a collar wrap + two streaming tails
-    k.g('neck', G.tor(u(.045), u(.016), 6, 18), P.mint, 1.5, [0, u(.0), 0], [PI / 2 + .15, 0, 0], [1, 1, 1.6]);
-    [1, -1].forEach(s => clothChain(k, 'scf' + (s > 0 ? 'L' : 'R') + '_', 'neck', 3, [s * u(.02), u(.0), -u(.04)], u(.09), (nm, i) => k.g(nm, G.panel(u(.06 - i * .01), u(.12), u(.005), .25), P.mint, 1.7 - i * .2, [0, -u(.06), 0], [0, 0, s * .1]), { amp: .3, drag: .9, rx: 1.2 + (s > 0 ? 0 : .15), bend: .1, freq: 3.2 }));
-    // arms: shoulder shells, segmented vambraces, mantis-arc blades
+    legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .05, tr1: .04, kr: .036, sr0: .036, sr1: .028, footL: .14, footW: .066, kneeCol: SUD, thighCol: SU, shinCol: SU, plateCol: SU, glow: false });
     ['L', 'R'].forEach((S, j) => {
       const s = j ? -1 : 1;
-      k.b('u' + S, G.sph(u(.048), 14, 10, 0, TAU, 0, PI * .6), P.iv, [s * u(.01), u(.012), 0], [0, 0, s * .3], [1, .9, 1.1]); disc(k, 'u' + S, u(.014), P.core, 2.4, [s * u(.035), u(.0), u(.02)], [0, 0, PI / 2 - s * .4]);
-      limb(k, 'u' + S, u(.16), u(.028), u(.025), P.suit); k.b('u' + S, G.box(u(.04), u(.08), u(.045)), P.iv, [s * u(.008), -u(.08), 0]);
-      joint(k, 'f' + S, u(.025), P.suitD); limb(k, 'f' + S, u(.14), u(.026), u(.03), P.iv); k.b('f' + S, G.box(u(.05), u(.1), u(.05)), P.iv, [s * u(.006), -u(.07), 0]); strip(k, 'f' + S, u(.006), u(.08), P.core, 2, [s * u(.03), -u(.07), u(.0)]);
-      k.b('h' + S, G.box(u(.034), u(.045), u(.022)), P.suitD, [0, -u(.02), 0]);
-      k.b('f' + S, G.box(u(.012), u(.05), u(.02)), P.iv, [s * u(.034), -u(.1), 0]);
-      k.g('f' + S, G.blade([[0, 0], [u(.025), -u(.06)], [u(.03), -u(.16)], [u(.012), -u(.27)], [-u(.004), -u(.3)], [u(.008), -u(.18)], [u(.0), -u(.06)]], u(.006)), P.core, 2.6, [s * u(.04), -u(.06), 0], [0, PI / 2, 0], [1, 1, s]);
-      k.g('f' + S, G.blade([[0, 0], [u(.012), -u(.08)], [u(.012), -u(.18)], [u(.002), -u(.25)], [u(.004), -u(.1)]], u(.004)), P.mint, 3.2, [s * u(.041), -u(.07), 0], [0, PI / 2, 0], [1, 1, s]);
+      // thigh guards: a broad front plate and a wrapped outer plate over the dark thigh
+      pl('t' + S, .08, .17, .056, P.iv, [s * .004, -.105, .04], [-.05, 0, 0], .38); pl('t' + S, .048, .15, .084, P.iv, [s * .05, -.1, -.002], [0, 0, s * .06], .4); pl('t' + S, .04, .09, .06, P.ivS, [-s * .04, -.085, .004], [0, 0, -s * .05], .4); pl('t' + S, .07, .15, .04, P.ivS, [0, -.1, -.04], [.06, 0, 0], .4);
+      // knee cap + node, shin guard, calf plate, ankle cuff, toe cap
+      pl('k' + S, .066, .052, .056, P.iv, [0, .004, .046], [-.1, 0, 0], .4); disc(k, 'k' + S, u(.012), P.core, 2.5, [0, u(.004), u(.077)], [PI / 2, 0, 0]);
+      pl('k' + S, .068, .19, .07, P.iv, [0, -.125, .022], [-.07, 0, 0], .36); pl('k' + S, .058, .12, .05, P.ivS, [0, -.095, -.034], [.12, 0, 0], .4);
+      pl('a' + S, .062, .04, .066, P.iv, [0, u(0) + .016, 0], [0, 0, 0], .45); pl('a' + S, .062, .028, .1, P.iv, [0, -.002, .05], [-.12, 0, 0], .45); disc(k, 'a' + S, u(.009), P.core, 2.2, [s * u(.034), u(.012), u(.004)], [0, 0, PI / 2]);
     });
-    k.ref('blade', 'fR', [-u(.04), -u(.08), 0], [0, 0, -PI / 2], u(.27)); k.ref('blade2', 'fL', [u(.04), -u(.08), 0], [0, 0, -PI / 2], u(.27)); k.ref('tip', 'fR', [-u(.045), -u(.34), 0]);
+    // pelvis: belt, hip plates, groin guard
+    k.b('hips', G.lathe([[0, u(-.075)], [u(.054), u(-.065)], [u(.07), u(-.02)], [u(.07), u(.04)], [u(.062), u(.085)], [0, u(.095)]]), SU, 0, 0, [1, 1, .82]);
+    pl('hips', .17, .05, .11, P.iv, [0, .012, .004], null, .4); pl('hips', .07, .08, .05, P.ivS, [0, -.04, .05], [-.12, 0, 0], .4);
+    [1, -1].forEach(s => pl('hips', .045, .1, .09, P.iv, [s * .078, -.03, 0], [0, 0, s * .22], .4));
+    // abdomen: a dark core wrapped in narrowing segmented plates (front and back)
+    k.b('spine', G.lathe([[u(.062), 0], [u(.056), u(.06)], [u(.068), u(.135)]]), SU, 0, 0, [1, 1, .82]);
+    for (let i = 0; i < 4; i++) { pl('spine', .082 - i * .011, .028, .034, i % 2 ? P.ivS : P.iv, [0, .012 + i * .034, .046], [-.14, 0, 0], .45); pl('spine', .078 - i * .009, .028, .03, i % 2 ? P.ivS : P.iv, [0, .012 + i * .034, -.046], [.14, 0, 0], .45); }
+    // chest: dark core, big pectorals, sternum + collar plates, layered back plates, spine ridge
+    k.b('chest', G.lathe([[u(.07), 0], [u(.092), u(.05)], [u(.108), u(.09)], [u(.098), u(.132)], [u(.05), u(.156)], [0, u(.162)]]), SU, 0, 0, [1, 1, .8]);
+    [1, -1].forEach(s => {
+      pl('chest', .08, .09, .05, P.iv, [s * .046, .088, .062], [-.16, s * .22, s * .08], .4);
+      pl('chest', .07, .06, .045, P.ivS, [s * .05, .036, .06], [-.1, s * .15, 0], .4);
+      pl('chest', .085, .11, .05, P.iv, [s * .05, .098, -.058], [.16, -s * .28, 0], .38);
+    });
+    pl('chest', .05, .12, .05, P.iv, [0, .075, .07], [-.14, 0, 0], .4); pl('chest', .13, .035, .08, P.ivS, [0, .152, .014], [-.2, 0, 0], .45); pl('chest', .04, .15, .04, P.ivS, [0, .08, -.07], [.1, 0, 0], .45);
+    k.g('chest', G.sph(u(.016), 10, 8), P.core, 3, [0, u(.1), u(.092)]); k.b('chest', G.tor(u(.02), u(.006), 6, 18), P.joint, [0, u(.1), u(.088)]);
+    // neck + gorget
+    k.b('neck', G.cyl(u(.03), u(.036), u(.07), 12), SU, [0, u(.015), 0]); pl('neck', .1, .03, .09, P.iv, [0, -.006, 0], null, .45);
+    // helm: angular shell, brow, jaw wedge, dark visor plate with a glowing V slit, ear pods, twin swept fins
+    k.b('head', G.sph(u(.058), 18, 14), P.iv, [0, u(.045), -u(.004)], 0, [.92, 1.05, 1.02]);
+    pl('head', .072, .075, .062, P.iv, [0, .036, .026], [.08, 0, 0], .45); pl('head', .082, .02, .05, P.ivS, [0, .074, .03], [.32, 0, 0], .5); k.b('head', G.cone(u(.036), u(.06), 4), P.iv, [0, u(.004), u(.034)], [PI + .35, 0, 0], [1, 1, .62]);
+    pl('head', .066, .03, .02, '#0a161b', [0, .045, .058], [.05, 0, 0], .5);
+    [1, -1].forEach(s => {
+      k.g('head', G.box(u(.04), u(.012), u(.01)), P.core, 4, [s * u(.022), u(.046), u(.07)], [0, s * .35, s * .4]);
+      k.b('head', G.cyl(u(.024), u(.02), u(.034), 14), P.iv, [s * u(.052), u(.044), u(-.004)], [0, 0, PI / 2]); disc(k, 'head', u(.013), P.mint, 2.2, [s * u(.071), u(.044), u(-.004)], [0, 0, PI / 2]);
+      const fin = [[0, 0], [u(.03), u(.03)], [u(.026), u(.07)], [u(.0), u(.13)], [-u(.01), u(.07)], [-u(.016), u(.025)]].map(q => [q[0] * s, q[1]]); if (s < 0) fin.reverse();
+      k.b('head', G.blade(fin, u(.008)), P.iv, [s * u(.036), u(.06), -u(.018)], [-1.0, s * .25, -s * .3]);
+    });
+    pl('head', .014, .04, .09, P.ivS, [0, .1, -.004], null, .5);
+    // the scarf: a thick collar wrap + two full tails
+    k.g('neck', G.tor(u(.05), u(.019), 8, 22), P.mint, 1.35, [0, u(.0), 0], [PI / 2 + .12, 0, 0], [1, 1, 1.5]);
+    [1, -1].forEach(s => clothChain(k, 'scf' + (s > 0 ? 'L' : 'R') + '_', 'neck', 4, [s * u(.03), u(.0), -u(.045)], u(.075), (nm, i) => k.g(nm, G.panel(u(.085 - i * .012), u(.095), u(.006), .45), P.mint, 1.5 - i * .15, [0, -u(.045), 0], [0, 0, s * .12]), { amp: .3, drag: .9, rx: 1.2 + (s > 0 ? 0 : .15), bend: .1, freq: 3.2 }));
+    // arms: stacked pauldrons, armoured upper arm, chunky vambraces over a dark undersuit, mantis-arc blades
+    ['L', 'R'].forEach((S, j) => {
+      const s = j ? -1 : 1;
+      k.b('u' + S, G.sph(u(.056), 16, 12, 0, TAU, 0, PI * .58), P.iv, [s * u(.016), u(.014), 0], [0, 0, s * .38], [1.0, .86, 1.1]);
+      k.b('u' + S, G.sph(u(.052), 16, 12, 0, TAU, 0, PI * .5), P.ivS, [s * u(.024), -u(.01), 0], [0, 0, s * .5], [1.0, .8, 1.08]);
+      disc(k, 'u' + S, u(.014), P.core, 2.5, [s * u(.052), u(.018), u(.02)], [0, 0, PI / 2 - s * .45]);
+      limb(k, 'u' + S, u(.165), u(.034), u(.03), SU); pl('u' + S, .056, .1, .062, P.iv, [s * .008, -.085, 0], [0, 0, s * .06], .4);
+      k.b('f' + S, G.sph(u(.03), 12, 10), SUD); limb(k, 'f' + S, u(.145), u(.032), u(.034), SU);
+      pl('f' + S, .068, .125, .074, P.iv, [s * .006, -.078, 0], [0, 0, 0], .36); pl('f' + S, .05, .07, .056, P.ivS, [s * .004, -.138, .002], [0, 0, 0], .4); pl('f' + S, .05, .05, .06, P.ivS, [0, .0, .01], [-.2, 0, 0], .42);
+      k.b('h' + S, G.box(u(.04), u(.05), u(.03), .4), SUD, [0, -u(.02), 0]); k.b('h' + S, G.box(u(.034), u(.04), u(.026), .45), P.iv, [0, -u(.05), 0]);
+      // blade housing on the outer forearm, then the crescent: dark spine plate + a bright edge strip, built mirrored (no negative scale: that would flip the winding)
+      pl('f' + S, .028, .1, .05, P.ivS, [s * .045, -.06, 0], [0, 0, s * .1], .4);
+      const N = 12, outer = [], inner = [], edge = []; for (let q = 0; q <= N; q++) { const t = q / N, ox = .034 + .068 * Math.sin(Math.PI * Math.pow(t, .85) * .95), y = -.03 - .36 * t, w = .036 * Math.pow(1 - t, .85) + .002, we = .012 * Math.pow(1 - t, .8) + .0015; outer.push([ox, y]); inner.push([ox - w, y]); edge.push([ox - we, y]); }
+      const mk = (A, B) => { const pts = A.concat(B.slice().reverse()).map(q => [u(q[0]) * s, u(q[1])]); if (s < 0) pts.reverse(); return pts; };
+      const lean = [-.3, 0, 0];   // the crescent also sweeps forward (side view of the sheet)
+      k.b('f' + S, G.blade(mk(outer, inner), u(.008)), '#27424a', [0, 0, 0], lean);
+      k.g('f' + S, G.blade(mk(outer, edge), u(.0105)), P.core, 2.8, [0, 0, 0], lean);
+    });
+    k.ref('blade', 'fR', [-u(.08), -u(.1), u(.03)], [0, 0, -PI / 2], u(.3)); k.ref('blade2', 'fL', [u(.08), -u(.1), u(.03)], [0, 0, -PI / 2], u(.3)); k.ref('tip', 'fR', [-u(.05), -u(.38), u(.1)]);
+    k.halo('head', [0, u(.048), u(.07)], P.core, u(.1));
   } };
 
   /* ----- BLACK KNIGHT · Rift Stalker (sheet 4): digitigrade panther-wraith, panther mask with magenta eye-slits, magenta-veined obsidian musculature,
