@@ -74,7 +74,7 @@
   let last = 0;
   function frame(ts) {
     requestAnimationFrame(frame); if (VG.gfx && !VG.gfx.gate(ts)) return;   // frame-rate target: skipped ticks leave `last` alone, so dt spans the whole gap
-    const raw = Math.min(.05, (ts - last) / 1000 || 0); last = ts; let dt = raw; if (S.hs > 0) { S.hs -= raw; dt = raw * .04; }
+    const gap = (ts - last) / 1000 || 0, raw = gap > .25 ? 1 / 60 : Math.min(.05, gap); last = ts;   // dt clamped: a frame dip runs slow-motion for a moment instead of jumping; a long stall (tab / app resumed) counts as one frame let dt = raw; if (S.hs > 0) { S.hs -= raw; dt = raw * .04; }
     if (!VG.ready) return; S.time += dt; update(dt, raw); renderFrame();
   }
   function update(dt, raw) {
@@ -104,8 +104,9 @@
     a.wp.p.copy(P0.p).lerp(P1.p, k); a.wp.d.copy(P0.d).lerp(P1.d, k).normalize(); a.twist = lerp(P0.twist, P1.twist, k); a.lean = lerp(P0.lean, P1.lean, k);
   }
   const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; return d; };
+  const _vel = new T.Vector3();
   function actorUpdate(a, dt, t) {
-    if (a.dead || !dt) return; const g = a.group, v = g.position.clone().sub(a.last).multiplyScalar(1 / Math.max(dt, 1e-4)); a.last.copy(g.position);
+    if (a.dead || !dt) return; const g = a.group, v = _vel.copy(g.position).sub(a.last).multiplyScalar(1 / Math.max(dt, 1e-4)); a.last.copy(g.position);   // (scratch vector: no allocation per piece per frame)
     a.vsm = a.vsm ? a.vsm.lerp(v, Math.min(1, dt * 8)) : v.clone(); const sp = Math.hypot(a.vsm.x, a.vsm.z); a.speed = Math.min(sp / 2.4, 1.4); a.gait += sp * dt * 6.2;
     const c = Math.cos(a.yaw), s = Math.sin(a.yaw); a.vx = a.vsm.x * c - a.vsm.z * s; a.vz = a.vsm.x * s + a.vsm.z * c;
     a.yaw += angDiff(a.yaw, a.yawT) * Math.min(1, dt * 6); g.rotation.y = a.yaw; g.position.y = a.zx;
@@ -118,14 +119,15 @@
   function trailInit(a) {
     if (!a.ch.weapon) return; const N = 14, geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(new Float32Array(N * 2 * 3), 3)); geo.setAttribute('color', new T.BufferAttribute(new Float32Array(N * 2 * 3), 3));
     const idx = []; for (let i = 0; i < N - 1; i++) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } geo.setIndex(idx);
-    const m = new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide })); m.frustumCulled = false; a.group.add(m); a.trail = { mesh: m, pts: [], N };
+    const m = new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide })); m.frustumCulled = false; a.group.add(m); a.trail = { mesh: m, ring: Array.from({ length: N }, () => ({ t: new T.Vector3(), b: new T.Vector3() })), head: 0, n: 0, N, glow: new T.Color(PAL[a.team].glow) };
   }
   const _tip = new T.Vector3(), _base = new T.Vector3();
   function trailUpdate(a) {
     const tr = a.trail; if (!tr) return; const bl = a.ch.weapon.blade; bl.getWorldPosition(_base); _tip.set(1, 0, 0).applyMatrix4(bl.matrixWorld); a.group.worldToLocal(_base); a.group.worldToLocal(_tip);
-    const last = tr.pts[0], speed = last ? _tip.distanceTo(last.t) : 0; tr.pts.unshift({ t: _tip.clone(), b: _base.clone() }); if (tr.pts.length > tr.N) tr.pts.pop();
-    const pos = tr.mesh.geometry.attributes.position, col = tr.mesh.geometry.attributes.color, glow = new T.Color(PAL[a.team].glow), on = a.blade.on > .3 ? Math.min(1, speed * 10) : 0;
-    for (let i = 0; i < tr.N; i++) { const p = tr.pts[Math.min(i, tr.pts.length - 1)] || { t: _tip, b: _base }, f = (1 - i / tr.N) * on * .9; pos.setXYZ(i * 2, p.t.x, p.t.y, p.t.z); pos.setXYZ(i * 2 + 1, p.b.x, p.b.y, p.b.z); col.setXYZ(i * 2, glow.r * f * 2, glow.g * f * 2, glow.b * f * 2); col.setXYZ(i * 2 + 1, glow.r * f * .3, glow.g * f * .3, glow.b * f * .3); }
+    // a ring of preallocated points (newest at `head`) instead of unshift + two clones + a new Color every frame
+    const N = tr.N, speed = tr.n ? _tip.distanceTo(tr.ring[tr.head].t) : 0; tr.head = (tr.head + N - 1) % N; tr.ring[tr.head].t.copy(_tip); tr.ring[tr.head].b.copy(_base); if (tr.n < N) tr.n++;
+    const pos = tr.mesh.geometry.attributes.position, col = tr.mesh.geometry.attributes.color, glow = tr.glow, on = a.blade.on > .3 ? Math.min(1, speed * 10) : 0;
+    for (let i = 0; i < N; i++) { const p = tr.ring[(tr.head + Math.min(i, tr.n - 1)) % N], f = (1 - i / tr.N) * on * .9; pos.setXYZ(i * 2, p.t.x, p.t.y, p.t.z); pos.setXYZ(i * 2 + 1, p.b.x, p.b.y, p.b.z); col.setXYZ(i * 2, glow.r * f * 2, glow.g * f * 2, glow.b * f * 2); col.setXYZ(i * 2 + 1, glow.r * f * .3, glow.g * f * .3, glow.b * f * .3); }
     pos.needsUpdate = true; col.needsUpdate = true; tr.mesh.visible = on > .02;
   }
   function removeActor(a) { a.dead = true; scene.remove(a.group); if (a.trail) { scene.remove(a.trail.mesh); a.trail.mesh.geometry.dispose(); a.trail.mesh.material.dispose(); a.trail = null; } if (a.ch && a.ch.dispose) a.ch.dispose(); }   // a.ch.dispose: rigs that own GPU data (Theme 2 skeletons) free it here

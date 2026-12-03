@@ -24,7 +24,7 @@ The game opens as **Player (White) vs CPU (Black)**; switch to **2 players** for
 
 ## Start menu, saving and themes
 
-The game opens on a menu: **Continue** (only when a game is saved), **New game**, and the theme for a new game (Arcane Citadel or Amber Canyon). A game in progress is saved after every move, so you can close the app and pick it up later. The theme cannot be changed in the middle of a game; open **Menu** (the game stays saved) to change it. Abandoning a game in progress takes two taps. The web version and test APKs also show the **Showcase** page (every piece's move and kill animation); a store build, made with *Actions → Android release → Run workflow → final*, hides it.
+The game opens on a full-screen home screen: **New game**, **Continue game** (only when an unfinished game is saved) and an **Options** icon (sound, voice lines, frame rate, quality, campaign reset). New game leads to the arena (Arcane Citadel or Amber Canyon), a loading screen while it is built, then the opponent (**CPU**, the 25-level campaign, or **Multiplayer**, two players on one device) over the arena blurred; picking one starts the match. A game in progress is saved after every move, so you can close the app and pick it up later. The theme cannot be changed in the middle of a game; open **Menu** (the game stays saved) to change it. Abandoning a saved game takes two taps. The web version and test APKs also offer the **Showcase** page (every piece's move and kill animation) under Options; a store build, made with *Actions → Android release → Run workflow → final*, hides it.
 
 ## Controls
 

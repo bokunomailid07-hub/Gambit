@@ -152,7 +152,9 @@
   };
   const CLIPS = {};   // file -> Promise<{ buf, dur, s, e, norm } | null>  (a failure is NOT cached, so a later capture retries)
   let decoder = null;
-  const vlog = (...a) => { try { console.log('[vox]', ...a); } catch (e) { } };
+  // the [vox] trace (every fetch / decode / cue / impact) is off unless asked for: ?voxlog in the address or localStorage 'vg-voxlog' = 'on'. Logging big JSON lines on every capture costs real time on a phone's WebView.
+  const VLOG = (() => { try { return /[?&]voxlog\b/.test(location.search) || localStorage.getItem('vg-voxlog') === 'on'; } catch (e) { return false; } })();
+  const vlog = (...a) => { if (VLOG) try { console.log('[vox]', ...a); } catch (e) { } };
   const clipUrl = file => new URL(CLIP_DIR + encodeURIComponent(file), document.baseURI).href;   // encoded: safe for spaces / parentheses in a file name
   /* Each clip is analysed once on load: 50 ms RMS windows, speech = windows above 12% of the loudest window, gaps under .25 s are one phrase, phrases under .15 s are noise.
      s / e = where the FIRST phrase starts and the LAST phrase ends (the spoken line); norm = gain that brings the speech to a steady loudness.
@@ -173,12 +175,12 @@
         const segs = raw.filter(g => (g[1] - g[0]) * .05 >= .15).map(g => [+(g[0] * .05).toFixed(2), +(g[1] * .05).toFixed(2)]); if (!segs.length) segs.push([0, +buf.duration.toFixed(2)]);
         let ss = 0, sn = 0; segs.forEach(g => { for (let i = Math.round(g[0] / .05); i < Math.round(g[1] / .05) && i < env.length; i++) { ss += env[i] * env[i]; sn++; } });
         const rms = Math.sqrt(ss / Math.max(1, sn)), out = { buf, dur: buf.duration, segs, s: segs[0][0], e: segs[segs.length - 1][1], norm: Math.min(4, .12 / Math.max(.02, rms), 1.8 * .95 / Math.max(.05, sp)) };
-        vlog('decoded', file, buf.duration.toFixed(2) + 's', '| speech', JSON.stringify(segs), '| first word', out.s + 's', '| last word ends', out.e + 's', '| speech RMS', rms.toFixed(3), '-> gain x' + out.norm.toFixed(2)); return out;
+        VLOG && vlog('decoded', file, buf.duration.toFixed(2) + 's', '| speech', JSON.stringify(segs), '| first word', out.s + 's', '| last word ends', out.e + 's', '| speech RMS', rms.toFixed(3), '-> gain x' + out.norm.toFixed(2)); return out;
       } catch (e) { vlog('FAILED at', stage, file, e && e.message || e); delete CLIPS[file]; return null; }
     })();
     return (CLIPS[file] = p);
   }
-  function preloadClips() { Object.values(CUSTOM_CAPTURE_CLIPS).forEach(l => l.forEach(c => loadClip(c.file))); }
+  function preloadClips() { const ps = []; Object.values(CUSTOM_CAPTURE_CLIPS).forEach(l => l.forEach(c => ps.push(loadClip(c.file)))); return Promise.all(ps); }   // resolves when every clip is decoded (or failed); the start menu's loading screen waits on it
   let curSrc = null;
   // starts the clip now (+d seconds). Returns the resolved timing, or null if it could not start.
   function playClip(c, data, d, key) {
@@ -192,7 +194,7 @@
     const t0 = ctx.currentTime + d, g = (c.gain || 1) * data.norm * .95;
     out.gain.setValueAtTime(0, t0); out.gain.linearRampToValueAtTime(g, t0 + .02); out.gain.setValueAtTime(g, t0 + Math.max(.04, len - .16)); out.gain.linearRampToValueAtTime(0, t0 + len);
     src.onended = () => vlog('clip ended', c.file, '| at ctx', ctx.currentTime.toFixed(2)); src.start(t0, off, len + .05);
-    vlog('PLAY', JSON.stringify({ clipKey: key, triggerBeat: 'action-pose', file: c.file, duration: +data.dur.toFixed(2), startOffset: +off.toFixed(2), trimmedStart: +trimmedStart.toFixed(2), firstWord: data.s, lastWordEnds: data.e, endOffset: +end.toFixed(2), playLen: +len.toFixed(2), strikeIn: +strikeIn.toFixed(2), gain: +g.toFixed(2), ctxState: ctx.state, currentTime: +ctx.currentTime.toFixed(3) }));
+    VLOG && vlog('PLAY', JSON.stringify({ clipKey: key, triggerBeat: 'action-pose', file: c.file, duration: +data.dur.toFixed(2), startOffset: +off.toFixed(2), trimmedStart: +trimmedStart.toFixed(2), firstWord: data.s, lastWordEnds: data.e, endOffset: +end.toFixed(2), playLen: +len.toFixed(2), strikeIn: +strikeIn.toFixed(2), gain: +g.toFixed(2), ctxState: ctx.state, currentTime: +ctx.currentTime.toFixed(3) }));
     ambDuck(.3, len + .8);   // the desert ambience dips under the recorded one-liner
     return { len, strikeIn, off, end, t0 };
   }
@@ -298,7 +300,7 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
     const key = A && (A.team + ':' + A.type), V = VOICE[key]; if (!V) return; const k = K(), sword = A.team === 'white' && A.type !== 'pawn', my = token;
     const live = plan && plan.key === key && plan.token === my ? plan : null, now = clock(), el_ = live ? now - live.c0 - .05 : 0;
     const badge = (live && live.c.badge) || V.badge || (sword ? '斬!' : 'BANG!');
-    vlog('beat: IMPACT for', key, JSON.stringify(live ? { clipKey: key, triggerBeat: 'impact', voiceElapsed: +el_.toFixed(2), strikeAt: +live.strikeIn.toFixed(2), offBy: +(el_ - live.strikeIn).toFixed(2) + 's (+ = line ended before the strike, - = still speaking)', tailLeft: +Math.max(0, live.len - el_).toFixed(2), currentTime: +now.toFixed(3) } : { voice: 'none' }));
+    VLOG && vlog('beat: IMPACT for', key, JSON.stringify(live ? { clipKey: key, triggerBeat: 'impact', voiceElapsed: +el_.toFixed(2), strikeAt: +live.strikeIn.toFixed(2), offBy: +(el_ - live.strikeIn).toFixed(2) + 's (+ = line ended before the strike, - = still speaking)', tailLeft: +Math.max(0, live.len - el_).toFixed(2), currentTime: +now.toFixed(3) } : { voice: 'none' }));
     if (AU.isOn()) { if (key === 'black:pawn') W.clack(.8, hs + .04); else if (sword) W.shing(.28, hs + .04); else if (A.team === 'black') { W.click(hs + .3); W.spur(.5, hs + .36); } W.sparkle(.45, hs + .1); }
     if (live && live.caps) { if (!live.tail && live.el && live.el.isConnected) fadeTag(live.el); }   // the caption fades out right as the strike lands (a tail such as "Nani?!" keeps it up until the clip ends)
     else showTag(A, V, { t: badge }, .95);                                                       // a take with no spoken words shows just its callout word on the HUD for a moment
@@ -330,13 +332,14 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
   function ambStart() {
     const k = K(), c = k && k.ctx; if (!c || !k.bus || !k.noiseBuf || AMB.on) return; AMB.on = true;
     const t = c.currentTime, out = c.createGain(); out.gain.value = 0; out.gain.setTargetAtTime(1, t, 1.4);
-    const duck = c.createGain(); duck.gain.value = 1; out.connect(duck); duck.connect(k.bus); AMB.g = out; AMB.duck = duck;
+    const duck = c.createGain(); duck.gain.value = 1; out.connect(duck); duck.connect(k.dry || k.bus);   // straight to the master, past the shared 2.4 s hall convolver: the score has its own canyon echo, and a constant input kept the convolver busy for the whole match AMB.g = out; AMB.duck = duck;
     const src = (f, q, type) => { const s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); s.buffer = k.noiseBuf; s.loop = true; fl.type = type; fl.frequency.value = f; fl.Q.value = q; g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(out); s.start(t, Math.random() * 1.5); return { s, fl, g }; };
     const lo = src(190, .6, 'lowpass'), mid = src(620, 1.4, 'bandpass'), hi = src(2300, .8, 'bandpass');   // rumble, howl, sand hiss
     const wh = c.createGain(); wh.gain.value = 1; const dl = c.createDelay(1.2); dl.delayTime.value = .46; const fb = c.createGain(); fb.gain.value = .38; const dlp = c.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 2200;
     wh.connect(out); wh.connect(dl); dl.connect(dlp); dlp.connect(fb); fb.connect(dl); dlp.connect(out);   // canyon echo
     const mus = c.createGain(); mus.gain.value = .65; mus.connect(out); const send = c.createGain(); send.gain.value = .22; mus.connect(send); send.connect(dl);   // the score bus (drone, bass, drums, guitar) with a light send into the canyon echo
-    AMB.n = { lo, mid, hi, wh, mus, src: [lo.s, mid.s, hi.s], dl };
+    const bassLp = c.createBiquadFilter(); bassLp.type = 'lowpass'; bassLp.frequency.value = 520; bassLp.connect(mus);   // one shared bass filter instead of one per note
+    AMB.n = { lo, mid, hi, wh, mus, bassLp, src: [lo.s, mid.s, hi.s], dl };
     MUS.t = c.currentTime + .4; MUS.bar = 0; MUS.prev = ''; MUS.last = 0; MUS.boost = false;
     AMB.tick = setInterval(ambTick, 120);
   }
@@ -360,9 +363,11 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
   const noiseSrc = (c, dest, t, f, q, type, dur, vel) => { const k = K(), s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); s.buffer = k.noiseBuf; fl.type = type; fl.frequency.value = f; fl.Q.value = q; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + dur); s.connect(fl); fl.connect(g); g.connect(dest); s.start(t, Math.random()); s.stop(t + dur + .05); };
   function tom(c, dest, t, vel, f0 = 105) {   // a deep floor-tom / taiko thump: a pitch-dropping sine and a soft skin noise burst
     const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f0 * 1.7, t); o.frequency.exponentialRampToValueAtTime(f0 * .5, t + .24); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .5, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + .5);
-    o.connect(g); g.connect(dest); o.start(t); o.stop(t + .55); noiseSrc(c, dest, t, 420, .8, 'lowpass', .07, vel * .25);
+    o.connect(g); g.connect(dest); o.start(t); o.stop(t + .55); if (!LITE) noiseSrc(c, dest, t, 420, .8, 'lowpass', .07, vel * .25);
   }
+  const LITE = !!(K() && K().lite);   // phones / the Android app: the same score with fewer Web Audio nodes per bar (about 40 % fewer), see schedBar
   function bassHit(c, dest, t, m, dur, vel) {   // a round, muted plucked bass
+    if (LITE && AMB.n && AMB.n.bassLp) { const o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.value = mf(m); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .21, t + .006); g.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(g); g.connect(AMB.n.bassLp); o.start(t); o.stop(t + dur + .05); return; }
     const f = mf(m), o = c.createOscillator(), o2 = c.createOscillator(), og = c.createGain(), lp = c.createBiquadFilter(), g = c.createGain(); o.type = 'sine'; o2.type = 'triangle'; o.frequency.value = f; o2.frequency.value = f * 2; og.gain.value = .22; lp.type = 'lowpass'; lp.frequency.value = 520;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .2, t + .006); g.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(lp); o2.connect(og); og.connect(lp); lp.connect(g); g.connect(dest); o.start(t); o2.start(t); o.stop(t + dur + .05); o2.stop(t + dur + .05);
   }
@@ -376,7 +381,7 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * .07, t + .004); g.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(lp); o2.connect(o2g); o2g.connect(lp); lp.connect(g); dests.forEach(d => g.connect(d)); o.start(t); o2.start(t); o.stop(t + dur + .05); o2.stop(t + dur + .05);
   }
   function drone(c, dest, t, m, dur) {   // the low pad under the chord: root, fifth and octave, a slow swell, a dark lowpass
-    [m, m + 7, m + 12].forEach((mm, i) => { const o = c.createOscillator(), lp = c.createBiquadFilter(), g = c.createGain(); o.type = 'sawtooth'; o.frequency.value = mf(mm); o.detune.value = (i - 1) * 6; lp.type = 'lowpass'; lp.frequency.value = 300; lp.Q.value = .7;
+    (LITE ? [m, m + 7] : [m, m + 7, m + 12]).forEach((mm, i) => { const o = c.createOscillator(), lp = c.createBiquadFilter(), g = c.createGain(); o.type = 'sawtooth'; o.frequency.value = mf(mm); o.detune.value = (i - 1) * 6; lp.type = 'lowpass'; lp.frequency.value = 300; lp.Q.value = .7;
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.024 - i * .005, t + .9); g.gain.setValueAtTime(.024 - i * .005, t + dur - .1); g.gain.linearRampToValueAtTime(0, t + dur + .9); o.connect(lp); lp.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 1); });
   }
   function whNote(c, wh, t, m, dur, last, tail) {   // one whistle note: a scoop up from the previous pitch, delayed vibrato, a breathy edge
@@ -385,7 +390,7 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
     v.frequency.value = 5.2 + Math.random() * .6; vg.gain.setValueAtTime(0, t); vg.gain.setValueAtTime(0, t + .18); vg.gain.linearRampToValueAtTime(f * .0055, t + Math.min(.6, dur * .8)); v.connect(vg); vg.connect(o.frequency);
     const pk = .11; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(pk, t + .06); g.gain.setValueAtTime(pk, t + Math.max(.07, dur - .08)); g.gain.linearRampToValueAtTime(0, t + dur + tail);
     const o2g = c.createGain(); o2g.gain.value = .08; o2.connect(o2g); o2g.connect(lp); o.connect(lp); lp.connect(g); g.connect(wh); [o, o2, v].forEach(x => { x.start(t); x.stop(t + dur + tail + .1); });
-    noiseSrc(c, wh, t, f * 1.6, 3, 'bandpass', Math.min(dur + tail * .5, 1.6), .016);
+    if (!LITE) noiseSrc(c, wh, t, f * 1.6, 3, 'bandpass', Math.min(dur + tail * .5, 1.6), .016);
     return f;
   }
   const MUS = { t: 0, bar: 0, mode: 'brood', line: 'lone', last: 0, prev: '', boost: false };
@@ -399,7 +404,7 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
     const b = MUS.bar, [root, q] = PROG[b % 4], tri = TRI[q], gal = MUS.mode === 'gallop', mus = n.mus, echo = [mus, n.wh];
     drone(c, mus, t0, root + 12, BAR);
     if (gal) {   // the gallop: bass + chug on the long-short-short figure of every beat, the tom on each beat, offbeat rim ticks, a tom fill on the last bar's last beat
-      for (let beat = 0; beat < 4; beat++) [[0, 1], [.5, .5], [.75, .72]].forEach(([o, vel]) => { const t = t0 + (beat + o) * SPB; bassHit(c, mus, t, root, .2, vel * (beat === 0 && o === 0 ? 1.15 : 1)); chug(c, mus, t, root + 12, vel); });
+      for (let beat = 0; beat < 4; beat++) [[0, 1], [.5, .5], [.75, .72]].forEach(([o, vel]) => { const t = t0 + (beat + o) * SPB; bassHit(c, mus, t, root, .2, vel * (beat === 0 && o === 0 ? 1.15 : 1)); if (!LITE || o === 0) chug(c, mus, t, root + 12, vel); });
       [0, 1, 2, 3].forEach(beat => tom(c, mus, t0 + beat * SPB, beat % 2 ? .42 : .7)); [1, 3].forEach(beat => noiseSrc(c, mus, t0 + (beat + .5) * SPB, 2100, 4, 'bandpass', .05, .06));
       if (b === 7) [[3, .9], [3.5, .6], [3.75, .75]].forEach(([beat, v], i) => tom(c, mus, t0 + beat * SPB, v, 90 - i * 6));
       [0, 1.5, 3].forEach((beat, i) => twang(c, echo, t0 + beat * SPB, root + 24 + tri[i % 3] + (i === 2 ? 12 : 0), 1.1, i === 0 ? 1 : .7));

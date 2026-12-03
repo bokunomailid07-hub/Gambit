@@ -1,13 +1,15 @@
 /* Void Gambit - physically-flavoured synthesized SFX (Web Audio). No samples; every sound is built from oscillators, filtered noise and envelopes. */
 (function () {
-  let ctx = null, bus = null, noiseBuf = null, on = false, drone = null, bedOn = true;
+  let ctx = null, bus = null, dry = null, noiseBuf = null, on = false, drone = null, bedOn = true;
+  const LITE = !!(window.VG && window.VG.touch) || !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());   // set by mobile.js (loaded earlier)
 
   function ensure() {
     if (ctx) return ctx;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    ctx = new AC();
-    const master = ctx.createGain(); master.gain.value = 0.7;
+    // phones / the Android app: a 'balanced' output buffer instead of the smallest one, so a busy main thread or a dense bar of the Theme 2 score never underruns the audio device (crackle, then stalls)
+    try { ctx = LITE ? new AC({ latencyHint: 'balanced' }) : new AC(); } catch (e) { ctx = new AC(); }
+    const master = ctx.createGain(); master.gain.value = 0.7; dry = master;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.2;
     master.connect(comp); comp.connect(ctx.destination);
@@ -224,5 +226,5 @@
 
   window.VG = window.VG || {};
   VG.audio = A;
-  A._k = { tone, noise, now, exp, ensure, get ctx() { return ctx; }, get bus() { return bus; }, get noiseBuf() { return noiseBuf; } };   // building blocks for theme sound sets (audio_western.js)
+  A._k = { tone, noise, now, exp, ensure, get ctx() { return ctx; }, get bus() { return bus; }, get dry() { return dry; }, lite: LITE, get noiseBuf() { return noiseBuf; } };   // building blocks for theme sound sets (audio_western.js)
 })();
