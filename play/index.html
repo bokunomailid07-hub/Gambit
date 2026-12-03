@@ -163,7 +163,7 @@
   .smenu[hidden] { display: none; }
   /* the arena behind the menu: dimmed and softly blurred on Home / Theme, blurred while the opponent is picked, then cleared smoothly as the match starts (a filter on the canvas only; the overlay stays sharp) */
   #stage { transition: filter .7s ease; }
-  .stage.vg-dim #stage { filter: blur(5px) brightness(.5) saturate(1.1); }
+  .stage.vg-dim #stage { filter: blur(4px) brightness(.68) saturate(1.15); }
   .stage.vg-blur #stage { filter: blur(9px) brightness(.72) saturate(1.15); }
   html.vg-menu-up .hud { opacity: 0; pointer-events: none; }
   .scr { position: absolute; inset: 0; display: flex; flex-direction: column; padding: var(--pad-t) var(--pad-r) var(--pad-b) var(--pad-l); animation: scr-in .32s cubic-bezier(.2, .8, .2, 1) both; }
