@@ -236,14 +236,18 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/SkeletonUtils.js"></script>
 <!-- every local script is an ES module so they load in this order: audio, stone statues (js/statues.js), scene, sequencer, stone shatter (js/shatter_fx.js), choreography (moves.js), info, then boot -->
-<script type="module" src="audio.js?v=98"></script><script type="module" src="audio_western.js?v=112"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=7"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=100"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=115"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/game.js?v=98"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/themes.js?v=101"></script><script type="module" src="info.js?v=95"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
+<script type="module" src="audio.js?v=98"></script><script type="module" src="audio_western.js?v=112"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=7"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=100"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=115"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/game.js?v=98"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/themes.js?v=101"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=1"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
 <script>
 (function () {
   const TYPES = ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn'];
   const st = { type: 'king', team: 'white', victim: 'pawn', kind: 'cap', reel: 0 };
   const $ = id => document.getElementById(id);
 
-  const INFO = new Proxy({}, { get: (_, k) => window.INFO[k] });   // info.js is a module that runs after this script
+  const west = () => !!(window.VG && VG.theme && VG.theme.id === 'western' && window.INFO_W);
+  const infoFor = (k, team) => (west() && window.INFO_W[team] && window.INFO_W[team][k]) || window.INFO[k];   // Theme 2 has its own cast per team; Theme 1 copy is info.js, unchanged
+  const INFO = new Proxy({}, { get: (_, k) => infoFor(k, st.team) });   // info.js is a module that runs after this script
+  const teamLbl = team => west() ? (team === 'white' ? 'White Swordsmen' : 'Black Gunmen') : VG.R.PAL[team].name;
+  const TEAMN = () => west() ? ['Swordsmen', 'Gunmen', 'white', 'black'] : ['Lumen', 'Umbra', 'blue', 'red'];
   const uri = (t, team, w, h, y, ref) => VG.scene.snapshot(t, team, w || 300, h || 360, y == null ? .6 : y, ref);
 
   function renderTabs() {
@@ -253,12 +257,12 @@
   function syncTabs() { [...$('tabs').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.t === st.type)); }
 
   function renderSpec() {
-    const d = INFO[st.type];
+    const d = INFO[st.type], TN = TEAMN();
     const cuesRows = d.cues.map((c, i) => `<tr data-i="${i}"><td>${['Anticipation', 'Strike', 'Impact', 'Aftermath'][i]}</td><td class="t">${c[0]}</td><td>${c[1]}</td><td>${c[2]}</td></tr>`).join('');
     $('spec').innerHTML = `
       <div class="portrait" aria-label="Both teams">
-        <figure data-team="white" class="${st.team === 'white' ? 'sel' : ''}"><img alt="${d.name}, Lumen" src="${uri(st.type, 'white', 300, 380)}"><figcaption>Lumen · blue</figcaption></figure>
-        <figure data-team="black" class="${st.team === 'black' ? 'sel' : ''}"><img alt="${d.name}, Umbra" src="${uri(st.type, 'black', 300, 380)}"><figcaption>Umbra · red</figcaption></figure>
+        <figure data-team="white" class="${st.team === 'white' ? 'sel' : ''}"><img alt="${infoFor(st.type, 'white').name}, ${TN[0]}" src="${uri(st.type, 'white', 300, 380)}"><figcaption>${TN[0]} · ${TN[2]}</figcaption></figure>
+        <figure data-team="black" class="${st.team === 'black' ? 'sel' : ''}"><img alt="${infoFor(st.type, 'black').name}, ${TN[1]}" src="${uri(st.type, 'black', 300, 380)}"><figcaption>${TN[1]} · ${TN[3]}</figcaption></figure>
       </div>
       <div>
         <span class="role">${d.role}</span>
@@ -283,7 +287,7 @@
     const L = $('lineups'); L.innerHTML = '';
     ['white', 'black'].forEach(team => {
       const box = document.createElement('div'); box.className = 'lineup';
-      box.innerHTML = `<p class="team" style="color:${team === 'white' ? 'var(--blue)' : 'var(--red)'}">${VG.R.PAL[team].name}</p><div class="strip">${TYPES.map(t => `<figure><img alt="${INFO[t].name}, ${VG.R.PAL[team].name}" style="height:230px;width:auto" src="${uri(t, team, 230, 300, .7, 1.75)}"><figcaption>${INFO[t].role}</figcaption></figure>`).join('')}</div>`;
+      box.innerHTML = `<p class="team" style="color:${team === 'white' ? 'var(--blue)' : 'var(--red)'}">${teamLbl(team)}</p><div class="strip">${TYPES.map(t => `<figure><img alt="${infoFor(t, team).name}, ${teamLbl(team)}" style="height:230px;width:auto" src="${uri(t, team, 230, 300, .7, 1.75)}"><figcaption>${INFO[t].role}</figcaption></figure>`).join('')}</div>`;
       L.appendChild(box);
     });
     const sil = document.createElement('div'); sil.className = 'sil'; sil.setAttribute('aria-label', 'Silhouette test at phone size');
@@ -305,7 +309,7 @@
   function setTeam(team) {
     st.team = team; $('app').className = 'wrap team-' + team;
     $('tWhite').setAttribute('aria-pressed', team === 'white'); $('tBlack').setAttribute('aria-pressed', team === 'black');
-    $('spec').querySelectorAll('figure').forEach(f => f.classList.toggle('sel', f.dataset.team === team));
+    $('spec').querySelectorAll('figure').forEach(f => f.classList.toggle('sel', f.dataset.team === team)); if (west()) renderSpec();   // Theme 2 has a different cast per team
     if (VG.scene.mode === 'duel') { stopReel(); VG.scene.stage(st.type, st.team, st.victim); } else VG.scene.setView(team);
   }
   function setType(t) {
@@ -335,6 +339,7 @@
 
   function init() {
     renderTabs(); renderSpec(); renderLineups(); renderSwatches();
+    document.addEventListener('vg-theme', () => setTimeout(() => { renderSpec(); renderLineups(); }, 60));   // the showcase copy + roster follow the active theme
     $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setType(b.dataset.t); });
     $('tWhite').onclick = () => setTeam('white'); $('tBlack').onclick = () => setTeam('black');
     $('bMove').onclick = () => play('move'); $('bCap').onclick = () => play('cap');
