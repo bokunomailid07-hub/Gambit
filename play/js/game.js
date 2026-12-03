@@ -121,7 +121,7 @@
 
   /* ---------- CPU opponent: js/cpu_engine.js in a Web Worker (js/cpu_worker.js) so thinking never costs the 3D scene a frame; the same engine runs on the page only if workers are unavailable ---------- */
   const CPUC = (function () {
-    let worker = null, seq = 0, broken = false; const pending = new Map(), V = '?v=2';
+    let worker = null, seq = 0, broken = false; const pending = new Map(), V = '?v=1';
     const failAll = e => { pending.forEach(p => p.reject(e)); pending.clear(); };
     function spawn() {
       if (worker || broken || typeof Worker === 'undefined') return;
