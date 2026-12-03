@@ -107,7 +107,7 @@
 
   /* ---------- torchlit inlays for selection / legal moves / captures ---------- */
   ENV.setHighlights = function (hl, list) {
-    while (hl.children.length) { const o = hl.children[0]; hl.remove(o); o.traverse(m => { if (m.material) m.material.dispose(); if (m.geometry && m.userData.own) m.geometry.dispose(); }); }
+    while (hl.children.length) { const o = hl.children[0]; hl.remove(o); o.traverse(m => { if (m.material) m.material.dispose(); if (m.geometry) m.geometry.dispose(); }); }
     list.forEach(h => {
       const kind = h.kind || 'move', HC = ENV.hlCols, COL = HC ? HC.colors : { capture: '#ff2a1a', select: '#ffd98a', check: '#ff1e1e', last: '#c9a35a', move: '#ffb347' }, KK = HC ? HC.k : { capture: 2.3, select: 1.15, check: 2.6, last: .7, move: 1.8 }, col = COL[kind] || COL.move, k = KK[kind] || 1.8, g = new T.Group(); g.position.set(h.x, .006, h.z);
       const gl = new T.Mesh(new T.PlaneGeometry(.98, .98), new T.MeshBasicMaterial({ map: glowTex(), color: hdr(col, k * .55), transparent: true, opacity: .55, blending: T.AdditiveBlending, depthWrite: false })); gl.rotation.x = -Math.PI / 2; gl.renderOrder = 6; g.add(gl);
