@@ -56,12 +56,12 @@
   /* ================================================================== renderer + shadow policy ================================================================== */
   let rendSaved = null;
   RT.applyRenderer = function (ctx, cfg) {
-    const r = ctx.renderer, S3 = VG.S3, cap = (cfg && cfg.pixelRatioCap) || profile.pixelRatioCap, pr = Math.min(window.devicePixelRatio || 1, cap);
-    if (!rendSaved) rendSaved = { pr: r.getPixelRatio() }; if (Math.abs(r.getPixelRatio() - pr) < 1e-3) return pr;
+    const r = ctx.renderer, S3 = VG.S3, cap = (cfg && cfg.pixelRatioCap) || profile.pixelRatioCap, pr = Math.min(window.devicePixelRatio || 1, cap), G = VG.gfx;
+    if (!rendSaved) rendSaved = { pr: r.getPixelRatio(), base: G && G.base }; if (G) return G.setBase(cap);   // the graphics settings own the pixel ratio (quality / adaptive scale) if (Math.abs(r.getPixelRatio() - pr) < 1e-3) return pr;
     r.setPixelRatio(pr); if (ctx.composer) { ctx.composer.setPixelRatio(pr); if (S3) ctx.composer.setSize(S3.W, S3.H); if (ctx.bloom && S3) ctx.bloom.setSize(S3.W, S3.H); } return pr;
   };
   RT.restoreRenderer = function (ctx) {
-    if (!rendSaved) return; const r = ctx.renderer, S3 = VG.S3, pr = rendSaved.pr; rendSaved = null; if (Math.abs(r.getPixelRatio() - pr) < 1e-3) return;
+    if (!rendSaved) return; const r = ctx.renderer, S3 = VG.S3, pr = rendSaved.pr, G = VG.gfx, b0 = rendSaved.base; rendSaved = null; if (G && b0) { G.setBase(b0); return; } if (Math.abs(r.getPixelRatio() - pr) < 1e-3) return;
     r.setPixelRatio(pr); if (ctx.composer) { ctx.composer.setPixelRatio(pr); if (S3) ctx.composer.setSize(S3.W, S3.H); if (ctx.bloom && S3) ctx.bloom.setSize(S3.W, S3.H); }
   };
   /* the theme's single shadow-casting directional light */

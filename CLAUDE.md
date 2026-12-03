@@ -17,7 +17,11 @@ The game must be served over http (models and audio fail under `file://`). Any s
 
 Append `?nosw` to the URL to skip service-worker registration while developing, since `play/sw.js` is network-first but will serve stale copies on a slow network.
 
-There is no way to run a single test; the only self-test hook is `await VG.vox.selfTest()` in the browser console (Theme 2 voice clips), after a click has unlocked audio.
+The game itself has no test suite. The one automated test is `node tools/test_gfx.js` (no dependencies; frame-rate gate, refresh detection, quality and the adaptive-resolution governor in `play/gfx.js`, driven by simulated rAF timestamps). Run it after touching `gfx.js`. The only other hook is `await VG.vox.selfTest()` in the browser console (Theme 2 voice clips), after a click has unlocked audio.
+
+## Versioning rule
+
+**Every PR merged to `main` must bump the version**: patch by default, minor for features. Set `version` in `mobile/package.json` to the new number in the PR, and after the merge push the matching `vX.Y.Z` tag. Tags start the Android release workflow, which derives `versionName` from the tag (`versionCode` is the run number), so the tag is the real version.
 
 ## Architecture
 
@@ -32,6 +36,7 @@ Layers, roughly bottom to top:
 - **Scene core** (`scene3d.js`, `VG.S3`): renderer, bloom composer, orbit camera, actor list (`S.actors`), tweens (`X.tween`, `X.wait`, `X.ease`), highlights, and the stone chamber (`js/chamber.js`, `js/board_stone.js`). It also holds the stage/muster logic and `VG.scene`, the public API the game controller calls (`playMove`, `playCapture`, `stage`, `muster`, `cancel`).
 - **Characters**: `js/statues.js` builds Theme 1 stone statues via `VG.build(type, team)`, which returns `{ group, hSq, update, anchor, mouth, ... }`. Pieces are pivot hierarchies with two-bone arm IK. `js/western_rigs.js` does the same for Theme 2, using the GLBs in `play/models/western/`.
 - **Choreography** (`moves.js`/`seq3d.js` for Theme 1 → `VG.SEQ`; `western_moves.js` → `VG.SEQW`): one async function per piece, named `<type>Move` / `<type>Cap`. They drive "channels" (wind, hit, glare, stance, lunge, ...) that the rigs read each frame. FX live in `js/shatter_fx.js` and `js/sparkle_fx.js`.
+- **Graphics settings** (`gfx.js`, `VG.gfx`): frame-rate target (Auto / 30 / 60 / 90), quality (Auto / Low / Balanced / High), display-refresh detection and an adaptive-resolution governor. `scene3d.js` `frame()` calls `VG.gfx.gate(ts)` on every rAF tick and returns early when it says skip; everything else is `dt`-based, so motion is correct at any rate. `VG.gfx` owns the renderer pixel ratio: `ThemeRuntime.applyRenderer` / `restoreRenderer` go through `VG.gfx.setBase(cap)` instead of calling `setPixelRatio`, so keep new pixel-ratio changes on that path. The frame-rate target only ever skips whole rAF ticks (k = floor(displayHz / target)), so it can round the rate up but never below the target. Query overrides: `?fps=60 ?quality=low ?hz=90`.
 - **Audio** (`audio.js` plus `audio_stone.js` / `audio_western.js`): per-theme sound sets. Western voice clips are `.mp3` files in `play/assets/audio/western/`.
 - **Info panel text** (`info.js` / `info_western.js`): per-piece descriptions, exposed as `window.INFO`.
 
@@ -47,4 +52,6 @@ Keep Theme 1 behaviour untouched when changing shared code (the repo's own comme
 
 - `.github/workflows/pages.yml`: on push to `main`, copies `index.html`, `privacy.html`, and `play/` into `_site/` and deploys it to GitHub Pages. The service worker is registered with a relative path so the game also works under a project sub-path (`/<repo>/play/`).
 - `android-apk.yml` (debug APK, manual or `apk-*` tag) and `android-release.yml` (signed APK, `v*` tag or manual). Both copy `play/` into `mobile/www/`, download the Three.js files referenced in `play/index.html` from jsDelivr, and rewrite those URLs to `vendor/` so the app works offline. **The rewrite only works if every Three.js script tag uses the exact `https://cdn.jsdelivr.net/npm/three@0.147.0/` prefix, and the build fails if any `cdn.jsdelivr.net` reference remains.** Keep that in mind when adding or changing Three.js script tags.
+- `mobile/android-src/MainActivity.java` replaces the activity that `cap add android` generates (both Android workflows copy it in). It asks Android for the highest refresh mode at the current resolution so the WebView can run at 90 / 120 Hz. It was only compile-checked against stubs; the copy step warns and skips if the generated path differs.
+- The release workflow builds and signs both an APK (`apksigner`) and an App Bundle `.aab` (`jarsigner`), and attaches both to the GitHub Release.
 - Release signing uses the repo secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Without them the build uses a throwaway key. `mobile.js` skips service-worker registration inside the Capacitor app.

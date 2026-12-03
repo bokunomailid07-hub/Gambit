@@ -38,6 +38,10 @@ On a touch screen: tap a piece, tap a lit square, drag with one finger to orbit,
 
 *Actions -> Android debug APK -> Run workflow* (or push a tag named `apk-<anything>`), then download the **VoidGambit-debug-apk** artifact from the finished run and unzip it to get `app-debug.apk`. The release workflow above is the one to use for signed builds.
 
+## Graphics and frame rate
+
+The game follows the display's refresh rate (60, 90, 120 Hz ...). Under the stage, **Frame rate** (Auto / 30 / 60 / 90) sets a target and **Quality** (Auto / Low / Balanced / High) sets render resolution and bloom. Auto quality lowers the resolution when the device cannot keep up and restores it later. A target that does not divide the display rate rounds up (60 on a 90 Hz screen renders at 90). Settings are remembered; `?fps=60`, `?quality=low` and `?hz=90` in the address override them. On Android the app asks the system for the highest refresh mode. Run `node tools/test_gfx.js` for the logic tests.
+
 ## Privacy
 
 `privacy.html` is the privacy policy (published at `https://<user>.github.io/<repo>/privacy.html`): the game collects no personal data. Use that URL wherever an app store asks for a privacy policy link.
