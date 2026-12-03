@@ -1,0 +1,179 @@
+/* Void Gambit - Theme 3 choreography (VG.SEQC): data-driven, one beat table per archetype.
+   Every capture runs the same four phases, timed by the archetype's row in BEATS:
+     ANTICIPATION       face-off, lock-on reticle, camera push, the attacker sinks into its ready stance then coils (wind), cores charging      (antic s)
+     DASH_STRIKE        closes to striking range with a neon smear (melee) or holds and fires (ranged), then snaps through the strike pose           (dash s)
+     HIT_STOP           a freeze frame on contact (hs ms: every tween, effect and rig slows to 4 %), impact flash + ring + sparks, the callout badge   (hs ms)
+     FINISHER_DISSOLVE  the victim staggers and dissolves in noise with rising motes while the attacker settles, the camera eases back, and it takes the square (diss s)
+   A plain move uses the archetype's travel style (walk / glide / hover / leap / prowl / skitter / stomp).
+   Frame loop work is allocation-free: tween callbacks use scratch vectors and preallocated particle options; one smear ribbon and one callout badge are created when the theme mounts.
+   Callouts never block: the badge is shown on impact and fades on its own timer while the sequence continues. */
+(function () {
+  const VG = window.VG, X = VG.S3, S = X.S, T = X.T, v3 = X.v3, { tween, wait, ease, lerp } = X, orb = X.orb, RT = VG.ThemeRuntime;
+  const phase = VG.SEQ._phase, face = VG.SEQ._face, PI = Math.PI;
+  const AC = () => VG.audioC || null, snd = (n, g, d) => { const a = AC(); if (a) a.sfx(n, g, d); };
+  const COL = { white: ['#00f0ff', '#80ffdb'], black: ['#ff007f', '#9e00ff'] };
+
+  /* ================================ the beat table (seconds; hs = hit-stop in ms) ================================
+     travel : how it moves (plain moves and the final step onto the square)      kind : what the strike is (see STRIKE)
+     reach  : striking distance in squares (melee ~1, ranged 2-3: a ranged piece only closes in when the target is further than that) */
+  const BEATS = {
+    'white:pawn':   { travel: 'walk',    kind: 'bolt',        reach: 2.4, antic: .5,  dash: .22, hs: 70,  diss: .95, call: ['Spore-locked.', 'Pulse delivered.', 'Seeded.'] },
+    'white:knight': { travel: 'leap',    kind: 'twin',        reach: .9,  antic: .45, dash: .26, hs: 95,  diss: 1.0, call: ['Phase cut.', 'Already behind you.', 'Too slow.'] },
+    'white:bishop': { travel: 'hover',   kind: 'beam',        reach: 3.2, antic: .65, dash: .42, hs: 80,  diss: 1.2, call: ['Return to the mycelium.', 'Rooted.', 'The spores remember.'] },
+    'white:rook':   { travel: 'stomp',   kind: 'slam',        reach: 1.0, antic: .7,  dash: .3,  hs: 110, diss: 1.0, call: ['Gravity wins.', 'Hold the line.', 'Crushed to stardust.'] },
+    'white:queen':  { travel: 'glide',   kind: 'glaive',      reach: 1.05, antic: .6, dash: .3,  hs: 100, diss: 1.15, call: ['By the light of a new star.', 'Supernova.', 'Kneel to the dawn.'] },
+    'white:king':   { travel: 'walk',    kind: 'chrono',      reach: 2.6, antic: .7,  dash: .4,  hs: 110, diss: 1.2, call: ['Your time is spent.', 'Rewound to nothing.', 'The clock stops.'] },
+    'black:pawn':   { travel: 'skitter', kind: 'bite',        reach: .72, antic: .4,  dash: .2,  hs: 70,  diss: .9,  call: ['Skrrrk!', 'Consumed.', 'Feed.'] },
+    'black:knight': { travel: 'prowl',   kind: 'pounce',      reach: .9,  antic: .45, dash: .3,  hs: 95,  diss: 1.0, call: ['Torn through the rift.', 'Prey.', 'No shadow is safe.'] },
+    'black:bishop': { travel: 'hover',   kind: 'tendril',     reach: 3.0, antic: .65, dash: .45, hs: 85,  diss: 1.2, call: ['Unravel.', 'Entropy always wins.', 'Come apart.'] },
+    'black:rook':   { travel: 'stomp',   kind: 'singularity', reach: 1.0, antic: .7,  dash: .32, hs: 110, diss: 1.1, call: ['Collapse.', 'Event horizon.', 'Nothing escapes.'] },
+    'black:queen':  { travel: 'glide',   kind: 'rings',       reach: 2.8, antic: .6,  dash: .36, hs: 100, diss: 1.15, call: ['Eclipsed.', 'Bow to the dark.', 'Six hands, one end.'] },
+    'black:king':   { travel: 'walk',    kind: 'void',        reach: 2.4, antic: .7,  dash: .38, hs: 110, diss: 1.2, call: ['Oblivion takes you.', 'Fade.', 'Unmade.'] }
+  };
+  const SPEED = { walk: .62, glide: .5, hover: .55, leap: .5, prowl: .38, skitter: .34, stomp: .8 };   // seconds per square
+  const beat = A => BEATS[A.team + ':' + A.type] || BEATS['white:pawn'];
+
+  /* ================================ helpers ================================ */
+  const _a = new T.Vector3(), _b = new T.Vector3(), _c = new T.Vector3();
+  const colFx = (c, fn) => { const o = S.fxCol; S.fxCol = c; try { return fn(); } finally { S.fxCol = o; } };
+  const body = (V, f = .56) => V.pos.clone().add(v3(0, V.ch.hSq * f, 0));
+  const adj = (A, P, back) => { const d = P.clone().sub(A.pos).setY(0), L = d.length(); return L < 1e-4 ? A.pos.clone() : A.pos.clone().addScaledVector(d.normalize(), Math.max(0, L - back)); };
+  const CH = ['cReady', 'cWind', 'cStrike', 'cCast', 'cHit', 'cAlt', 'glowK', 'hover'];
+  const reset = A => { CH.forEach(k => { A[k] = 0; }); A.zx = 0; if (A.ch && A.ch.group) A.ch.group.rotation.set(0, 0, 0); };
+  // tween several actor channels from their current values to targets (keys resolved once, nothing allocated per frame)
+  function chan(A, tgt, dur, e) { const ks = Object.keys(tgt), f = ks.map(k => A[k] || 0), to = ks.map(k => tgt[k]); return tween(dur, p => { for (let i = 0; i < ks.length; i++) A[ks[i]] = f[i] + (to[i] - f[i]) * p; }, e || ease.io); }
+  function go(A, B, dur, e, tick) { const x0 = A.pos.x, z0 = A.pos.z, x1 = B.x, z1 = B.z; return tween(dur, (p, raw) => { A.pos.x = x0 + (x1 - x0) * p; A.pos.z = z0 + (z1 - z0) * p; if (tick) tick(p, raw); }, e || ease.io); }
+  const squares = (A, B) => Math.max(1, Math.max(Math.abs(B.x - A.pos.x), Math.abs(B.z - A.pos.z)));
+  function camPush(A, V, k) {
+    const o = { r: orb.rT, x: orb.txT, z: orb.tzT, el: orb.elT }; orb.txT = lerp(A.pos.x, V.pos.x, .55); orb.tzT = lerp(A.pos.z, V.pos.z, .55); orb.rT = Math.max(3.4, o.r * k); orb.elT = Math.max(.42, o.el - .14);
+    let done = false; return () => { if (done) return; done = true; orb.txT = o.x; orb.tzT = o.z; orb.rT = o.r; orb.elT = o.el; };
+  }
+  // pooled particles (one Points object for the whole theme): preallocated option objects per team, so emitting allocates nothing
+  const EMO = { white: { n: 3, cols: COL.white, spread: .5, up: 1.4, life: 1.1, size: .09, g: -.6, r: .25 }, black: { n: 3, cols: COL.black, spread: .5, up: 1.4, life: 1.1, size: .09, g: -.6, r: .25 } };
+  const BURST = { white: { n: 46, cols: ['#ffffff', COL.white[0], COL.white[1]], spread: 3.2, up: 2.6, life: .9, size: .11 }, black: { n: 46, cols: ['#ffffff', COL.black[0], COL.black[1]], spread: 3.2, up: 2.6, life: .9, size: .11 } };
+  const pool = () => RT && RT.fx.sparkle;
+
+  /* ================================ smear ribbon + callout badge (made once per mount) ================================ */
+  const FXO = { smear: null, call: null, callT: 0, callIdx: {} };
+  function mount(ctx, c) {
+    const cv = document.createElement('canvas'); cv.width = 128; cv.height = 16; const x = cv.getContext('2d'), g = x.createLinearGradient(0, 0, 128, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.75, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,1)'); x.fillStyle = g; x.fillRect(0, 0, 128, 16);
+    const tex = new T.CanvasTexture(cv);
+    const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: tex, color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
+    m.visible = false; m.frustumCulled = false; m.renderOrder = 7; ctx.scene.add(m); c.own(m); FXO.smear = m;
+    const host = document.getElementById('stageBox') || document.body, el = document.createElement('div'); el.className = 'cx-call'; el.setAttribute('aria-live', 'polite'); host.appendChild(el); FXO.call = el;
+    c.restore(() => { el.remove(); FXO.call = null; FXO.smear = null; clearTimeout(FXO.callT); });
+  }
+  function smear(A, from, k) {
+    const m = FXO.smear; if (!m) return; const dx = A.pos.x - from.x, dz = A.pos.z - from.z, L = Math.hypot(dx, dz); if (L < .05 || k <= 0) { m.visible = false; return; }
+    m.visible = true; m.position.set((A.pos.x + from.x) / 2, A.ch.hSq * .5 + (A.zx || 0), (A.pos.z + from.z) / 2); m.rotation.set(0, -Math.atan2(dz, dx), 0); m.scale.set(L, A.ch.hSq * .55, 1); m.material.opacity = k * .75; m.material.color.set(COL[A.team][0]).multiplyScalar(2.2);
+  }
+  function callout(A) {
+    const el = FXO.call, D = beat(A); if (!el || !D.call) return; const key = A.team + A.type, i = (FXO.callIdx[key] = ((FXO.callIdx[key] == null ? Math.floor(Math.random() * D.call.length) : FXO.callIdx[key] + 1)) % D.call.length);
+    el.textContent = D.call[i]; el.dataset.team = A.team; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); snd('callout', .5);
+    clearTimeout(FXO.callT); FXO.callT = setTimeout(() => el.classList.remove('on'), 1500);
+  }
+
+  /* ================================ travel styles ================================ */
+  async function travel(A, B, style) {
+    const n = squares(A, B), per = SPEED[style] || .6; let lastStep = Math.floor((A.gait || 0) / PI);
+    const steps = (gain, nm) => () => { const s = Math.floor((A.gait || 0) / PI); if (s !== lastStep) { lastStep = s; snd(nm || 'step', gain); if (style === 'stomp') { S.shake = Math.max(S.shake, .12); colFx(COL[A.team][0], () => X.ring(A.pos, A.team, .1, .7, .4, .05)); } } };
+    if (style === 'glide' || style === 'hover') {
+      snd('hover', .7); await chan(A, { hover: style === 'glide' ? 1 : .6, cReady: .25 }, .25);
+      await go(A, B, per * n + .35, ease.io, () => { if (pool() && Math.random() < .35) { _a.set(A.pos.x, A.ch.hSq * .1 + .05, A.pos.z); pool().emit(_a, EMO[A.team]); } });
+      await chan(A, { hover: 0, cReady: 0 }, .25);
+    } else if (style === 'leap') {
+      await chan(A, { cReady: .7 }, .16); snd('blink', .8); flashAt(A, .4);
+      const h = .75 + .12 * n; await go(A, B, .38 + .1 * n, ease.io, p => { A.zx = Math.sin(p * PI) * h; A.cCast = Math.sin(p * PI) * .7; A.cReady = .7 * (1 - Math.sin(p * PI)); });
+      A.zx = 0; A.cCast = 0; snd('land', .8); flashAt(A, .3); VG.SFX.dust(A.pos.clone().setY(.05), { n: 5, size: .4, life: .7, spread: .3, up: .2 }); await chan(A, { cReady: 0 }, .2);
+    } else if (style === 'prowl') {
+      await chan(A, { cReady: .6 }, .18); const h = .25 + .05 * n, st = steps(.5);
+      await go(A, B, per * n + .2, ease.io, (p) => { A.zx = Math.abs(Math.sin(p * PI * (n + 1))) * h * .4 + Math.sin(p * PI) * h; st(); }); A.zx = 0; snd('land', .6); await chan(A, { cReady: 0 }, .22);
+    } else {
+      await go(A, B, per * n + .3, ease.io, steps(style === 'skitter' ? .45 : style === 'stomp' ? 1 : .6, style === 'skitter' ? 'chitter' : style === 'stomp' ? 'stomp' : 'step'));
+    }
+  }
+  function flashAt(A, s) { colFx(COL[A.team][1], () => { X.flash(body(A, .5), A.team, s * 2.2, .25); X.ring(A.pos, A.team, .1, .8 * s * 2, .35, .06); }); }
+
+  async function playMove(A, B) {
+    const D = beat(A); face(A, B); phase(0); await chan(A, { cReady: .35, glowK: .4 }, .22);
+    phase(1); await travel(A, B, D.travel);
+    phase(2); colFx(COL[A.team][0], () => X.ring(B, A.team, .15, 1.0, .45, .06)); snd('settle', .6);
+    phase(3); await chan(A, { cReady: 0, glowK: 0 }, .3); reset(A);
+  }
+
+  /* ================================ strikes: each resolves at the moment of contact ================================ */
+  const tipOf = A => A.ch.anchor('tip');
+  function bolt(p0, p1, team, dur, w) { return new Promise(r => colFx(COL[team][0], () => X.bolt(p0, p1, team, dur, w, r))); }
+  const STRIKE = {
+    async glaive(A, V) { snd('slash', 1); const s = chan(A, { cWind: 0, cStrike: 1 }, .12, ease.i); await wait(.08); colFx(COL[A.team][0], () => X.slash(body(V, .6), A.team, 1.5, -.6, .3)); await s; },
+    async twin(A, V) { snd('slash', .9); await chan(A, { cWind: 0, cStrike: 1 }, .1, ease.i); colFx(COL[A.team][0], () => X.slash(body(V, .6), A.team, 1.2, -.5, .25)); snd('slash', .8, .08); await chan(A, { cStrike: 0, cAlt: 1 }, .1, ease.i); colFx(COL[A.team][1], () => X.slash(body(V, .55), A.team, 1.2, 2.3, .25)); },
+    async slam(A, V) { await chan(A, { cWind: 1 }, .1); const z = tween(.22, p => { A.zx = Math.sin(p * PI) * .35; }); await chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); await z; A.zx = 0; snd('heavy', 1); colFx(COL[A.team][0], () => { X.ring(V.pos, A.team, .2, 2.2, .6, .1); X.crack(V.pos, A.team, 1.3, 1.2); }); },
+    async bite(A, V) { snd('chitter', .8); await chan(A, { cWind: 0, cStrike: 1 }, .1, ease.i); colFx(COL[A.team][0], () => X.slash(body(V, .4), A.team, .9, .2, .22)); },
+    async pounce(A, V) { const p0 = A.pos.clone(), t = adj(A, V.pos, .55); snd('dash', .9); await tween(.22, p => { A.pos.x = lerp(p0.x, t.x, p); A.pos.z = lerp(p0.z, t.z, p); A.zx = Math.sin(p * PI) * .55; A.cWind = 1 - p; A.cStrike = p; }, ease.io); A.zx = 0; colFx(COL[A.team][0], () => { X.slash(body(V, .6), A.team, 1.3, -.7, .28); X.slash(body(V, .5), A.team, 1.1, .9, .28); }); },
+    async bolt(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .08, ease.i); snd('bolt', .9); const p = tipOf(A); colFx(COL[A.team][1], () => X.flash(p, A.team, .8, .15)); await bolt(p, body(V, .55), A.team, .16, .07); },
+    async beam(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); snd('beam', 1); const p = tipOf(A), q = body(V, .55); colFx(COL[A.team][0], () => { X.beam(p, q, A.team, .45, .12); X.arcs(p, q, A.team, .4); }); await wait(.16); },
+    async tendril(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); snd('beam', .9); const q = body(V, .55); const L = A.ch.anchor('chest'); colFx(COL[A.team][1], () => X.arcs(L, q, A.team, .5)); colFx(COL[A.team][0], () => X.beam(tipOf(A), q, A.team, .4, .08)); await wait(.18); },
+    async chrono(A, V) { await chan(A, { cWind: 0, cStrike: 1, cCast: .5 }, .16, ease.i); snd('chrono', 1); const q = body(V, .5); colFx(COL[A.team][1], () => { X.ring(V.pos, A.team, 1.4, .2, .45, .08); X.ring(V.pos, A.team, 1.8, .3, .5, .05, true); }); await wait(.2); colFx(COL[A.team][0], () => X.beam(tipOf(A), q, A.team, .35, .1)); },
+    async singularity(A, V) { snd('heavy', .6); const q = body(V, .5), p0 = V.pos.clone(), c = A.ch.anchor('tip'); colFx(COL[A.team][1], () => X.arcs(c, q, A.team, .4)); await Promise.all([chan(A, { cWind: 0, cStrike: 1 }, .2, ease.i), tween(.2, p => { V.pos.x = lerp(p0.x, (p0.x + A.pos.x) / 2, p * .25); V.pos.z = lerp(p0.z, (p0.z + A.pos.z) / 2, p * .25); })]); snd('heavy', 1); colFx(COL[A.team][0], () => X.ring(V.pos, A.team, .2, 2.0, .6, .12)); },
+    async rings(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .12, ease.i); const q = body(V, .55), p = tipOf(A); snd('bolt', .8); const a = bolt(p, q, A.team, .2, .06); await wait(.06); snd('bolt', .7); bolt(A.ch.anchor('hand'), q, A.team, .18, .05); await wait(.05); snd('bolt', .7); bolt(A.ch.anchor('head'), q, A.team, .16, .05); await a; },
+    async void(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); snd('beam', 1.1); const q = body(V, .55); colFx(COL[A.team][0], () => { X.beam(tipOf(A), q, A.team, .5, .14); X.scorch(V.pos, A.team, .8, 1.4); }); await wait(.18); }
+  };
+
+  /* ================================ the capture ================================ */
+  async function playCap(A, V, B) {
+    const D = beat(A), team = A.team, col = COL[team][0];
+    // ANTICIPATION
+    phase(0); face(A, V.pos); face(V, A.pos); const back = camPush(A, V, .62); snd('charge', .9);
+    colFx(col, () => X.lock(V.pos, team, D.antic + D.dash + .2));
+    await chan(A, { cReady: 1, glowK: .7 }, D.antic * .45, ease.o);
+    await Promise.all([chan(A, { cWind: 1, glowK: 1.3 }, D.antic * .55, ease.io), chan(V, { cReady: .5 }, D.antic * .5)]);
+    // DASH_STRIKE
+    phase(1); const dist = A.pos.distanceTo(V.pos);
+    if (dist > D.reach + .15) {
+      const stand = adj(A, V.pos, D.reach), from = A.pos.clone(); snd('dash', 1);
+      await go(A, stand, D.dash, ease.i, p => { smear(A, from, 1 - p * .3); if (pool() && p > .1) { _a.set(A.pos.x, A.ch.hSq * .45, A.pos.z); pool().emit(_a, EMO[team]); } });
+      fadeSmear(A, from); face(A, V.pos);
+    }
+    await STRIKE[D.kind](A, V);
+    // HIT_STOP: the freeze frame on contact
+    phase(2); S.hs = D.hs / 1000; S.shake = Math.max(S.shake, D.hs > 100 ? .5 : .35); const c = body(V, .55); snd('impact', 1); snd(D.hs > 100 ? 'boom' : 'zap', .8, .02);
+    colFx(col, () => { X.flash(c, team, 2.2, .3, true); X.ring(V.pos, team, .2, 1.6, .5, .1); X.sparks(c, 14, team, 4, .5, .07, { white: true, g: 3 }); }); if (pool()) pool().emit(c, BURST[team]);
+    callout(A); A.glowK = 2;
+    // FINISHER_DISSOLVE: the victim reels and dissolves; the attacker settles and takes the square
+    phase(3);
+    const fall = finisher(V, A, D.diss);
+    await Promise.all([chan(A, { cStrike: 0, cAlt: 0, cWind: 0, cCast: 0, cReady: .4, glowK: .3 }, .45), wait(.3)]);
+    back(); await travel(A, B, D.travel === 'leap' || D.travel === 'prowl' ? 'walk' : D.travel);
+    await chan(A, { cReady: 0, glowK: 0 }, .25); await fall; reset(A);
+  }
+  function fadeSmear(A, from) { const m = FXO.smear; if (!m) return; const o0 = m.material.opacity; tween(.2, p => { m.material.opacity = o0 * (1 - p); }).then(() => { m.visible = false; }); }
+
+  // the victim: snaps back (cHit), slides, tilts, then dissolves in noise with motes rising; removed when gone
+  async function finisher(V, A, dur) {
+    if (!V || V.dead) return; const d = _b.copy(V.pos).sub(A.pos).setY(0); if (d.lengthSq() < 1e-6) d.set(0, 0, 1); d.normalize(); const dx = d.x, dz = d.z, p0x = V.pos.x, p0z = V.pos.z, team = V.team, H = V.ch.hSq, rid = S.runId;
+    snd('dissolve', .9, .05); let last = -1;
+    await tween(.25, p => { V.cHit = p; V.cReady = 0; V.pos.x = p0x + dx * .25 * p; V.pos.z = p0z + dz * .25 * p; if (V.ch.group) V.ch.group.rotation.x = -.35 * p; }, ease.o);
+    await tween(dur, (p, raw) => {
+      if (V.ch.dissolve) V.ch.dissolve(Math.min(1, p * 1.05), COL[A.team][0]); if (V.ch.group) V.ch.group.rotation.x = -.35 - .25 * p;
+      const k = Math.floor(p * dur * 24); if (pool() && k !== last) { last = k; _c.set(V.pos.x + (Math.random() - .5) * .35, H * (1 - p) * (.3 + Math.random() * .7), V.pos.z + (Math.random() - .5) * .35); pool().emit(_c, EMO[A.team]); }
+    }, ease.lin);
+    if (rid === S.runId && !V.dead) X.removeActor(V);
+  }
+
+  // a checkmated king: a heavier impact, kneels / tips, then the long dissolve
+  async function defeat(a, o = {}) {
+    if (!a || a.dead) return; const team = (o.team === 'white' || o.team === 'black') ? o.team : (a.team === 'white' ? 'black' : 'white'), c = body(a, .6);
+    S.hs = .12; S.shake = Math.max(S.shake, .6); snd('boom', 1.2); snd('impact', 1);
+    colFx(COL[team][0], () => { X.flash(c, team, 3.4, .45, true); X.ring(a.pos, team, .2, 2.8, .8, .12); X.ring(a.pos, team, .1, 1.8, .6, .06, true); }); if (pool()) { pool().emit(c, BURST[team]); pool().emit(c, BURST[team]); }
+    await chan(a, { cHit: 1, cReady: 0, glowK: 0 }, .3, ease.o); await tween(.5, p => { if (a.ch.group) a.ch.group.rotation.x = -.6 * ease.io(p); });
+    const H = a.ch.hSq; let last = -1; snd('dissolve', 1.1);
+    await tween(1.6, p => { if (a.ch.dissolve) a.ch.dissolve(p, COL[team][0]); const k = Math.floor(p * 48); if (pool() && k !== last) { last = k; _c.set(a.pos.x + (Math.random() - .5) * .4, H * (1 - p) * Math.random(), a.pos.z + (Math.random() - .5) * .4); pool().emit(_c, EMO[team]); } }, ease.lin);
+    if (!a.dead) X.removeActor(a);
+  }
+
+  // rehearsal for the pre-warm: the smear ribbon's material is compiled with the scene (it is already in it); nothing else is cosmos-specific
+  function rehearse() { if (FXO.smear) { FXO.smear.visible = true; FXO.smear.position.set(0, -40, 0); } return () => { if (FXO.smear) FXO.smear.visible = false; }; }
+
+  const SEQC = {}; ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn'].forEach(t => { SEQC[t + 'Move'] = playMove; SEQC[t + 'Cap'] = playCap; });
+  VG.SEQC = SEQC; VG.CM = { BEATS, STRIKE, playMove, playCap, defeat, mount, rehearse, callout, reset };
+})();
