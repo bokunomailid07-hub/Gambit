@@ -266,6 +266,7 @@
   html.vg-play .gopp, html.vg-play .ghint, html.vg-play .glegend, html.vg-play .gcols, html.vg-play .grow .lbl { display: none !important; }
   html.vg-play .gtop { display: contents; }
   html.vg-play .gstatus { position: fixed; z-index: 10; top: max(8px, env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); max-width: 46vw; margin: 0; padding: 7px 16px; border-radius: 999px; background: rgba(4, 6, 12, .66); border: 1px solid var(--line2); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+  @media (orientation: portrait) { html.vg-play .gstatus { top: calc(max(8px, env(safe-area-inset-top, 0px)) + 46px); max-width: 86vw; } }   /* (a phone browser that could not lock landscape: the status sits under the HUD chips) */
   html.vg-play .grow { position: fixed; z-index: 10; right: max(10px, env(safe-area-inset-right, 0px)); top: 50%; transform: translateY(-50%); flex-direction: column; align-items: stretch; gap: 8px; }
   html.vg-play .grow .btn { min-width: 92px; background: rgba(4, 6, 12, .72); }
   html.vg-play #gBanner { position: fixed; z-index: 15; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, 90vw); margin: 0; }
