@@ -103,7 +103,7 @@ def export(path, rig_obj, objs, with_anim=True):
 
 # ------------------------------------------------------------------ preview (Cycles CPU: no GL in the sandbox)
 def preview(path, target=(0, .72, 0), az=30, el=8, dist=4.2, res=(520, 760), lens=70, samples=20):
-    scn = bpy.context.scene; scn.render.engine = 'CYCLES'; scn.cycles.samples = samples; scn.cycles.device = 'CPU'; scn.cycles.use_denoising = False
+    scn = bpy.context.scene; scn.render.engine = 'CYCLES'; scn.cycles.samples = samples; scn.cycles.device = 'CPU'; scn.cycles.use_denoising = True
     scn.render.resolution_x, scn.render.resolution_y = res; scn.render.image_settings.file_format = 'PNG'
     if scn.world is None: scn.world = bpy.data.worlds.new('w')
     scn.world.use_nodes = True; bg = scn.world.node_tree.nodes['Background']; bg.inputs['Color'].default_value = (.16, .18, .22, 1); bg.inputs['Strength'].default_value = 1.0
