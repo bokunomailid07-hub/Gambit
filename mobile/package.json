@@ -1,7 +1,7 @@
 {
   "name": "void-gambit-android",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Capacitor wrapper that packages the Void Gambit web game (../play) as an Android app.",
   "dependencies": {
     "@capacitor/android": "6.2.1",

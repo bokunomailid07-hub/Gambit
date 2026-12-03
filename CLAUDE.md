@@ -28,7 +28,7 @@ The only other hook is `await VG.vox.selfTest()` in the browser console (Theme 2
 
 ## Versioning rule
 
-**Every PR merged to `main` must bump the version**: patch by default, minor for features. Set `version` in `mobile/package.json` to the new number in the PR, and after the merge push the matching `vX.Y.Z` tag. Tags start the Android release workflow, which derives `versionName` from the tag (`versionCode` is the run number), so the tag is the real version.
+**Every PR merged to `main` must bump the version**: patch by default, minor for features. Set `version` in `mobile/package.json` to the new number in the PR. The merge to `main` starts the Android release workflow, which builds the APK and AAB, creates the `vX.Y.Z` tag from that version and publishes the release (nobody pushes the tag by hand). `versionName` is the tag's version and `versionCode` is the run number. If the version was not bumped, the tag already exists and the workflow builds but publishes nothing, so a missing bump shows up as a warning in the run.
 
 ## Architecture
 
@@ -60,7 +60,7 @@ Keep Theme 1 behaviour untouched when changing shared code (the repo's own comme
 ## Deployment and Android
 
 - `.github/workflows/pages.yml`: on push to `main`, copies `index.html`, `privacy.html`, and `play/` into `_site/` and deploys it to GitHub Pages. The service worker is registered with a relative path so the game also works under a project sub-path (`/<repo>/play/`).
-- `android-apk.yml` (debug APK, manual or `apk-*` tag) and `android-release.yml` (signed APK, `v*` tag or manual). Both copy `play/` into `mobile/www/`, download the Three.js files referenced in `play/index.html` from jsDelivr, and rewrite those URLs to `vendor/` so the app works offline. **The rewrite only works if every Three.js script tag uses the exact `https://cdn.jsdelivr.net/npm/three@0.147.0/` prefix, and the build fails if any `cdn.jsdelivr.net` reference remains.** Keep that in mind when adding or changing Three.js script tags.
+- `android-apk.yml` (debug APK, manual or `apk-*` tag) and `android-release.yml` (signed APK and AAB; runs on every push to `main`, on a `v*` tag, or manually). Both copy `play/` into `mobile/www/`, download the Three.js files referenced in `play/index.html` from jsDelivr, and rewrite those URLs to `vendor/` so the app works offline. **The rewrite only works if every Three.js script tag uses the exact `https://cdn.jsdelivr.net/npm/three@0.147.0/` prefix, and the build fails if any `cdn.jsdelivr.net` reference remains.** Keep that in mind when adding or changing Three.js script tags.
 - `mobile/android-src/MainActivity.java` replaces the activity that `cap add android` generates (both Android workflows copy it in). It asks Android for the highest refresh mode at the current resolution so the WebView can run at 90 / 120 Hz. It was only compile-checked against stubs; the copy step warns and skips if the generated path differs.
 - The release workflow builds and signs both an APK (`apksigner`) and an App Bundle `.aab` (`jarsigner`), and attaches both to the GitHub Release.
 - Release signing uses the repo secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Without them the build uses a throwaway key. `mobile.js` skips service-worker registration inside the Capacitor app.
