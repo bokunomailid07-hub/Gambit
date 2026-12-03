@@ -8,3 +8,4 @@ mobile/package-lock.json
 
 # reference art sheets (not for the public repo)
 tools/blender/refs/
+__pycache__/
