@@ -121,22 +121,22 @@
   /* Pawn one-liners (cold, calm, deadpan). lag = seconds of silence after the Action Pose snap before the clip starts, so a short line lands right on the shot / release instead of filling the whole hold.
      pawn_1  "Tonight's the night."  short: speech ~0.1-2.55 s, quiet room tone after it (cut at 2.7 s); a cold 0.45 s beat first, then the line ends ON the kill.
      pawn_2  "This'll do the job. Cut you into exactly the right size pieces."  phrases .7-3.35 s and 4.55-7.15 s, a click at 0-.2 s (so playback starts at .55 s); the last word lands ON the kill. */
-  const PAWN_LINES = [{ file: 'pawn_1.mp3', t: "Tonight's the night.", start: .05, end: 2.7, strike: 2.55, lag: .45 },
-                      { file: 'pawn_2.mp3', t: "This'll do the job. Cut you into exactly the right size pieces.", start: .55, end: 7.35, strike: 7.15 }];
+  const PAWN_LINES = [{ file: 'pawn_1.mp3', t: "Tonight's the night.", h: "Tonight's the night.", start: .05, end: 2.7, strike: 2.55, lag: .45 },
+                      { file: 'pawn_2.mp3', t: "This'll do the job. Cut you into exactly the right size pieces.", h: 'Right size pieces.', start: .55, end: 7.35, strike: 7.15 }];
   const CUSTOM_CAPTURE_CLIPS = {
     // recorded clips per archetype (a missing file falls back to foley + callout badge only)
-    'white:king': [{ file: 'gunslinger_2.mp3', t: 'I like the way you die, boy.' }],
-    'black:king': [{ file: 'gunslinger_1.mp3', t: 'Well, do ya, punk?' }],
-    'white:queen': [{ file: 'bandicam 2026-12-02 18-02-16-938.mp3', t: "Isn't it past your bedtime?" }],
-    'black:queen': [{ file: 'bandicam 2026-12-02 17-55-11-920.mp3', t: 'Kneel before your king.' }],
-    'white:rook': [{ file: 'ronin_1.mp3', t: 'Omae wa mou shindeiru... Nani?!', sub: 'You are already finished.', strike: 2.95 }],   // the line ends ~2.9 s and lands on the strike; 'Nani?!' (3.35-4.0 s) plays through the hit
+    'white:king': [{ file: 'gunslinger_2.mp3', t: 'I like the way you die, boy.', h: 'Way you die, boy.' }],
+    'black:king': [{ file: 'gunslinger_1.mp3', t: 'Well, do ya, punk?', h: 'Do ya, punk?' }],
+    'white:queen': [{ file: 'bandicam 2026-12-02 18-02-16-938.mp3', t: "Isn't it past your bedtime?", h: 'Past your bedtime?' }],
+    'black:queen': [{ file: 'bandicam 2026-12-02 17-55-11-920.mp3', t: 'Kneel before your king.', h: 'Kneel, your king.' }],
+    'white:rook': [{ file: 'ronin_1.mp3', t: 'Omae wa mou shindeiru... Nani?!', sub: 'You are already finished.', h: 'Already finished.', strike: 2.95 }],   // the line ends ~2.9 s and lands on the strike; 'Nani?!' (3.35-4.0 s) plays through the hit
     // Tactical Shotgun Enforcer: heavy_gunman_1.mp3 holds two takes - the cold opening line (speech 0-4.2 s, no caption: the words are not transcribed) and the tail "Hasta la vista, baby." (5.55-7 s); the rotation never repeats the last one
-    'black:rook': [{ file: 'heavy_gunman_1.mp3', start: 0, end: 4.35, strike: 4.2 }, { file: 'heavy_gunman_1.mp3', t: 'Hasta la vista, baby.', start: 5.4 }],
+    'black:rook': [{ file: 'heavy_gunman_1.mp3', start: 0, end: 4.35, strike: 4.2 }, { file: 'heavy_gunman_1.mp3', t: 'Hasta la vista, baby.', h: 'Hasta la vista.', start: 5.4 }],
     // Chaotic Demo-Wildcard: the spare clip (speech 0-0.7 s and 1.2-2.85 s), no caption; a short line waits a cold beat so it lands right on the shot
     'black:knight': [{ file: 'spare_wolverine_1.mp3', start: 0, end: 2.95, strike: 2.85, lag: .5 }],
-    'white:bishop': [{ file: 'bishop_2.mp3', t: 'Botiya nochne wala geedarr...' }],
-    'black:bishop': [{ file: 'bishop_1.mp3', t: 'Hum kutton se baat nahi karte.' }],
-    'white:knight': [{ file: 'bandicam 2026-12-02 18-41-00-699.mp3', t: 'Itami wo shiranu mono ni, hontou no heiwa wa wakaran.', sub: 'Those who do not know pain cannot understand true peace.' }],
+    'white:bishop': [{ file: 'bishop_2.mp3', t: 'Botiya nochne wala geedarr...', h: 'Botiya nochne wala...' }],
+    'black:bishop': [{ file: 'bishop_1.mp3', t: 'Hum kutton se baat nahi karte.', h: 'Baat nahi karte.' }],
+    'white:knight': [{ file: 'bandicam 2026-12-02 18-41-00-699.mp3', t: 'Itami wo shiranu mono ni, hontou no heiwa wa wakaran.', sub: 'Those who do not know pain cannot understand true peace.', h: 'No pain, no peace.' }],
     'white:pawn': PAWN_LINES,   // both pawns share the same two cold lines; the rotation never repeats the last one
     'black:pawn': PAWN_LINES
   };
@@ -219,23 +219,20 @@
     clearTag();
   }
 
-  /* ---- manga speech tag over the winner ---- */
+  /* ---- the one-liner callout: a fixed HUD card at the top-centre of the stage (never tracks the 3D piece), ivory/gold for the Swordsmen, charcoal/amber-crimson for the Gunmen ---- */
   function css() {
     if (document.getElementById('vx-css')) return; const s = document.createElement('style'); s.id = 'vx-css';
-    s.textContent = `.vx-tag{position:absolute;left:0;top:0;z-index:4;pointer-events:none;width:max-content;max-width:min(72%,330px);will-change:transform}
-.vx-b{position:relative;padding:8px 14px 9px;background:#fffdf4;color:#121212;border:3px solid #121212;border-radius:18px 22px 18px 20px;box-shadow:5px 5px 0 var(--vx,#c8262a);transform:rotate(-2.5deg);animation:vx-pop .26s cubic-bezier(.2,1.6,.4,1) both}
-.vx-b::after{content:"";position:absolute;left:calc(50% - 10px);bottom:-15px;border:9px solid transparent;border-top:14px solid #121212;border-bottom:0}
-.vx-b::before{content:"";position:absolute;left:calc(50% - 6px);bottom:-9px;border:6px solid transparent;border-top:10px solid #fffdf4;border-bottom:0;z-index:1}
-.vx-n{display:block;font:700 9px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--vx,#c8262a);margin-bottom:4px}
-.vx-t{display:block;font:italic 900 16px/1.12 "Arial Black","Segoe UI Black",Impact,system-ui,sans-serif;letter-spacing:.01em;overflow-wrap:anywhere}
-.vx-s{display:block;margin-top:4px;font:600 11px/1.2 system-ui,sans-serif;color:#4a4a4a}
-.vx-k{position:absolute;right:-16px;top:-18px;z-index:2;padding:4px 8px 5px;background:#ffd23a;color:#c8121e;border:3px solid #121212;border-radius:4px;font:italic 900 15px/1 "Arial Black","Segoe UI Black",Impact,system-ui,sans-serif;letter-spacing:.02em;transform:rotate(9deg);box-shadow:3px 3px 0 #121212;animation:vx-k .32s .08s cubic-bezier(.2,1.8,.4,1) both}
-@keyframes vx-k{0%{transform:scale(0) rotate(-20deg)}100%{transform:scale(1) rotate(9deg)}}
-.vx-tag.out .vx-b{animation:vx-out .22s ease-in both}
-@keyframes vx-pop{0%{transform:scale(.3) rotate(-10deg);opacity:0}100%{transform:scale(1) rotate(-2.5deg);opacity:1}}
-@keyframes vx-out{to{transform:scale(.85) rotate(-2.5deg) translateY(-8px);opacity:0}}
-@media (prefers-reduced-motion:reduce){.vx-b,.vx-k,.vx-tag.out .vx-b{animation:none}}
-@media (max-width:560px){.vx-t{font-size:13px}.vx-b{padding:6px 10px 7px}}
+    s.textContent = `.vx-tag{position:absolute;left:50%;top:13%;z-index:4;pointer-events:none;width:max-content;max-width:min(88%,380px);transform:translateX(-50%)}
+.vx-b{position:relative;display:flex;align-items:center;gap:9px;padding:7px 16px 8px 12px;border-radius:5px 14px 5px 14px;border:2px solid transparent;animation:vx-pop .15s ease-out both}
+.vx-white .vx-b{background:linear-gradient(#fffaf0,#f6ecd2) padding-box,linear-gradient(135deg,#f4d98a,#b8892c) border-box;color:#1d1810;box-shadow:0 3px 14px rgba(0,0,0,.35),0 0 0 1px rgba(255,248,226,.5)}
+.vx-black .vx-b{background:linear-gradient(#24252a,#17181c) padding-box,linear-gradient(135deg,#ffb060,#c8262a) border-box;color:#f6ead6;box-shadow:0 3px 14px rgba(0,0,0,.5),0 0 0 1px rgba(255,150,80,.25)}
+.vx-i{flex:none;width:6px;align-self:stretch;border-radius:2px;background:var(--vx,#c8262a)}
+.vx-t{display:block;font:italic 900 17px/1.12 "Arial Black","Segoe UI Black",Impact,system-ui,sans-serif;letter-spacing:.015em;text-shadow:none;overflow-wrap:anywhere}
+.vx-tag.out .vx-b{animation:vx-out .2s ease-in both}
+@keyframes vx-pop{0%{transform:translateY(-8px) scale(.94);opacity:0}100%{transform:none;opacity:1}}
+@keyframes vx-out{to{transform:translateY(-4px) scale(.97);opacity:0}}
+@media (prefers-reduced-motion:reduce){.vx-b,.vx-tag.out .vx-b{animation:none}.vx-tag.out{opacity:0}}
+@media (max-width:560px){.vx-t{font-size:14px}.vx-b{padding:6px 12px 7px 9px}}
 .vx-tog{pointer-events:auto;cursor:pointer;display:none;font:inherit}.vx-tog[aria-pressed="false"]{opacity:.65}
 html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .vx-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}`;
@@ -243,27 +240,21 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
   }
   function clearTag() { cancelAnimationFrame(tagRaf); clearTimeout(tagTimer); if (tag) { tag.remove(); tag = null; } }
   function showTag(A, V, line, life) {
-    const box = document.getElementById('stageBox'), cv = document.getElementById('stage'), X = VG.S3; if (!box || !cv || !X) return; css(); clearTag();
-    const el = document.createElement('div'), t = typeof line === 'string' ? line : line.t, sub = typeof line === 'string' ? '' : line.sub;
-    el.className = 'vx-tag'; el.style.setProperty('--vx', V.col); el.innerHTML = '<div class="vx-b">' + (line.badge ? '<span class="vx-k" aria-hidden="true"></span>' : '') + '<span class="vx-n"></span><span class="vx-t"></span>' + (sub ? '<span class="vx-s"></span>' : '') + '</div>';
-    el.querySelector('.vx-n').textContent = V.name; el.querySelector('.vx-t').textContent = t; if (sub) el.querySelector('.vx-s').textContent = sub; if (line.badge) el.querySelector('.vx-k').textContent = line.badge;
-    box.appendChild(el); tag = el; const live = document.getElementById('vx-live'); if (live) live.textContent = V.name + ': ' + t + (sub ? ' (' + sub + ')' : '');
-    const p = new X.T.Vector3();
-    const place = () => {
-      if (!tag || !A.pos) return; const h = (A.ch && A.ch.hSq) || 1.6; p.set(A.pos.x, (A.pos.y || 0) + h * 1.12, A.pos.z).project(X.camera);
-      const br = box.getBoundingClientRect(), cr = cv.getBoundingClientRect(), w = el.offsetWidth, hh = el.offsetHeight;
-      let x = cr.left - br.left + (p.x * .5 + .5) * cr.width, y = cr.top - br.top + (-p.y * .5 + .5) * cr.height - 18;
-      x = Math.max(8 + w / 2, Math.min(br.width - 8 - w / 2, x)); y = Math.max(hh + 6, Math.min(br.height - 6, y));
-      el.style.visibility = p.z > 1 ? 'hidden' : 'visible'; el.style.transform = `translate(${(x - w / 2).toFixed(1)}px,${(y - hh).toFixed(1)}px)`; tagRaf = requestAnimationFrame(place);
-    };
-    place(); tagTimer = setTimeout(() => { if (tag !== el) return; el.classList.add('out'); tagTimer = setTimeout(() => { if (tag === el) clearTag(); }, 230); }, life * 1000); return el;
+    const box = document.getElementById('stageBox'); if (!box) return; css(); clearTag();
+    const el = document.createElement('div'), t = typeof line === 'string' ? line : line.t;
+    el.className = 'vx-tag ' + (A && A.team === 'white' ? 'vx-white' : 'vx-black'); el.style.setProperty('--vx', V.col); el.setAttribute('aria-hidden', 'true');   // (the screen-reader copy is the #vx-live region)
+    el.innerHTML = '<div class="vx-b"><i class="vx-i"></i><span class="vx-t"></span></div>'; el.querySelector('.vx-t').textContent = t;
+    box.appendChild(el); tag = el; const live = document.getElementById('vx-live'); if (live) live.textContent = V.name + ': ' + t;
+    tagTimer = setTimeout(() => fadeTag(el), life * 1000); return el;
   }
+  // a clean fade-out (and removal) of one callout
+  function fadeTag(el) { if (tag !== el) return; clearTimeout(tagTimer); el.classList.add('out'); tagTimer = setTimeout(() => { if (tag === el) clearTag(); }, 220); }
 
   const pick = (key, n) => { let i = Math.floor(Math.random() * n); if (n > 1 && i === lastIdx[key]) i = (i + 1) % n; lastIdx[key] = i; return i; };
   /* ---- kill-sequence sync: three beats, called by western_moves.js ----
      1. cue(A)    at the ACTION POSE snap: the recorded one-liner starts and its caption pops in. Resolves with the seconds from now until the strike beat (the end of the spoken line),
                   so the tension hold can stretch exactly that long and the last word lands ON the strike / shot.
-     2. impact(A) at the moment of contact: foley accents (blade ring / hammer / sparkle shimmer) and the callout badge bursts onto the caption. It never cuts the clip, so a tail
+     2. impact(A) at the moment of contact: foley accents (blade ring / hammer / sparkle shimmer) and the caption card fades out as the strike lands (a piece with no caption shows its callout word briefly). It never cuts the clip, so a tail
                   such as "Nani?!" plays through the hit.
      No synthesized or text-to-speech voice exists. A piece with no clip (or a clip that fails / sound off) gets foley + the badge alone. The victim never makes a sound. */
   let clock = () => { const k = K(); return k && k.ctx ? k.ctx.currentTime : 0; };   // the time base for the sync logs (the audio clock); a test harness may swap in the game clock
@@ -278,7 +269,8 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
     if (!data) { vlog('clip unavailable (' + c.file + ') - foley + badge only, no voice'); return 0; }
     const lag = c.lag || 0, r = playClip(c, data, .05 + lag, key); if (!r) return 0;   // lag: a short line waits a cold beat so it lands right before the kill
     plan = { key, A, c, len: r.len, strikeIn: r.strikeIn + lag, t0: r.t0, c0: clock(), token: my, el: null, V };
-    if (c.t) { const show = () => { if (plan && plan.token === my && !plan.el) plan.el = showTag(A, V, { t: c.t, sub: c.sub || '' }, r.len + .6); }; if (lag > 0) setTimeout(show, lag * 1000); else show(); }
+    if (c.t) { const show = () => { if (plan && plan.token === my && !plan.el) plan.el = showTag(A, V, { t: c.h || c.t }, r.len + .6); }; if (lag > 0) setTimeout(show, lag * 1000); else show(); }
+    // (the HUD card shows the short punchline h, popping in with the clip)
     return Math.min(MAX_STANDOFF, r.strikeIn + lag + .05);
   }
   function impact(A, hs = .06) {
@@ -287,11 +279,10 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
     const badge = (live && live.c.badge) || V.badge || (sword ? '斬!' : 'BANG!');
     vlog('beat: IMPACT for', key, JSON.stringify(live ? { clipKey: key, triggerBeat: 'impact', voiceElapsed: +el_.toFixed(2), strikeAt: +live.strikeIn.toFixed(2), offBy: +(el_ - live.strikeIn).toFixed(2) + 's (+ = line ended before the strike, - = still speaking)', tailLeft: +Math.max(0, live.len - el_).toFixed(2), currentTime: +now.toFixed(3) } : { voice: 'none' }));
     if (AU.isOn()) { if (key === 'black:pawn') W.clack(.8, hs + .04); else if (sword) W.shing(.28, hs + .04); else if (A.team === 'black') { W.click(hs + .3); W.spur(.5, hs + .36); } W.sparkle(.45, hs + .1); }
-    if (live && live.el && live.el.isConnected) addBadge(live.el, badge);
-    else showTag(A, V, { t: badge, sub: '' }, 1.5);
+    if (live && live.el && live.el.isConnected) fadeTag(live.el);   // the punchline fades out right as the strike lands
+    else showTag(A, V, { t: badge }, .95);                           // a piece without a caption shows just its callout word on the HUD for a moment
     plan = null;
   }
-  function addBadge(el, text) { const b = el.querySelector('.vx-b'); if (!b || b.querySelector('.vx-k')) return; const s = document.createElement('span'); s.className = 'vx-k'; s.setAttribute('aria-hidden', 'true'); s.textContent = text; b.insertBefore(s, b.firstChild); }
   function setOn(v) {
     voxOn = !!v; try { localStorage.setItem('vg-voices', voxOn ? 'on' : 'off'); } catch (e) { } if (!voxOn) { const t0 = token; hush(); token = t0 + 1; }
     const b = document.getElementById('vxTog'); if (b) { b.setAttribute('aria-pressed', String(voxOn)); b.textContent = voxOn ? 'Voices on' : 'Voices off'; }
