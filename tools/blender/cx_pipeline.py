@@ -2,6 +2,9 @@
 
     python tools/blender/cx_pipeline.py RAW.glb OUT.glb   (bpy wheel)   or   blender -b --python tools/blender/cx_pipeline.py -- RAW.glb OUT.glb   (installed Blender) [--skel data/cx_skel_white_knight.json] [--tris 10000] [--preview DIR] [--rx DEG] [--rz DEG] [--weights auto|heat|prox]
 
+SCENE MODE (a character modelled in an open Blender, e.g. through the Blender MCP): `--scene` makes the first argument the NAME of the mesh object in the current scene instead of a file; the file import,
+stray / decimate passes and the texture classification are skipped (the mesh keeps its own Armor_Mat / Undersuit_Mat / Emissive_Energy_Mat slots), and the live scene is used, not a fresh one:
+    sys.argv = ['x', '--', '--scene', 'phase_strider', 'C:/path/white_knight.glb', '--preview', 'C:/path/prev']; exec(open('tools/blender/cx_pipeline.py').read(), {'__file__': 'C:/repo/tools/blender/cx_pipeline.py', '__name__': '__main__'})
 Runs headless on the `bpy` wheel (Blender 5.x). Steps: import and clean -> normalise (upright, facing -Y, feet on z = 0, height = rig H) -> weld / drop strays / hole-fill / decimate to the triangle target
 -> smooth + weighted normals -> classify faces into the faction slots (Armor_Mat / Undersuit_Mat / Emissive_Energy_Mat) from the texture -> armature from the game's skeleton dump
 -> skin weights (bone heat, falling back to proximity if heat fails) -> looping Idle clip -> glTF export. The slot names are what the game's loader keys on (play/js/cosmos_rigs.js, "sculpted .glb slot").
@@ -15,36 +18,48 @@ from mathutils import Vector, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]      # under `blender -b --python cx_pipeline.py -- RAW OUT ...` the script's arguments come after --
 def opt(n, d=None): return argv[argv.index(n) + 1] if n in argv else d
-pos = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or not argv[i - 1].startswith('--'))]
+VAL = ('--skel', '--tris', '--preview', '--rx', '--rz', '--weights')                          # options that take a value; every other --flag is boolean
+pos = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in VAL)]
 RAW, OUT = pos[0], pos[1]
 SKEL = opt('--skel', os.path.join(HERE, 'data', 'cx_skel_white_knight.json')); TRIS = int(opt('--tris', 10000)); PREV = opt('--preview'); WMODE = opt('--weights', 'auto')
-RX, RZ = float(opt('--rx', 0)), float(opt('--rz', 0)); STAND = '--standin' in argv
+RX, RZ = float(opt('--rx', 0)), float(opt('--rz', 0)); SCENE = '--scene' in argv
 
 
 def log(*a): print('[cx]', *a, flush=True)
 
 
 # ------------------------------------------------------------------------------------------------ 1. import + clean
-bpy.ops.wm.read_factory_settings(use_empty=True)
-ext = os.path.splitext(RAW)[1].lower()
-if ext in ('.glb', '.gltf'): bpy.ops.import_scene.gltf(filepath=RAW)
-elif ext == '.obj': bpy.ops.wm.obj_import(filepath=RAW)
-elif ext == '.ply': bpy.ops.wm.ply_import(filepath=RAW)
-else: raise SystemExit('unsupported input ' + ext)
+if not SCENE:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    ext = os.path.splitext(RAW)[1].lower()
+    if ext in ('.glb', '.gltf'): bpy.ops.import_scene.gltf(filepath=RAW)
+    elif ext == '.obj': bpy.ops.wm.obj_import(filepath=RAW)
+    elif ext == '.ply': bpy.ops.wm.ply_import(filepath=RAW)
+    else: raise SystemExit('unsupported input ' + ext)
 scn = bpy.context.scene
-meshes = [o for o in scn.objects if o.type == 'MESH']
-for o in meshes:
-    mw = o.matrix_world.copy(); o.parent = None; o.matrix_world = mw
-    for m in list(o.modifiers): o.modifiers.remove(m)
-    o.vertex_groups.clear()
-for o in list(scn.objects):
-    if o.type != 'MESH': bpy.data.objects.remove(o, do_unlink=True)
-for o in scn.objects: o.select_set(False)
-for o in meshes: o.select_set(True)
-bpy.context.view_layer.objects.active = meshes[0]
-if len(meshes) > 1: bpy.ops.object.join()
-ob = bpy.context.view_layer.objects.active; ob.name = 'phase_strider'
-bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+if SCENE:
+    ob = bpy.data.objects[RAW]; ob.name = 'phase_strider' if ob.name != 'phase_strider' else ob.name
+    for o in list(scn.objects):                                   # drop a previous rig of ours; keep the mesh (and anything the artist parked) untouched
+        if o.type == 'ARMATURE' and o.name.startswith('rig'): bpy.data.objects.remove(o, do_unlink=True)
+    for m_ in list(ob.modifiers):
+        if m_.type == 'ARMATURE': ob.modifiers.remove(m_)
+    ob.vertex_groups.clear(); mw = ob.matrix_world.copy(); ob.parent = None; ob.matrix_world = mw
+    for o in scn.objects: o.select_set(False)
+    ob.select_set(True); bpy.context.view_layer.objects.active = ob; bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+else:
+    meshes = [o for o in scn.objects if o.type == 'MESH']
+    for o in meshes:
+        mw = o.matrix_world.copy(); o.parent = None; o.matrix_world = mw
+        for m in list(o.modifiers): o.modifiers.remove(m)
+        o.vertex_groups.clear()
+    for o in list(scn.objects):
+        if o.type != 'MESH': bpy.data.objects.remove(o, do_unlink=True)
+    for o in scn.objects: o.select_set(False)
+    for o in meshes: o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    if len(meshes) > 1: bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active; ob.name = 'phase_strider'
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 me = ob.data
 log('imported', len(me.vertices), 'verts', sum(len(p.vertices) - 2 for p in me.polygons), 'tris', 'materials', [m.name for m in me.materials if m])
 
@@ -63,40 +78,41 @@ me.transform(Matrix.Translation(Vector((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) /
 log('normalised: scale %.4f, size %s' % (s, np.round(hi - lo, 3)))
 
 # ------------------------------------------------------------------------------------------------ 3. weld, strays, holes, decimate
-bm = bmesh.new(); bm.from_mesh(me)
-bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=H * 2e-4)
-bmesh.ops.dissolve_degenerate(bm, dist=H * 1e-5, edges=bm.edges[:])
-loose = [x for x in bm.verts if not x.link_faces]; bmesh.ops.delete(bm, geom=loose, context='VERTS')
-seen = set(); islands = []
-for f in bm.faces:
-    if f.index in seen: continue
-    st = [f]; seen.add(f.index); isl = []
-    while st:
-        a = st.pop(); isl.append(a)
-        for e in a.edges:
-            for b in e.link_faces:
-                if b.index not in seen: seen.add(b.index); st.append(b)
-    islands.append(isl)
-bm.faces.ensure_lookup_table()
-tot = len(bm.faces); drop = [f for isl in islands if len(isl) < max(24, .0008 * tot) for f in isl]
-bmesh.ops.delete(bm, geom=drop, context='FACES'); bmesh.ops.delete(bm, geom=[x for x in bm.verts if not x.link_faces], context='VERTS')
-log('islands', len(islands), '-> dropped', len(drop), 'stray faces')
-bm.to_mesh(me); bm.free(); me.update()
+if not SCENE:
+    bm = bmesh.new(); bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=H * 2e-4)
+    bmesh.ops.dissolve_degenerate(bm, dist=H * 1e-5, edges=bm.edges[:])
+    loose = [x for x in bm.verts if not x.link_faces]; bmesh.ops.delete(bm, geom=loose, context='VERTS')
+    seen = set(); islands = []
+    for f in bm.faces:
+        if f.index in seen: continue
+        st = [f]; seen.add(f.index); isl = []
+        while st:
+            a = st.pop(); isl.append(a)
+            for e in a.edges:
+                for b in e.link_faces:
+                    if b.index not in seen: seen.add(b.index); st.append(b)
+        islands.append(isl)
+    bm.faces.ensure_lookup_table()
+    tot = len(bm.faces); drop = [f for isl in islands if len(isl) < max(24, .0008 * tot) for f in isl]
+    bmesh.ops.delete(bm, geom=drop, context='FACES'); bmesh.ops.delete(bm, geom=[x for x in bm.verts if not x.link_faces], context='VERTS')
+    log('islands', len(islands), '-> dropped', len(drop), 'stray faces')
+    bm.to_mesh(me); bm.free(); me.update()
 
-ntri = sum(len(p.vertices) - 2 for p in me.polygons)
-for it in range(4):                                         # collapse towards the target; re-aim until the count sits in the 8k-12k band
     ntri = sum(len(p.vertices) - 2 for p in me.polygons)
-    if TRIS * .9 <= ntri <= TRIS * 1.1 or ntri < TRIS * .9: break
-    md = ob.modifiers.new('dec', 'DECIMATE'); md.decimate_type = 'COLLAPSE'; md.ratio = min(.98, TRIS / ntri); md.use_collapse_triangulate = True
-    bpy.ops.object.modifier_apply(modifier='dec')
-bm = bmesh.new(); bm.from_mesh(me)
-bnd = [e for e in bm.edges if e.is_boundary]
-if bnd:
-    try: bmesh.ops.holes_fill(bm, edges=bnd, sides=12)
-    except Exception as e: log('holes_fill skipped', e)
-bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free(); me.update()
-bm = bmesh.new(); bm.from_mesh(me)
-nm = sum(1 for e in bm.edges if not e.is_manifold); log('after decimate: %d tris, %d non-manifold edges' % (sum(len(f.verts) - 2 for f in bm.faces), nm)); bm.free()
+    for it in range(4):                                         # collapse towards the target; re-aim until the count sits in the 8k-12k band
+        ntri = sum(len(p.vertices) - 2 for p in me.polygons)
+        if TRIS * .9 <= ntri <= TRIS * 1.1 or ntri < TRIS * .9: break
+        md = ob.modifiers.new('dec', 'DECIMATE'); md.decimate_type = 'COLLAPSE'; md.ratio = min(.98, TRIS / ntri); md.use_collapse_triangulate = True
+        bpy.ops.object.modifier_apply(modifier='dec')
+    bm = bmesh.new(); bm.from_mesh(me)
+    bnd = [e for e in bm.edges if e.is_boundary]
+    if bnd:
+        try: bmesh.ops.holes_fill(bm, edges=bnd, sides=12)
+        except Exception as e: log('holes_fill skipped', e)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free(); me.update()
+    bm = bmesh.new(); bm.from_mesh(me)
+    nm = sum(1 for e in bm.edges if not e.is_manifold); log('after decimate: %d tris, %d non-manifold edges' % (sum(len(f.verts) - 2 for f in bm.faces), nm)); bm.free()
 for p in me.polygons: p.use_smooth = True
 wn = ob.modifiers.new('wn', 'WEIGHTED_NORMAL'); wn.keep_sharp = True; wn.weight = 50
 bpy.ops.object.modifier_apply(modifier='wn')
@@ -118,48 +134,51 @@ def classify(c):
     return cl
 
 
-img = None
-for m in me.materials:
-    if m and m.use_nodes:
-        for n in m.node_tree.nodes:
-            if n.type == 'TEX_IMAGE' and n.image: img = n.image; break
-    if img: break
-nf = len(me.polygons); cls = np.zeros(nf, np.int8)
-if img and me.uv_layers.active:
-    W, Hh = img.size; px = np.empty(W * Hh * 4, np.float32); img.pixels.foreach_get(px); px = px.reshape(Hh, W, 4)[..., :3]
-    px = np.where(px <= .0031308, px * 12.92, 1.055 * np.power(np.clip(px, 1e-6, 1), 1 / 2.4) - .055) if img.colorspace_settings.name.lower().startswith('non') is False else px   # to sRGB for the thresholds
-    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
-    for p in me.polygons:
-        u, vq = uv[p.loop_start:p.loop_start + p.loop_total].mean(0); cls[p.index] = 0
-        cols = px[int(np.clip(vq, 0, .9999) * Hh), int(np.clip(u, 0, .9999) * W)][None]; cls[p.index] = classify(cols)[0]
-    log('classified from texture', img.name, img.size[:])
-else:                                                      # no texture: classify by each material's own colour / emission
-    mcls = []
+HAVE_SLOTS = SCENE and all(any(k in (m.name if m else '') for m in me.materials) for k in ('Armor', 'Undersuit', 'Emissive'))
+if HAVE_SLOTS: log('scene mode: keeping the mesh\'s own slots', [m.name for m in me.materials])
+else:
+    img = None
     for m in me.materials:
-        b = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if m and m.use_nodes else None
-        if b is None: mcls.append(0); continue
-        em = b.inputs['Emission Strength'].default_value > .5 if 'Emission Strength' in b.inputs else False
-        c = np.array(b.inputs['Base Color'].default_value[:3]); c = np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.clip(c, 1e-6, 1), 1 / 2.4) - .055)
-        mcls.append(2 if em else int(classify(c[None])[0]))
-    for p in me.polygons: cls[p.index] = mcls[p.material_index] if p.material_index < len(mcls) else 0
-    log('no texture: classified by material colour', mcls)
-bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
-for _ in range(2):                                         # majority filter over face neighbours: no speckle on the plate / suit borders
-    new = cls.copy()
-    for f in bm.faces:
-        nb = [cls[b.index] for e in f.edges for b in e.link_faces if b is not f]
-        if nb: new[f.index] = np.bincount(nb + [cls[f.index]], minlength=3).argmax()
-    cls = new
-bm.free()
-me.materials.clear()
-def slot(name, hexc, rough, emit=None):
-    m = bpy.data.materials.new(name); m.use_nodes = True; b = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
-    c = lin(hexc); b.inputs['Base Color'].default_value = (c[0], c[1], c[2], 1); b.inputs['Roughness'].default_value = rough; b.inputs['Metallic'].default_value = 0
-    if emit: e = lin(emit); b.inputs['Emission Color'].default_value = (e[0], e[1], e[2], 1); b.inputs['Emission Strength'].default_value = 4.0
-    m.diffuse_color = (c[0], c[1], c[2], 1); m['hex'] = hexc; return m
-for m in (slot('Armor_Mat', '#eae7e1', .55), slot('Undersuit_Mat', '#1b2830', .75), slot('Emissive_Energy_Mat', '#00f5d4', .4, '#00f5d4')): me.materials.append(m)
-me.polygons.foreach_set('material_index', cls.astype(np.int32)); me.update()
-log('faces per slot', {n: int((cls == i).sum()) for i, n in enumerate(('Armor', 'Undersuit', 'Emissive'))})
+        if m and m.use_nodes:
+            for n in m.node_tree.nodes:
+                if n.type == 'TEX_IMAGE' and n.image: img = n.image; break
+        if img: break
+    nf = len(me.polygons); cls = np.zeros(nf, np.int8)
+    if img and me.uv_layers.active:
+        W, Hh = img.size; px = np.empty(W * Hh * 4, np.float32); img.pixels.foreach_get(px); px = px.reshape(Hh, W, 4)[..., :3]
+        px = np.where(px <= .0031308, px * 12.92, 1.055 * np.power(np.clip(px, 1e-6, 1), 1 / 2.4) - .055) if img.colorspace_settings.name.lower().startswith('non') is False else px   # to sRGB for the thresholds
+        uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
+        for p in me.polygons:
+            u, vq = uv[p.loop_start:p.loop_start + p.loop_total].mean(0); cls[p.index] = 0
+            cols = px[int(np.clip(vq, 0, .9999) * Hh), int(np.clip(u, 0, .9999) * W)][None]; cls[p.index] = classify(cols)[0]
+        log('classified from texture', img.name, img.size[:])
+    else:                                                      # no texture: classify by each material's own colour / emission
+        mcls = []
+        for m in me.materials:
+            b = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if m and m.use_nodes else None
+            if b is None: mcls.append(0); continue
+            em = b.inputs['Emission Strength'].default_value > .5 if 'Emission Strength' in b.inputs else False
+            c = np.array(b.inputs['Base Color'].default_value[:3]); c = np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.clip(c, 1e-6, 1), 1 / 2.4) - .055)
+            mcls.append(2 if em else int(classify(c[None])[0]))
+        for p in me.polygons: cls[p.index] = mcls[p.material_index] if p.material_index < len(mcls) else 0
+        log('no texture: classified by material colour', mcls)
+    bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
+    for _ in range(2):                                         # majority filter over face neighbours: no speckle on the plate / suit borders
+        new = cls.copy()
+        for f in bm.faces:
+            nb = [cls[b.index] for e in f.edges for b in e.link_faces if b is not f]
+            if nb: new[f.index] = np.bincount(nb + [cls[f.index]], minlength=3).argmax()
+        cls = new
+    bm.free()
+    me.materials.clear()
+    def slot(name, hexc, rough, emit=None):
+        m = bpy.data.materials.new(name); m.use_nodes = True; b = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+        c = lin(hexc); b.inputs['Base Color'].default_value = (c[0], c[1], c[2], 1); b.inputs['Roughness'].default_value = rough; b.inputs['Metallic'].default_value = 0
+        if emit: e = lin(emit); b.inputs['Emission Color'].default_value = (e[0], e[1], e[2], 1); b.inputs['Emission Strength'].default_value = 4.0
+        m.diffuse_color = (c[0], c[1], c[2], 1); m['hex'] = hexc; return m
+    for m in (slot('Armor_Mat', '#eae7e1', .55), slot('Undersuit_Mat', '#1b2830', .75), slot('Emissive_Energy_Mat', '#00f5d4', .4, '#00f5d4')): me.materials.append(m)
+    me.polygons.foreach_set('material_index', cls.astype(np.int32)); me.update()
+    log('faces per slot', {n: int((cls == i).sum()) for i, n in enumerate(('Armor', 'Undersuit', 'Emissive'))})
 
 # ------------------------------------------------------------------------------------------------ 5. armature + skin weights
 col = scn.collection; rig = SRig(SKEL); arm = rig.armature(col)
