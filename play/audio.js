@@ -1,13 +1,15 @@
 /* Void Gambit - physically-flavoured synthesized SFX (Web Audio). No samples; every sound is built from oscillators, filtered noise and envelopes. */
 (function () {
-  let ctx = null, bus = null, noiseBuf = null, on = false, drone = null, bedOn = true;
+  let ctx = null, bus = null, dry = null, noiseBuf = null, on = false, drone = null, bedOn = true;
+  const LITE = !!(window.VG && window.VG.touch) || !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());   // set by mobile.js (loaded earlier)
 
   function ensure() {
     if (ctx) return ctx;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    ctx = new AC();
-    const master = ctx.createGain(); master.gain.value = 0.7;
+    // phones / the Android app: a 'balanced' output buffer instead of the smallest one, so a busy main thread or a dense bar of the Theme 2 score never underruns the audio device (crackle, then stalls)
+    try { ctx = LITE ? new AC({ latencyHint: 'balanced' }) : new AC(); } catch (e) { ctx = new AC(); }
+    const master = ctx.createGain(); master.gain.value = 0.7; dry = master;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.2;
     master.connect(comp); comp.connect(ctx.destination);
@@ -39,7 +41,7 @@
     node.connect(g);
     let out = g;
     if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); out = p; }
-    out.connect(bus); o.start(t); o.stop(t + dur + 0.05);
+    out.connect(bus); o.start(t); o.stop(t + dur + 0.05); o.onended = () => { try { out.disconnect(); if (out !== g) g.disconnect(); if (node !== o) node.disconnect(); o.disconnect(); } catch (e) { } };   // release the chain as soon as the note ends
   }
 
   function noise({ dur = 0.2, type = 'bandpass', f0 = 1000, f1, q = 1, gain = 0.2, delay = 0, attack = 0.002 }) {
@@ -48,7 +50,7 @@
     s.buffer = noiseBuf; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t);
     if (f1) exp(f.frequency, f1, t + dur);
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + attack); exp(g.gain, 0.0001, t + dur);
-    s.connect(f); f.connect(g); g.connect(bus); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+    s.connect(f); f.connect(g); g.connect(bus); s.start(t, Math.random()); s.stop(t + dur + 0.05); s.onended = () => { try { g.disconnect(); f.disconnect(); s.disconnect(); } catch (e) { } };
   }
 
   // continuous hum: two detuned saws (beat = throb) through a lowpass; returns a stop(fadeTime) handle
@@ -224,5 +226,5 @@
 
   window.VG = window.VG || {};
   VG.audio = A;
-  A._k = { tone, noise, now, exp, ensure, get ctx() { return ctx; }, get bus() { return bus; }, get noiseBuf() { return noiseBuf; } };   // building blocks for theme sound sets (audio_western.js)
+  A._k = { tone, noise, now, exp, ensure, get ctx() { return ctx; }, get bus() { return bus; }, get dry() { return dry; }, lite: LITE, get noiseBuf() { return noiseBuf; } };   // building blocks for theme sound sets (audio_western.js)
 })();

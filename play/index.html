@@ -158,14 +158,102 @@
   @media (orientation: landscape) and (max-height: 520px) { .stage { aspect-ratio: auto; height: calc(100dvh - 20px); max-height: none; } header.top { padding-block: 12px 8px; } }
   @supports not (height: 100dvh) { @media (orientation: landscape) and (max-height: 520px) { .stage { height: calc(100vh - 20px); } } }
 
-  /* start menu (js/menu.js) over the stage */
-  .smenu { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 12px; background: radial-gradient(ellipse at center, rgba(6, 8, 18, .62), rgba(2, 3, 10, .88)); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+  /* ---- start menu (js/menu.js): Home -> Theme -> Loading -> Opponent, full-bleed over the live arena ---- */
+  .smenu { position: absolute; inset: 0; z-index: 20; overflow: hidden; color: var(--fg); --gold: #e8c27a; --gold-d: #8a6528; --pad-t: max(16px, env(safe-area-inset-top, 0px)); --pad-r: max(16px, env(safe-area-inset-right, 0px)); --pad-b: max(16px, env(safe-area-inset-bottom, 0px)); --pad-l: max(16px, env(safe-area-inset-left, 0px)); }
   .smenu[hidden] { display: none; }
-  .smbox { display: flex; flex-direction: column; align-items: stretch; gap: 10px; width: min(340px, 100%); text-align: center; }
-  .smtitle { font-size: clamp(26px, 6vw, 40px); font-weight: 700; letter-spacing: .04em; color: #fff; text-shadow: 0 2px 18px rgba(0, 0, 0, .7); margin-bottom: 4px; }
-  .smrow { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
-  .smbtn { padding: 13px 16px; font-size: 16px; }
-  .sminfo { font-size: 12px; color: var(--muted, #aab); margin-top: -4px; }
+  /* the arena behind the menu: dimmed and softly blurred on Home / Theme, blurred while the opponent is picked, then cleared smoothly as the match starts (a filter on the canvas only; the overlay stays sharp) */
+  #stage { transition: filter .7s ease; }
+  .stage.vg-dim #stage { filter: blur(4px) brightness(.68) saturate(1.15); }
+  .stage.vg-blur #stage { filter: blur(9px) brightness(.72) saturate(1.15); }
+  html.vg-menu-up .hud { opacity: 0; pointer-events: none; }
+  .scr { position: absolute; inset: 0; display: flex; flex-direction: column; padding: var(--pad-t) var(--pad-r) var(--pad-b) var(--pad-l); animation: scr-in .32s cubic-bezier(.2, .8, .2, 1) both; }
+  .scr[hidden] { display: none; }
+  @keyframes scr-in { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
+  .scr-home { background: radial-gradient(120% 90% at 50% 18%, rgba(70, 92, 150, .22), transparent 60%), linear-gradient(180deg, rgba(3, 4, 10, .35) 0%, rgba(3, 4, 10, .15) 40%, rgba(3, 4, 10, .82) 100%); justify-content: space-between; align-items: center; text-align: center; }
+  .scr-theme, .scr-opp { background: linear-gradient(180deg, rgba(3, 4, 10, .55), rgba(3, 4, 10, .35) 50%, rgba(3, 4, 10, .7)); }
+  .scr-load { background: radial-gradient(80% 70% at 50% 45%, #121a2e, #03040a 75%); align-items: center; justify-content: center; gap: 14px; text-align: center; }
+  .hero { margin-top: clamp(28px, 12vh, 120px); }
+  .hero-kick { font: 500 11px/1 var(--f-mono); letter-spacing: .32em; text-transform: uppercase; color: var(--gold); opacity: .9; }
+  .hero-title { margin: 14px 0 8px; font: 700 clamp(48px, 15vw, 104px)/.9 var(--f-disp); letter-spacing: .04em; text-transform: uppercase; color: #f4f6fb; text-shadow: 0 2px 0 rgba(0, 0, 0, .5), 0 10px 40px rgba(0, 0, 0, .65), 0 0 60px rgba(120, 160, 255, .2); }
+  .hero-title span { display: block; background: linear-gradient(180deg, #fff1cf, var(--gold) 55%, #b8862e); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 6px 18px rgba(0, 0, 0, .6)); }
+  .hero-sub { margin: 0; color: #c8d0e4; font-size: 15px; letter-spacing: .02em; text-shadow: 0 2px 10px rgba(0, 0, 0, .8); }
+  .hero-act { display: flex; flex-direction: column; gap: 12px; width: min(420px, 100%); margin-bottom: clamp(8px, 6vh, 64px); }
+  /* tactile buttons: a bevelled face (top highlight, darker lip underneath), a drop shadow for elevation, and a real press (the face sinks onto its lip) */
+  .tbtn { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 60px; padding: 12px 22px 14px; border-radius: 14px; cursor: pointer; font: 700 19px/1.1 var(--f-disp); letter-spacing: .06em; text-transform: uppercase; color: #eef2fb;
+    background: linear-gradient(180deg, #2a3450 0%, #1a2136 55%, #141a2b 100%); border: 1px solid rgba(190, 206, 236, .28);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 -3px 0 rgba(0, 0, 0, .35), 0 4px 0 #0a0d16, 0 10px 24px rgba(0, 0, 0, .55); transition: transform .08s ease, box-shadow .08s ease, filter .15s; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .tbtn .tb-s { font: 500 11.5px/1.2 var(--f-body); letter-spacing: .03em; text-transform: none; color: #aab4cc; }
+  .tbtn-pri { color: #24170a; background: linear-gradient(180deg, #ffe7b0 0%, var(--gold) 45%, #c58f38 100%); border-color: #ffe9b8; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), inset 0 -3px 0 rgba(120, 70, 10, .45), 0 4px 0 #6d4a16, 0 12px 28px rgba(0, 0, 0, .55), 0 0 34px rgba(232, 194, 122, .25); }
+  .tbtn-pri .tb-s { color: #5a3f17; }
+  .tbtn:hover { filter: brightness(1.06); }
+  .tbtn:active, .tbtn.press { transform: translateY(4px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), inset 0 -1px 0 rgba(0, 0, 0, .35), 0 0 0 #0a0d16, 0 4px 10px rgba(0, 0, 0, .5); }
+  .tbtn-pri:active { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), inset 0 -1px 0 rgba(120, 70, 10, .45), 0 0 0 #6d4a16, 0 4px 12px rgba(0, 0, 0, .5); }
+  .tbtn.armed { color: #fff; background: linear-gradient(180deg, #8a2630, #5e121b); border-color: #ff8a8a; }
+  .tbtn.armed .tb-s { color: #ffd3d3; }
+  .smenu :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+  .icobtn { display: inline-grid; place-items: center; width: 48px; height: 48px; flex: none; border-radius: 14px; cursor: pointer; color: #e9edf7; background: linear-gradient(180deg, rgba(42, 52, 80, .92), rgba(20, 26, 43, .92)); border: 1px solid rgba(190, 206, 236, .28); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 3px 0 #0a0d16, 0 8px 18px rgba(0, 0, 0, .45); transition: transform .08s, box-shadow .08s; touch-action: manipulation; }
+  .icobtn:active { transform: translateY(3px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), 0 0 0 #0a0d16, 0 3px 8px rgba(0, 0, 0, .4); }
+  .sm-opts { position: absolute; top: var(--pad-t); right: var(--pad-r); }
+  .scr-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+  .scr-head h3 { margin: 0; font: 700 clamp(20px, 4.6vw, 28px)/1.1 var(--f-disp); letter-spacing: .06em; text-transform: uppercase; text-shadow: 0 2px 12px rgba(0, 0, 0, .7); }
+  .cards { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; grid-auto-rows: 1fr; gap: 14px; }
+  /* theme cards: CSS-painted key art (no extra downloads) and a clear pressed / chosen state */
+  .tcard, .ocard { position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: 120px; padding: 0; overflow: hidden; text-align: left; cursor: pointer; border-radius: 18px; color: #fff; border: 1px solid rgba(255, 255, 255, .22);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 5px 0 rgba(0, 0, 0, .55), 0 16px 34px rgba(0, 0, 0, .5); transition: transform .1s ease, box-shadow .1s ease, border-color .2s; touch-action: manipulation; font: inherit; }
+  .tcard:active, .ocard:active, .tcard.chosen, .ocard.chosen { transform: translateY(4px) scale(.99); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 1px 0 rgba(0, 0, 0, .55), 0 6px 14px rgba(0, 0, 0, .5); border-color: var(--gold); }
+  .tcard.chosen::after, .ocard.chosen::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 3px var(--gold), inset 0 0 40px rgba(232, 194, 122, .35); pointer-events: none; }
+  .tc-art { position: absolute; inset: 0; overflow: hidden; }
+  .tc-stone { background: radial-gradient(60% 70% at 25% 30%, rgba(255, 170, 80, .55), transparent 60%), radial-gradient(50% 60% at 85% 25%, rgba(110, 150, 255, .45), transparent 65%), linear-gradient(160deg, #2c2f4a, #13152a 55%, #07080f); }
+  .tc-stone .tc-art { background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .05) 0 1px, transparent 1px 44px), repeating-linear-gradient(0deg, rgba(0, 0, 0, .18) 0 1px, transparent 1px 30px); }
+  .tc-west { background: radial-gradient(70% 60% at 70% 30%, rgba(255, 196, 92, .85), transparent 60%), linear-gradient(180deg, #f08a3a 0%, #b94a2a 38%, #4a1e22 70%, #1b0c10 100%); }
+  .tc-west .tc-art::before { content: ""; position: absolute; left: -5%; right: -5%; bottom: 0; height: 52%; background: linear-gradient(180deg, #3a1714, #170809); clip-path: polygon(0 40%, 12% 22%, 22% 30%, 30% 8%, 44% 14%, 52% 0, 63% 18%, 74% 10%, 86% 26%, 100% 16%, 100% 100%, 0 100%); }
+  .tc-sun { position: absolute; width: 34%; aspect-ratio: 1; right: 16%; top: 10%; border-radius: 50%; background: radial-gradient(circle, #fff3c4, #ffc35a 55%, rgba(255, 160, 60, 0) 72%); }
+  .tc-g { position: absolute; font-style: normal; line-height: 1; color: rgba(255, 255, 255, .16); text-shadow: 0 6px 22px rgba(0, 0, 0, .55); }
+  .tc-g.g1 { font-size: 82px; left: 6%; bottom: 30%; } .tc-g.g2 { font-size: 120px; left: 36%; bottom: 22%; color: rgba(255, 255, 255, .22); } .tc-g.g3 { font-size: 74px; right: 7%; bottom: 32%; }
+  .tc-west .tc-g { color: rgba(30, 10, 8, .55); text-shadow: 0 0 22px rgba(255, 190, 110, .35); }
+  .tc-body { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 16px 18px 16px; background: linear-gradient(180deg, transparent, rgba(0, 0, 0, .72) 45%); }
+  .tc-body b, .ocard b { font: 700 clamp(20px, 5vw, 26px)/1.05 var(--f-disp); letter-spacing: .05em; text-transform: uppercase; }
+  .tc-body span, .ocard > span { font-size: 13.5px; color: #e3e8f4; }
+  .tc-body em { font: 500 11px/1.2 var(--f-mono); font-style: normal; letter-spacing: .1em; text-transform: uppercase; color: var(--gold); margin-top: 2px; }
+  .ocard { justify-content: center; gap: 6px; padding: 18px 20px; background: linear-gradient(180deg, rgba(42, 52, 80, .86), rgba(14, 18, 30, .9)); }
+  .ocard[data-v="cpu"] { background: radial-gradient(90% 80% at 100% 0, rgba(255, 58, 82, .3), transparent 60%), linear-gradient(180deg, rgba(42, 52, 80, .88), rgba(14, 18, 30, .92)); }
+  .ocard[data-v="duo"] { background: radial-gradient(90% 80% at 100% 0, rgba(59, 185, 255, .3), transparent 60%), linear-gradient(180deg, rgba(42, 52, 80, .88), rgba(14, 18, 30, .92)); }
+  .oc-tag { font: 500 10.5px/1 var(--f-mono) !important; letter-spacing: .2em; text-transform: uppercase; color: var(--gold) !important; }
+  .oc-bar { display: block; height: 6px; margin-top: 6px; border-radius: 4px; background: rgba(255, 255, 255, .12); overflow: hidden; } .oc-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--gold), #fff1cf); }
+  /* loading: a compositor-only spinner (keeps turning while the main thread builds the arena) and a stepped bar */
+  .ld-ring { width: 74px; height: 74px; border-radius: 50%; position: relative; background: conic-gradient(from 0deg, transparent 0 55%, var(--gold) 100%); -webkit-mask: radial-gradient(circle, transparent 58%, #000 60%); mask: radial-gradient(circle, transparent 58%, #000 60%); animation: ld-spin 1s linear infinite; will-change: transform; }
+  @keyframes ld-spin { to { transform: rotate(360deg); } }
+  .ld-name { font: 700 clamp(24px, 6vw, 34px)/1.1 var(--f-disp); letter-spacing: .08em; text-transform: uppercase; margin-top: 8px; }
+  .ld-stat { font: 500 12px/1.3 var(--f-mono); letter-spacing: .16em; text-transform: uppercase; color: #aeb8cf; min-height: 16px; }
+  .ld-bar { width: min(320px, 70vw); height: 6px; border-radius: 4px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+  .ld-bar i { display: block; height: 100%; width: 100%; transform-origin: 0 50%; transform: scaleX(0); background: linear-gradient(90deg, var(--gold), #fff1cf); transition: transform .35s ease; }
+  /* options: a sheet over Home */
+  .sheet { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; padding: var(--pad-t) var(--pad-r) var(--pad-b) var(--pad-l); background: rgba(2, 3, 8, .62); animation: scr-in .25s ease both; }
+  .sheet[hidden] { display: none; }
+  .sheet-box { width: min(520px, 100%); max-height: 100%; overflow-y: auto; padding: 16px 18px 18px; border-radius: 18px; background: linear-gradient(180deg, #1b2235, #0e1220); border: 1px solid rgba(190, 206, 236, .26); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 24px 60px rgba(0, 0, 0, .65); }
+  .sheet-box .scr-head { justify-content: space-between; }
+  .oprow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px 0; border-top: 1px solid rgba(190, 206, 236, .12); flex-wrap: wrap; }
+  .oprow > span { font-weight: 600; } .oprow small { display: block; font-weight: 400; color: var(--mut); font-size: 12px; }
+  .tog, .tbtn-s { min-height: 44px; min-width: 76px; padding: 8px 16px; border-radius: 12px; cursor: pointer; font: 600 14px var(--f-body); color: #e9edf7; background: linear-gradient(180deg, #2a3450, #161c2e); border: 1px solid rgba(190, 206, 236, .28); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 3px 0 #0a0d16; touch-action: manipulation; }
+  .tog:active, .tbtn-s:active { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 1px 0 #0a0d16; }
+  .tog[aria-pressed="true"] { color: #24170a; background: linear-gradient(180deg, #ffe7b0, var(--gold) 50%, #c58f38); border-color: #ffe9b8; }
+  .tbtn-s.armed { background: linear-gradient(180deg, #8a2630, #5e121b); border-color: #ff8a8a; }
+  .oprow .seg button { min-height: 44px; }
+  /* landscape: title on the left, actions on the right; cards side by side */
+  @media (orientation: landscape) {
+    .scr-home { flex-direction: row; align-items: center; justify-content: space-between; text-align: left; padding-left: max(5vw, var(--pad-l)); padding-right: max(5vw, var(--pad-r)); background: radial-gradient(90% 120% at 20% 40%, rgba(70, 92, 150, .2), transparent 60%), linear-gradient(90deg, rgba(3, 4, 10, .72) 0%, rgba(3, 4, 10, .2) 50%, rgba(3, 4, 10, .78) 100%); }
+    .hero { margin: 0; } .hero-title { font-size: clamp(44px, 9vw, 104px); }
+    .hero-act { width: min(380px, 42vw); margin: 0; }
+    .cards { grid-template-columns: 1fr 1fr; grid-auto-rows: auto; align-content: stretch; }
+    .scr-theme .cards, .scr-opp .cards { grid-template-rows: 1fr; }
+  }
+  @media (max-height: 430px) {
+    .hero-title { font-size: clamp(40px, 8vw, 72px); margin: 10px 0 6px; } .hero-sub { font-size: 13px; }
+    .tbtn { min-height: 52px; padding: 9px 18px 11px; font-size: 17px; } .hero-act { gap: 10px; }
+    .scr-head { margin-bottom: 10px; } .icobtn { width: 44px; height: 44px; }
+    .tc-body { padding: 10px 14px 12px; } .tc-g.g2 { font-size: 92px; } .tc-g.g1, .tc-g.g3 { font-size: 60px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .scr, .sheet { animation: none; } .ld-ring { animation-duration: 3s; } #stage { transition: none; } }
   /* app / phone play mode: js/mobile.js sets html.vg-play on touch devices and in the Android app while the start menu or a game is up. The stage fills the screen and the controls float over it. */
   html.vg-play, html.vg-play body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   html.vg-play #app { max-width: none; margin: 0; padding: 0; }
@@ -173,16 +261,16 @@
   html.vg-play .stage { position: fixed; inset: 0; z-index: 1; width: auto; max-width: none; height: auto; max-height: none; aspect-ratio: auto; margin: 0; border: 0; border-radius: 0; }
   html.vg-play .hud { left: max(10px, env(safe-area-inset-left, 0px)); right: auto; top: max(8px, env(safe-area-inset-top, 0px)); }
   html.vg-play .hud .chip.live, html.vg-play #modeLbl { display: none; }
+  html.vg-play .chip, html.vg-play .gstatus, html.vg-play .grow .btn { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(4, 6, 12, .8); }   /* no backdrop-filter over the live WebGL canvas on phones: it re-samples the frame under each chip every frame */
   html.vg-play #gamePanel { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
   html.vg-play .gopp, html.vg-play .ghint, html.vg-play .glegend, html.vg-play .gcols, html.vg-play .grow .lbl { display: none !important; }
   html.vg-play .gtop { display: contents; }
   html.vg-play .gstatus { position: fixed; z-index: 10; top: max(8px, env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); max-width: 46vw; margin: 0; padding: 7px 16px; border-radius: 999px; background: rgba(4, 6, 12, .66); border: 1px solid var(--line2); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+  @media (orientation: portrait) { html.vg-play .gstatus { top: calc(max(8px, env(safe-area-inset-top, 0px)) + 46px); max-width: 86vw; } }   /* (a phone browser that could not lock landscape: the status sits under the HUD chips) */
   html.vg-play .grow { position: fixed; z-index: 10; right: max(10px, env(safe-area-inset-right, 0px)); top: 50%; transform: translateY(-50%); flex-direction: column; align-items: stretch; gap: 8px; }
   html.vg-play .grow .btn { min-width: 92px; background: rgba(4, 6, 12, .72); }
   html.vg-play #gBanner { position: fixed; z-index: 15; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, 90vw); margin: 0; }
   html.vg-play #gPromo { position: fixed; z-index: 30; border-radius: 0; }
-  html.vg-play .smenu { overflow-y: auto; align-items: safe center; padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
-  @media (max-height: 480px) { .smbox { gap: 6px; } .smtitle { font-size: 24px; margin-bottom: 0; } .smbtn { padding: 9px 14px; } html.touch .smenu .seg button { min-height: 38px; padding-top: 8px; padding-bottom: 8px; } }
   /* store build: only the game is left on the page (config.js: showcase false) */
   html.vg-final #modeBar, html.vg-final #themeBar, html.vg-final #showConsole, html.vg-final #specBlock, html.vg-final section.block, html.vg-final footer, html.vg-final header.top .kicker, html.vg-final header.top .lede, html.vg-final header.top .legend { display: none !important; }
 </style>
@@ -199,14 +287,50 @@
     <canvas id="stage" aria-label="Animated chess arena: a stone chessboard in a torchlit medieval chamber"></canvas>
     <div class="hud"><span class="chip lv" id="lvChip" hidden></span><span class="chip live"><i></i>Live arena</span><span class="chip" id="modeLbl">Full board · drag to orbit</span><span class="chip" id="fpsChip" hidden></span></div>
     <div class="loading" id="loading">Forging pieces…</div>
-    <div class="smenu" id="startMenu" hidden role="dialog" aria-label="Start menu">
-      <div class="smbox">
-        <div class="smtitle">Void Gambit</div>
-        <div class="smrow"><span class="lbl">Theme</span><div class="seg" role="group" aria-label="Theme for a new game" id="smTheme"><button data-v="stone" aria-pressed="true">Arcane Citadel</button><button data-v="western" aria-pressed="false">Amber Canyon</button></div></div>
-        <div class="smrow"><span class="lbl">Opponent</span><div class="seg" role="group" aria-label="Opponent for a new game" id="smMode"><button data-v="cpu" aria-pressed="true">vs CPU</button><button data-v="duo" aria-pressed="false">2 players</button></div></div>
-        <button class="btn primary smbtn" id="smContinue" hidden>Continue</button><div class="sminfo" id="smInfo" hidden></div>
-        <button class="btn primary smbtn" id="smNew">New game</button>
-        <button class="btn smbtn" id="smShow" hidden>Showcase</button>
+    <!-- start menu (js/menu.js): Home -> Theme select -> Loading -> Opponent select (over the loaded arena, blurred) -> match. Options is a sheet over Home. -->
+    <div class="smenu" id="startMenu" hidden role="dialog" aria-modal="true" aria-label="Void Gambit menu">
+      <section class="scr scr-home" id="scHome">
+        <button class="icobtn sm-opts" id="smOpts" type="button" aria-label="Options" title="Options"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6a.5.5 0 0 0 .1-.6l-1.9-3.3a.5.5 0 0 0-.6-.2l-2.4 1a7.3 7.3 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-3.8a.5.5 0 0 0-.5.4l-.4 2.6a7.3 7.3 0 0 0-1.7 1l-2.4-1a.5.5 0 0 0-.6.2L2.5 8.8a.5.5 0 0 0 .1.6l2 1.6a7.5 7.5 0 0 0 0 2l-2 1.6a.5.5 0 0 0-.1.6l1.9 3.3c.1.2.4.3.6.2l2.4-1a7.3 7.3 0 0 0 1.7 1l.4 2.6c0 .2.3.4.5.4h3.8c.2 0 .5-.2.5-.4l.4-2.6a7.3 7.3 0 0 0 1.7-1l2.4 1c.2.1.5 0 .6-.2l1.9-3.3a.5.5 0 0 0-.1-.6zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
+        <div class="hero">
+          <div class="hero-kick">3D chess · living statues</div>
+          <h2 class="hero-title">Void <span>Gambit</span></h2>
+          <p class="hero-sub">Every capture is a duel.</p>
+        </div>
+        <div class="hero-act">
+          <button class="tbtn tbtn-pri" id="smContinue" type="button" hidden><span class="tb-l">Continue game</span><span class="tb-s" id="smInfo"></span></button>
+          <button class="tbtn" id="smNew" type="button"><span class="tb-l" id="smNewL">New game</span><span class="tb-s" id="smNewS">Choose an arena and an opponent</span></button>
+        </div>
+      </section>
+      <section class="scr scr-theme" id="scTheme" hidden aria-label="Choose your arena">
+        <header class="scr-head"><button class="icobtn" type="button" data-back="home" aria-label="Back"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></svg></button><h3>Choose your arena</h3></header>
+        <div class="cards" id="smThemes">
+          <button class="tcard tc-stone" type="button" data-v="stone"><span class="tc-art" aria-hidden="true"><i class="tc-g g1">&#9820;</i><i class="tc-g g2">&#9818;</i><i class="tc-g g3">&#9822;</i></span><span class="tc-body"><b>Arcane Citadel</b><span>Stone statues in a torchlit chamber</span><em>Lumen marble vs Umbra basalt</em></span></button>
+          <button class="tcard tc-west" type="button" data-v="western"><span class="tc-art" aria-hidden="true"><i class="tc-sun"></i><i class="tc-g g1">&#9820;</i><i class="tc-g g2">&#9818;</i><i class="tc-g g3">&#9822;</i></span><span class="tc-body"><b>Amber Canyon</b><span>A frontier showdown at sunset</span><em>Swordsmen vs gunmen</em></span></button>
+        </div>
+      </section>
+      <section class="scr scr-load" id="scLoad" hidden aria-live="polite" aria-label="Loading">
+        <div class="ld-ring" aria-hidden="true"></div>
+        <div class="ld-name" id="ldName"></div>
+        <div class="ld-stat" id="ldStat">Analyzing arena…</div>
+        <div class="ld-bar" aria-hidden="true"><i id="ldBar"></i></div>
+      </section>
+      <section class="scr scr-opp" id="scOpp" hidden aria-label="Choose your opponent">
+        <header class="scr-head"><button class="icobtn" type="button" data-back="theme" aria-label="Back"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></svg></button><h3>Choose your opponent</h3></header>
+        <div class="cards" id="smOpp">
+          <button class="ocard" type="button" data-v="cpu"><span class="oc-tag">Campaign</span><b>CPU</b><span id="ocCpu"></span><span class="oc-bar" aria-hidden="true"><i id="ocBar"></i></span></button>
+          <button class="ocard" type="button" data-v="duo"><span class="oc-tag">Pass and play</span><b>Multiplayer</b><span>Two players on this device</span></button>
+        </div>
+      </section>
+      <div class="sheet" id="scOpts" hidden role="dialog" aria-label="Options">
+        <div class="sheet-box">
+          <header class="scr-head"><h3>Options</h3><button class="icobtn" type="button" id="opClose" aria-label="Close options"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+          <div class="oprow"><span>Sound</span><button class="tog" type="button" id="opSound" aria-pressed="false">Off</button></div>
+          <div class="oprow"><span>Voice lines <small>Amber Canyon</small></span><button class="tog" type="button" id="opVox" aria-pressed="true">On</button></div>
+          <div class="oprow"><span>Frame rate</span><div class="seg" role="group" aria-label="Frame rate" id="opFps"><button type="button" data-v="auto">Auto</button><button type="button" data-v="30">30</button><button type="button" data-v="60">60</button><button type="button" data-v="90">90</button></div></div>
+          <div class="oprow"><span>Quality</span><div class="seg" role="group" aria-label="Quality" id="opQ"><button type="button" data-v="auto">Auto</button><button type="button" data-v="low">Low</button><button type="button" data-v="balanced">Mid</button><button type="button" data-v="high">High</button></div></div>
+          <div class="oprow"><span>Campaign <small id="opLvl"></small></span><button class="tbtn-s" type="button" id="opReset">Reset progress</button></div>
+          <div class="oprow" id="opShowRow" hidden><span>Showcase <small>test builds</small></span><button class="tbtn-s" type="button" id="opShow">Open</button></div>
+        </div>
       </div>
     </div>
   </div>
@@ -304,7 +428,7 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/SkeletonUtils.js"></script>
 <!-- every local script is an ES module so they load in this order: audio, stone statues (js/statues.js), scene, sequencer, stone shatter (js/shatter_fx.js), choreography (moves.js), info, then boot -->
-<script src="mobile.js?v=4"></script><script type="module" src="audio.js?v=99"></script><script type="module" src="audio_stone.js?v=1"></script><script type="module" src="audio_western.js?v=116"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=8"></script><script src="gfx.js?v=1"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=102"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=119"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/campaign.js?v=2"></script><script type="module" src="js/savegame.js?v=1"></script><script type="module" src="js/game.js?v=101"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/themes.js?v=103"></script><script type="module" src="js/menu.js?v=2"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=4"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
+<script src="mobile.js?v=4"></script><script type="module" src="audio.js?v=100"></script><script type="module" src="audio_stone.js?v=1"></script><script type="module" src="audio_western.js?v=118"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=8"></script><script src="gfx.js?v=2"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=105"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=119"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/campaign.js?v=2"></script><script type="module" src="js/savegame.js?v=1"></script><script type="module" src="js/game.js?v=102"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/themes.js?v=103"></script><script type="module" src="js/menu.js?v=3"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=4"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
 <script>
 (function () {
   const TYPES = ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn'];

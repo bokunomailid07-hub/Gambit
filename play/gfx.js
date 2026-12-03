@@ -20,7 +20,7 @@
   const forcedHz = +qs.get('hz') || 0;
 
   let hz = forcedHz || 0, ring = new Float64Array(N), rn = 0, ri = 0, sinceCalc = 0, tPrev = 0, phase = 0;
-  let idx = 0, bad = 0, goodMs = 0, raisedAt = -1e9, raiseWait = 8, lastAcc = 0, win = [], base = 1.5, parts = null, meter = { t0: 0, n: 0, fps: 0 };
+  let idleMs = 0, idleLast = 0, idx = 0, bad = 0, goodMs = 0, raisedAt = -1e9, raiseWait = 8, lastAcc = 0, win = [], base = 1.5, parts = null, meter = { t0: 0, n: 0, fps: 0 };
   const ui = { fps: null, q: null, note: null, chip: null, lastChip: '', lastNote: '' };
 
   const snap = ms => { const h = 1000 / ms; let best = 0, d = 1e9; RATES.forEach(r => { const e = Math.abs(r - h); if (e < d) { d = e; best = r; } }); return d / best < .06 ? best : Math.round(h); };
@@ -54,6 +54,8 @@
   function gate(ts) {
     if (tPrev) { const d = ts - tPrev; if (d > 2.5 && d < 50) { ring[ri] = d; ri = (ri + 1) % N; if (rn < N) rn++; if (++sinceCalc >= 30 && rn >= 20) { sinceCalc = 0; estimate(); } } }
     tPrev = ts;
+    // idle(f): a menu covers the arena (dimmed / blurred), so draw only about f frames a second; the governor and the fps meter sit out, so the slow menu frames never lower the match's resolution
+    if (idleMs) { if (ts - idleLast < idleMs - 2) return false; idleLast = ts; lastAcc = 0; win.length = 0; meter.t0 = 0; meter.n = 0; return true; }
     const k = step(); if (k > 1 && ++phase < k) return false; phase = 0;
     if (lastAcc) { win.push(Math.min(ts - lastAcc, 100)); if (win.length >= WIN) { evalWindow(); win.length = 0; } } lastAcc = ts;
     if (!meter.t0) meter.t0 = ts; meter.n++; if (ts - meter.t0 >= 1000) { meter.fps = meter.n * 1000 / (ts - meter.t0); meter.t0 = ts; meter.n = 0; syncUi(); }
@@ -84,6 +86,8 @@
 
   VG.gfx = {
     gate, set, apply,
+    idle(f) { idleMs = f > 0 ? 1000 / f : 0; idleLast = 0; phase = 0; win.length = 0; lastAcc = 0; },   // js/menu.js: 12 while a menu screen is up, 0 (off) for the match
+    get idleFps() { return idleMs ? 1000 / idleMs : 0; },
     // scene3d.js hands over the renderer parts and the stage's default pixel-ratio cap; ThemeRuntime changes the cap per theme through setBase()
     attach(p, baseCap) { parts = p; base = baseCap || base; return apply(); },
     setBase(cap) { base = cap; return apply(); },
