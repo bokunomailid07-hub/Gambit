@@ -2,8 +2,8 @@
    Online: every request goes to the network first and the fresh copy is stored, so a new deploy is picked up on the next load.
    Offline / slow network (> 5 s): the last stored copy is served, so an installed game still opens. The scope is the folder this file sits in
    (a relative registration keeps it working under a GitHub Pages sub-path such as /Gambit/play/). Bump CACHE to drop every stored copy. */
-const CACHE = 'void-gambit-pwa-v1';
-const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'void-gambit-pwa-v3';
+const CORE = ['./', 'index.html', 'manifest.webmanifest?v=3', 'icons/icon-192.png?v=3', 'icons/icon-512.png?v=3', 'icons/icon-512-maskable.png?v=3', 'icons/apple-touch-icon.png?v=3', 'icons/favicon.png?v=3'];
 const SLOW_MS = 5000;
 
 self.addEventListener('install', e => {

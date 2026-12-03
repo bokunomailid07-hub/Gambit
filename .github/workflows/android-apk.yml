@@ -61,6 +61,14 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Install the launcher icons (from app_icon_source.png via tools/make_app_icons.py)
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          cp -r android-res/res/. android/app/src/main/res/
+          grep -q "ic_launcher_foreground" android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          ls android/app/src/main/res/mipmap-xxxhdpi
+
       - name: Set version
         working-directory: mobile/android
         run: |
