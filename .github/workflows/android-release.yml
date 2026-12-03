@@ -6,6 +6,7 @@ name: Android release
 #                               the version), the build still runs and is attached to the run as an artifact, but no release is published.
 #  - Push a tag like v1.0.0  -> builds the APK and AAB and publishes both as a GitHub Release.
 #  - Run it by hand (Actions tab -> Android release -> Run workflow) -> builds both and attaches them to the run as an artifact.
+#                               Tick "final" for the store build: the showcase page is hidden and only the game remains. Everything else is a test build.
 # Signing: add the repository secrets below to sign with your own key. Without them the job signs with a throwaway key.
 #   ANDROID_KEYSTORE_BASE64   base64 of your .jks keystore file
 #   ANDROID_KEYSTORE_PASSWORD keystore password
@@ -17,6 +18,11 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      final:
+        description: 'Store build: hide the showcase page (only the game: start menu, Continue / New game). Leave off for test builds.'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -63,6 +69,11 @@ jobs:
             curl -fsSL "$url" -o "www/vendor/$rel"
           done
           sed -i "s#${BASE}#vendor/#g" www/index.html
+          # a store build ships the game only: config.js tells the page to hide the showcase (merges to main and tags stay test builds)
+          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.final }}" = "true" ]; then
+            sed -i 's/showcase: true/showcase: false/' www/config.js
+            grep -q 'showcase: false' www/config.js || { echo "config.js was not switched to the store build"; exit 1; }
+          fi
           if grep -q "cdn.jsdelivr.net" www/index.html; then echo "unbundled CDN reference left in index.html"; exit 1; fi
           find www/vendor -type f | sort
 

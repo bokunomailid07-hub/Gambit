@@ -10,7 +10,7 @@ A 3D chess game played by articulated stone statues in a torchlit underground ch
 
 1. Merge a pull request into `main` (with `version` bumped in `mobile/package.json`). The **Android release** workflow builds the APK and App Bundle, creates the `v<version>` tag and publishes both under *Releases*. A release signed with the throwaway key is marked *pre-release*.
    Pushing a tag such as `v1.0.0` by hand also works.
-2. Or run it by hand: *Actions → Android release → Run workflow*. The APK is attached to the run as an artifact.
+2. Or run it by hand: *Actions → Android release → Run workflow*. The APK and AAB are attached to the run as an artifact. Tick **final** for the store build, which hides the showcase page and leaves only the game.
 
 ### Signing
 
@@ -22,9 +22,13 @@ The workflow downloads Three.js at build time and bundles it, so the installed a
 
 The game opens as **Player (White) vs CPU (Black)**; switch to **2 players** for hot-seat. The campaign has 25 levels, saved in the browser: Level *n* plays CPU Level *n* + 2, so Level 1 meets CPU Level 3 and Level 25 meets CPU Level 27. A win promotes you, a loss or draw replays the level, and beating Level 25 earns the Grandmaster / Champion banner. **Reset progress** (two clicks) starts again at Level 1. The CPU searches in a Web Worker so the page never freezes. Run `node tools/test_cpu.js`, `node tools/test_campaign.js` and `node tools/test_captions.js` for the logic tests.
 
+## Start menu, saving and themes
+
+The game opens on a menu: **Continue** (only when a game is saved), **New game**, and the theme for a new game (Arcane Citadel or Amber Canyon). A game in progress is saved after every move, so you can close the app and pick it up later. The theme cannot be changed in the middle of a game; open **Menu** (the game stays saved) to change it. Abandoning a game in progress takes two taps. The web version and test APKs also show the **Showcase** page (every piece's move and kill animation); a store build, made with *Actions → Android release → Run workflow → final*, hides it.
+
 ## Controls
 
-Choose **Play chess**, click one of your pieces, then click a lit square. Drag to orbit the camera.
+Choose **New game** (or **Continue**), click one of your pieces, then click a lit square. Drag to orbit the camera.
 
 ## Play on a phone
 

@@ -17,7 +17,7 @@
     // a checkmated king falls in the style of the active theme
     defeat(a, o) { return cur === 'western' && VG.WM ? VG.WM.defeat(a, o) : VG.SFX.shatter(a, o); },
     async set(id) {
-      if (changing || id === cur || !LIST[id] || !ctx) return; changing = true;
+      if (changing || id === cur || !LIST[id] || !ctx || (VG.game && VG.game.locked)) return; changing = true;   // the theme cannot change in the middle of a game (open the menu first)
       try {
         while (VG.scene.busy || (VG.game && VG.game.busy)) await new Promise(r => setTimeout(r, 100));   // never swap in the middle of an animation
         const was = cur, RT = VG.ThemeRuntime;
@@ -38,9 +38,11 @@
   function ui() {
     const T0 = LIST[cur], k = document.querySelector('.kicker'); if (k) k.textContent = T0.kicker; const cv = $('stage'); if (cv) cv.setAttribute('aria-label', T0.aria);
     const tg = document.querySelectorAll('.legend .tag'); if (tg[0]) tg[0].lastChild.textContent = T0.tags[0]; if (tg[1]) tg[1].lastChild.textContent = T0.tags[1];
-    [['tStone', 'stone'], ['tWest', 'western']].forEach(([b, id]) => { const e = $(b); if (e) e.setAttribute('aria-pressed', String(cur === id)); });
+    const locked = !!(VG.game && VG.game.locked);
+    [['tStone', 'stone'], ['tWest', 'western']].forEach(([b, id]) => { const e = $(b); if (e) { e.setAttribute('aria-pressed', String(cur === id)); e.disabled = locked; e.title = locked ? 'The theme cannot be changed in the middle of a game. Open the menu to change it.' : ''; } });
+    document.querySelectorAll('#smTheme button').forEach(e => e.setAttribute('aria-pressed', String(e.dataset.v === cur)));
     const mv = $('gMovesLbl'); document.documentElement.setAttribute('data-vg-theme', cur);
   }
-  function init() { const a = $('tStone'), b = $('tWest'); if (a) a.onclick = () => TH.set('stone'); if (b) b.onclick = () => TH.set('western'); ui(); }
+  function init() { const a = $('tStone'), b = $('tWest'); if (a) a.onclick = () => TH.set('stone'); if (b) b.onclick = () => TH.set('western'); document.addEventListener('vg-lock', ui); ui(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
