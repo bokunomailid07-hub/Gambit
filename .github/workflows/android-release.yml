@@ -93,12 +93,12 @@ jobs:
           grep -q "ic_launcher_foreground" android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
           ls android/app/src/main/res/mipmap-xxxhdpi
 
-      - name: Install the activity that requests the display's highest refresh rate (90 / 120 Hz)
+      - name: Install the game activity (full screen, landscape lock plugin, 90 / 120 Hz)
         working-directory: mobile
         run: |
           set -euo pipefail
-          DEST=android/app/src/main/java/com/voidgambit/app/MainActivity.java
-          if [ -f "$DEST" ]; then cp android-src/MainActivity.java "$DEST"; else echo "::warning::$DEST not found - the app will run at the system's default refresh rate"; fi
+          DIR=android/app/src/main/java/com/voidgambit/app
+          if [ -f "$DIR/MainActivity.java" ]; then cp android-src/MainActivity.java android-src/VGNative.java "$DIR/"; else echo "::error::$DIR/MainActivity.java not found - the app would not run full screen or lock landscape"; exit 1; fi
 
       - name: Work out the version and whether to publish a release
         run: |
