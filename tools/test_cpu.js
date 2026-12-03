@@ -95,7 +95,7 @@ function match(strong, weak, games, scale) { let pts = 0; for (let g = 0; g < ga
 t('strength ordering: L10 > L3 and L20 > L10 (6 games each, budgets x0.15)', () => {
   const a = match(10, 3, 6, .15), b = match(20, 10, 6, .15); console.log('     L10 vs L3: ' + a.toFixed(2) + '   L20 vs L10: ' + b.toFixed(2)); assert.ok(a >= .75, 'L10 vs L3 ' + a); assert.ok(b >= .6, 'L20 vs L10 ' + b);
 });
-if (SLOW) t('strength ladder (--slow): L3<L8<L14<L20<L26<L32, 10 games per step, budgets x0.1', () => {
-  [[8, 3], [14, 8], [20, 14], [26, 20], [32, 26]].forEach(([s, w]) => { const r = match(s, w, 10, .1); console.log('     L' + s + ' vs L' + w + ': ' + r.toFixed(2)); assert.ok(r >= .55, 'L' + s + ' vs L' + w + ' ' + r); });
+if (SLOW) t('strength ladder (--slow): L3<L8<L14<L20<L26, 10 games per step, budgets x0.1', () => {
+  [[8, 3], [14, 8], [20, 14], [26, 20]].forEach(([s, w]) => { const r = match(s, w, 10, .1); console.log('     L' + s + ' vs L' + w + ': ' + r.toFixed(2)); assert.ok(r >= .55, 'L' + s + ' vs L' + w + ' ' + r); });
 });
 console.log('\n' + pass + ' tests passed');

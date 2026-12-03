@@ -1,4 +1,4 @@
-/* Void Gambit - play a real game of chess on the 3D board. The default is Player (White) vs CPU (Black) in the 30-level campaign (js/campaign.js: Player Level n faces CPU Level n + 2, js/cpu_engine.js);
+/* Void Gambit - play a real game of chess on the 3D board. The default is Player (White) vs CPU (Black) in the 25-level campaign (js/campaign.js: Player Level n faces CPU Level n + 2, js/cpu_engine.js);
    "2 players" is the hot-seat mode. Click one of your pieces to see where it may go, click a highlighted square to play the move:
    the statues then perform their own move / kill choreography. All rules come from js/chess_rules.js (VG.chess); nothing illegal can be played.
    Highlights: gold = selected piece, amber = legal move, crimson = capture, pulsing red = king in check, faint gold = last move. */

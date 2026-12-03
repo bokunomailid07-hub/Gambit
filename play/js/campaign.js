@@ -1,10 +1,10 @@
-/* Void Gambit - the 30-level campaign (VG.campaign), pure logic with no DOM so tools/test_campaign.js can run it in Node.
-   Player Level n (1..30) always faces CPU Level n + 2 (3..32). Progress is stored in localStorage ('vg-campaign'): the level you are on, whether Level 30 has been beaten, and win / loss / draw counts.
-     win  at n < 30  -> level n + 1 (promotion)        win at 30 -> stays at 30, "Level 30 Mastered" (Grandmaster / Champion) the first time, replayable
+/* Void Gambit - the 25-level campaign (VG.campaign), pure logic with no DOM so tools/test_campaign.js can run it in Node.
+   Player Level n (1..25) always faces CPU Level n + 2 (3..27). Progress is stored in localStorage ('vg-campaign'): the level you are on, whether Level 25 has been beaten, and win / loss / draw counts.
+     win  at n < 25  -> level n + 1 (promotion)        win at 25 -> stays at 25, "Level 25 Mastered" (Grandmaster / Champion) the first time, replayable
      loss or draw    -> stay at n and retry the same CPU level
    create(storage) takes any object with getItem / setItem (the tests pass a fake), so a broken or blocked localStorage just means progress is not remembered. */
 (function (root) {
-  const VG = root.VG = root.VG || {}, KEY = 'vg-campaign', MAX = 30, OFFSET = 2;
+  const VG = root.VG = root.VG || {}, KEY = 'vg-campaign', MAX = 25, OFFSET = 2;
   const clampLevel = n => Math.min(MAX, Math.max(1, Math.floor(+n) || 1)), count = n => Math.max(0, Math.floor(+n) || 0);
   const fresh = () => ({ level: 1, mastered: false, wins: 0, losses: 0, draws: 0 });
 
