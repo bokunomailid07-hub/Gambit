@@ -181,6 +181,37 @@ def empress(cen, nrm, part, P=None, mirrored=True):
     return mirror(cen, lab) if mirrored else lab
 
 
+def bishop(cen, nrm, part, P=None, mirrored=True):
+    """Entropy Weaver (black bishop) zones. Same frame as strider(); body H = 1.7, 1.9 with the mitre and horns. The sculpt is symmetric (one half mirrored in cx_pipeline), so labels are a function of |x|, height,
+    part and normal. Obsidian armour; RUBBER (matte deep violet) for the cape and the robe's front panel; SUIT on the neck and the underside of the arms; EMI (kept dim: the bake / material gain does the rest) for
+    the mitre's eye slit, the two visor eyes and a few analytic magenta edge lines (scarf, sternum, robe piping, forearm vambraces, pauldron edges). Measured on the front view: 1 px = 2.16 mm."""
+    p = dict(SLIT_Z0=1.60, SLIT_Z1=1.80, SLIT_W=.0055, EYE_Z=1.52, EYE_AXC=.034, EYE_L=.024, EYE_T=.0055, EYE_SL=.4, ELBOW=(.30, 1.13), ELBOW_R=.04, VEIN_W=.0026)
+    if P: p.update(P)
+    z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]; nu = nrm[:, 2]
+    lab = np.full(len(cen), ARM, np.int8)
+    is_ = (lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])) if np.asarray(part).dtype.kind in 'iu' else (lambda *ns: np.isin(part, ns))
+    arms = ('u', 'f')
+    lab[is_('neck')] = SUIT
+    lab[is_(*arms) & (nu < -.55)] = SUIT                                                                                   # underside of the arms
+    ex, ez = p['ELBOW']; lab[is_(*arms) & ((ax - ex) ** 2 + (z - ez) ** 2 < p['ELBOW_R'] ** 2)] = SUIT                      # elbow joints
+    lab[is_('cape')] = RUBBER                                                                                              # the mantle: matte deep violet
+    lab[is_('hips', 't', 'k') & (nf > .2) & (ax < .11) & (z > .22) & (z < .80)] = RUBBER                                    # the robe's front panel
+    head = is_('head')
+    lab[head & (nf > .15) & (ax < p['SLIT_W']) & (z > p['SLIT_Z0']) & (z < p['SLIT_Z1'])] = EMI                              # the mitre's vertical eye slit
+    u = ax - p['EYE_AXC']; half = p['EYE_T'] * np.sqrt(np.clip(1 - (u / p['EYE_L']) ** 2, 0, 1)) + .001
+    lab[head & (nf > .25) & (np.abs(u) < p['EYE_L']) & (np.abs(z - (p['EYE_Z'] + p['EYE_SL'] * u)) < half)] = EMI           # visor eyes
+    seg = lambda x0, z0, x1, z1, w: (lambda dx, dz, L2: np.hypot(ax - (x0 + dx * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1)), z - (z0 + dz * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1))) < w)(x1 - x0, z1 - z0, (x1 - x0) ** 2 + (z1 - z0) ** 2)
+    vein = np.zeros(len(cen), bool); W = p['VEIN_W']; front = nf > .2; tor = is_('chest', 'spine', 'hips')
+    vein |= tor & (ax < W * .8) & (z > 1.00) & (z < 1.16) & front                                                            # sternum line
+    vein |= tor & seg(.0, 1.26, .10, 1.36, W) & front; vein |= tor & seg(.0, 1.20, .12, 1.30, W * 1.2) & front              # scarf edges across the chest
+    vein |= tor & seg(.0, .96, .06, 1.00, W) & front; vein |= tor & seg(.0, .90, .06, .94, W) & front                        # abdomen chevrons
+    vein |= is_('hips', 't', 'k', 'cape') & front & seg(.075, .78, .095, .12, W * 1.4)                                       # robe piping, front panel edge
+    vein |= is_('cape') & front & seg(.20, 1.10, .26, .35, W * 1.4)                                                          # cape edge piping
+    vein |= is_('f') & front & seg(.31, 1.12, .37, 1.02, W * 1.2); vein |= is_('u') & front & seg(.17, 1.33, .26, 1.27, W)    # vambrace and pauldron edge lines
+    lab[vein & ~(head)] = EMI
+    return mirror(cen, lab) if mirrored else lab
+
+
 def queen_grooves(cen, nrm, part, W=.0016):
     """Subtle panel-line seams (the bake's B channel) as clean symmetric lines: coverage 0..1 per point, lines 2 W wide (about 3 mm). Hand-placed on the chest, pauldrons, hips and leg armour."""
     z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]

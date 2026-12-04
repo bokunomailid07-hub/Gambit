@@ -171,7 +171,7 @@ if REGIONS and not SCENE:
         for i, nb in enumerate(adj0):
             if nb: nw[i] = np.bincount([part_f[j] for j in nb] + [part_f[i]], minlength=len(RG.PARTS)).argmax()
         part_f = nw
-    if ARCHETYPE in ('queen', 'empress'):                      # her helm hangs over a very short neck bone: the heat skin gives it to `neck` too. Above the head joint (inside the helm's width) it is head.
+    if ARCHETYPE in ('queen', 'empress', 'bishop'):            # her helm hangs over a very short neck bone: the heat skin gives it to `neck` too. Above the head joint (inside the helm's width) it is head.
         hy_ = next(b['head'][1] for b in rig_data['bones'] if b['n'] == 'head')
         for i_, f in enumerate(bm.faces):
             c_ = f.calc_center_median()
@@ -255,10 +255,10 @@ if REGIONS and not SCENE:
             a_, b_, c_ = [v.co.copy() for v in f.verts]; m = ((a_ + b_) / 2, (b_ + c_) / 2, (c_ + a_) / 2)
             for t in ((a_, m[0], m[2]), (b_, m[1], m[0]), (c_, m[2], m[1]), (m[0], m[1], m[2])): cs.append(((t[0] + t[1] + t[2]) / 3)[:]); ns.append(f.normal[:]); ps.append(RG.PARTS[f.material_index])
         return np.array(cs), np.array(ns), np.array(ps)
-    for rnd in range(0 if ARCHETYPE in ('stalker', 'queen', 'empress') else 1 + (REGIONS_PASSES - 1)):                     # the stalker's zones are drawn by the baked mask: no zone-edge subdivision
+    for rnd in range(0 if ARCHETYPE in ('stalker', 'queen', 'empress', 'bishop') else 1 + (REGIONS_PASSES - 1)):                     # the stalker's zones are drawn by the baked mask: no zone-edge subdivision
         cs, ns, ps = virtual(bm); lv = RG.strider(cs, ns, ps, mirrored=False).reshape(-1, 4); strad = [f for f, row in zip(bm.faces, lv) if len(set(row)) > 1]
         log('zone edge faces split (pass %d):' % (rnd + 1), len(strad), 'of', len(bm.faces)); split(strad, 1)
-    hz = [] if ARCHETYPE in ('stalker', 'queen', 'empress') else [f for f in bm.faces if 1.284 < f.calc_center_median().z < 1.322 and f.normal.y < -.25 and abs(f.calc_center_median().x) < .07]
+    hz = [] if ARCHETYPE in ('stalker', 'queen', 'empress', 'bishop') else [f for f in bm.faces if 1.284 < f.calc_center_median().z < 1.322 and f.normal.y < -.25 and abs(f.calc_center_median().x) < .07]
     log('visor patch faces:', len(hz)); split(hz, 3)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free(); me.update(); log('zone mesh:', sum(len(q.vertices) - 2 for q in me.polygons), 'tris')
 for p in me.polygons: p.use_smooth = True
@@ -286,7 +286,7 @@ HAVE_SLOTS = SCENE and all(any(k in (m.name if m else '') for m in me.materials)
 if REGIONS and not SCENE:
     bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
     cen_, nrm_, part_ = face_arrays(bm, np.array([f.material_index for f in bm.faces]))
-    lab = ({'stalker': RG.stalker, 'queen': RG.queen, 'empress': RG.empress}.get(ARCHETYPE, RG.strider))(cen_, nrm_, part_)
+    lab = ({'stalker': RG.stalker, 'queen': RG.queen, 'empress': RG.empress, 'bishop': RG.bishop}.get(ARCHETYPE, RG.strider))(cen_, nrm_, part_)
     if ARCHETYPE == 'queen' and VIEWS:                          # the hair that falls over the shoulders belongs to no hair bone: take it from the mint blob in the turnaround art (front / back / side by facing)
         import cx_bake
         V3_ = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', V3_); art_ = cx_bake.Art(VIEWS, V3_.reshape(-1, 3), cx_bake.PROFILES['queen']); hv_ = np.zeros(len(cen_), np.float32)
@@ -464,15 +464,16 @@ def fix_weights():
                 if w / tot > 1e-3: ob.vertex_groups[gi].add([v.index], w / tot, 'REPLACE')
             nq += 1
         log('queen: %d vertices re-weighted (torso off the arms, wings on the chest, head limited to the helm width)' % nq)
-    if ARCHETYPE == 'empress':                                 # Eclipse Empress: six arms and a mantle on a robed body. The torso (|x| < .13) loses every arm bone's influence (the arms spring from the pauldrons), the head / neck weight stays inside the helm width
+    if ARCHETYPE in ('empress', 'bishop'):                     # Eclipse Empress / Entropy Weaver: six arms and a mantle on a robed body. The torso (|x| < .13) loses every arm bone's influence (the arms spring from the pauldrons), the head / neck weight stays inside the helm width
         ssm = lambda t: 0.0 if t <= 0 else 1.0 if t >= 1 else t * t * (3 - 2 * t)
         armg = {g.index for g in ob.vertex_groups if (len(g.name) == 2 and g.name[0] in 'ufh' and g.name[-1] in 'LR') or (len(g.name) == 3 and g.name[:2] in ('um', 'fm', 'hm', 'ul', 'fl', 'hl') and g.name[-1] in 'LR')}
         hd_ = {G[n].index for n in ('head', 'neck') if n in G}; ch_ = G['chest']; nq = 0
         for v in me.vertices:
             x, z = abs(v.co.x), v.co.z; ws = {g.group: g.weight for g in v.groups}
             if not ws: continue
-            ka = ssm((x - .12) / .06) if z > .85 else ssm((x - .20) / .05)                   # torso: the arm bones lose their influence; below the waist the robe keeps none, only the hands hanging out at x > .22 do
-            if z < .74: ka = 0.0                                                          # the lower hands end at z .76: the tattered mantle strands hanging beside the legs are cloth, not hand
+            BSH = ARCHETYPE == 'bishop'                                                   # the bishop: arms in an A-pose (hands end at z .80, x .38), a robe to the floor that no arm bone may own
+            ka = ssm((x - (.14 if BSH else .12)) / .06) if z > .85 else ssm((x - .20) / .05)                   # torso: the arm bones lose their influence; below the waist the robe keeps none, only the hands hanging out at x > .22 do
+            if z < (.80 if BSH else .74): ka = 0.0                                                          # the lower hands end at z .76: the tattered mantle strands hanging beside the legs are cloth, not hand
             kh = 0.0 if (x >= .13 and z < 1.62) else 1.0
             if ka >= .999 and kh >= .999: continue
             new = {gi: w * (ka if gi in armg else kh if gi in hd_ else 1.0) for gi, w in ws.items()}; lost = sum(ws.values()) - sum(new.values())
@@ -483,9 +484,9 @@ def fix_weights():
             for gi, w in new.items():
                 if w / tot > 1e-3: ob.vertex_groups[gi].add([v.index], w / tot, 'REPLACE')
             nq += 1
-        log('empress: %d vertices re-weighted (torso off the arms, head limited to the helm width)' % nq)
+        log('empress / bishop: %d vertices re-weighted (torso off the arms, head limited to the helm width)' % nq)
     if 'head' in G and 'neck' in G:
-        bh = {b['n']: b['head'][1] for b in rig_data['bones']}; z0, z1 = (bh['neck'] - .035, bh['head'] + .01) if ARCHETYPE in ('stalker', 'queen', 'empress') else (bh['neck'] - .003, bh['head'] - .018); hi_, ni_ = G['head'].index, G['neck'].index        # blend from just under the neck joint to just under the head joint (strider: 1.215 .. 1.27)
+        bh = {b['n']: b['head'][1] for b in rig_data['bones']}; z0, z1 = (bh['neck'] - .035, bh['head'] + .01) if ARCHETYPE in ('stalker', 'queen', 'empress', 'bishop') else (bh['neck'] - .003, bh['head'] - .018); hi_, ni_ = G['head'].index, G['neck'].index        # blend from just under the neck joint to just under the head joint (strider: 1.215 .. 1.27)
         STK = ARCHETYPE == 'stalker'
         if STK:                                                    # the head is about 0.2 m wide: heat skinning leaks head / neck weight onto the pauldrons and scythe roots, which then ride the head turn
             hn_ = [G['head'], G['neck']]; far = 0

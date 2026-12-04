@@ -25,7 +25,7 @@
     'white:king':   { travel: 'walk',    kind: 'chrono',      reach: 2.6, antic: .7,  dash: .4,  hs: 110, diss: 1.2, call: ['Your time is spent.', 'Rewound to nothing.', 'The clock stops.'] },
     'black:pawn':   { travel: 'skitter', kind: 'bite',        reach: .72, antic: .4,  dash: .2,  hs: 70,  diss: .9,  call: ['Skrrrk!', 'Consumed.', 'Feed.'] },
     'black:knight': { travel: 'prowl',   kind: 'pounce',      reach: .9,  antic: .45, dash: .3,  hs: 95,  diss: 1.0, call: ['Torn through the rift.', 'Prey.', 'No shadow is safe.'] },
-    'black:bishop': { travel: 'hover',   kind: 'tendril',     reach: 3.0, antic: .65, dash: .45, hs: 85,  diss: 1.2, call: ['Unravel.', 'Entropy always wins.', 'Come apart.'] },
+    'black:bishop': { travel: 'hover',   kind: 'orbs',        reach: 3.0, antic: .65, dash: .45, hs: 85,  diss: 1.2, call: ['Unravel.', 'Entropy always wins.', 'Come apart.'] },
     'black:rook':   { travel: 'stomp',   kind: 'singularity', reach: 1.0, antic: .7,  dash: .32, hs: 110, diss: 1.1, call: ['Collapse.', 'Event horizon.', 'Nothing escapes.'] },
     'black:queen':  { travel: 'glide',   kind: 'rings',       reach: 2.8, antic: .6,  dash: .36, hs: 100, diss: 1.15, call: ['Eclipsed.', 'Bow to the dark.', 'Six hands, one end.'] },
     'black:king':   { travel: 'walk',    kind: 'void',        reach: 2.4, antic: .7,  dash: .38, hs: 110, diss: 1.2, call: ['Oblivion takes you.', 'Fade.', 'Unmade.'] }
@@ -53,7 +53,7 @@
   const colFx = (c, fn) => { const o = S.fxCol; S.fxCol = c; try { return fn(); } finally { S.fxCol = o; } };
   const body = (V, f = .56) => V.pos.clone().add(v3(0, V.ch.hSq * f, 0));
   const adj = (A, P, back) => { const d = P.clone().sub(A.pos).setY(0), L = d.length(); return L < 1e-4 ? A.pos.clone() : A.pos.clone().addScaledVector(d.normalize(), Math.max(0, L - back)); };
-  const CH = ['cReady', 'cWind', 'cStrike', 'cCast', 'cHit', 'cAlt', 'glowK', 'hover'];
+  const CH = ['cReady', 'cWind', 'cStrike', 'cCast', 'cHit', 'cAlt', 'glowK', 'hover', 'cOrb'];
   const reset = A => { CH.forEach(k => { A[k] = 0; }); A.zx = 0; if (A.ch && A.ch.group) A.ch.group.rotation.set(0, 0, 0); };
   // tween several actor channels from their current values to targets (keys resolved once, nothing allocated per frame)
   function chan(A, tgt, dur, e) { const ks = Object.keys(tgt), f = ks.map(k => A[k] || 0), to = ks.map(k => tgt[k]); return tween(dur, p => { for (let i = 0; i < ks.length; i++) A[ks[i]] = f[i] + (to[i] - f[i]) * p; }, e || ease.io); }
@@ -129,6 +129,15 @@
     async bolt(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .08, ease.i); snd('bolt', .9); const p = tipOf(A); colFx(COL[A.team][1], () => X.flash(p, A.team, .8, .15)); await bolt(p, body(V, .55), A.team, .16, .07); },
     async beam(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); snd('beam', 1); const p = tipOf(A), q = body(V, .55); colFx(COL[A.team][0], () => { X.beam(p, q, A.team, .45, .12); X.arcs(p, q, A.team, .4); }); await wait(.16); },
     async tendril(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); snd('beam', .9); const q = body(V, .55); const L = A.ch.anchor('chest'); colFx(COL[A.team][1], () => X.arcs(L, q, A.team, .5)); colFx(COL[A.team][0], () => X.beam(tipOf(A), q, A.team, .4, .08)); await wait(.18); },
+    // the Black Bishop's two void orbs break orbit, arc out to either side of the victim and converge on it; the strike resolves on contact, then the orbs drift home
+    async orbs(A, V) {
+      const q = body(V, .55); A.orbReach = Math.max(.6, A.pos.distanceTo(V.pos) - .1); A.orbY = q.y; snd('charge', .6);
+      await chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); snd('beam', .9);
+      colFx(COL[A.team][1], () => X.flash(A.ch.anchor('chest'), A.team, .7, .15));
+      await chan(A, { cOrb: 1 }, .34, ease.i);
+      colFx(COL[A.team][0], () => { X.arcs(A.ch.anchor('chest'), q, A.team, .35); X.scorch(V.pos, A.team, .7, 1.0); });
+      chan(A, { cOrb: 0 }, .9, ease.io);
+    },
     async chrono(A, V) { await chan(A, { cWind: 0, cStrike: 1, cCast: .5 }, .16, ease.i); snd('chrono', 1); const q = body(V, .5); colFx(COL[A.team][1], () => { X.ring(V.pos, A.team, 1.4, .2, .45, .08); X.ring(V.pos, A.team, 1.8, .3, .5, .05, true); }); await wait(.2); colFx(COL[A.team][0], () => X.beam(tipOf(A), q, A.team, .35, .1)); },
     async singularity(A, V) { snd('heavy', .6); const q = body(V, .5), p0 = V.pos.clone(), c = A.ch.anchor('tip'); colFx(COL[A.team][1], () => X.arcs(c, q, A.team, .4)); await Promise.all([chan(A, { cWind: 0, cStrike: 1 }, .2, ease.i), tween(.2, p => { V.pos.x = lerp(p0.x, (p0.x + A.pos.x) / 2, p * .25); V.pos.z = lerp(p0.z, (p0.z + A.pos.z) / 2, p * .25); })]); snd('heavy', 1); colFx(COL[A.team][0], () => X.ring(V.pos, A.team, .2, 2.0, .6, .12)); },
     async rings(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .12, ease.i); const q = body(V, .55), p = tipOf(A); snd('bolt', .8); const a = bolt(p, q, A.team, .2, .06); await wait(.06); snd('bolt', .7); bolt(A.ch.anchor('hand'), q, A.team, .18, .05); await wait(.05); snd('bolt', .7); bolt(A.ch.anchor('head'), q, A.team, .16, .05); await a; },

@@ -71,6 +71,8 @@ PROFILES = {      # per-archetype bake rules: zone function, hue window / thresh
     'stalker': dict(zones=RG.stalker, hue=(.72, .90), sat=.30, val=.50, vein_zmax=9.0, trim_parts=(), groove=False),
     # Eclipse Empress: magenta / violet vein work (hue .72-.92) from the art on the plates; eyes and gems placed by hand (cx_regions.GEMS_E). The mantle's dim star-field falls under the value threshold.
     'empress': dict(zones=RG.empress, hue=(.70, .94), sat=.22, val=.42, grow=3, vein_zmax=9.0, trim_parts=(), groove=False, vein_arm_only=True, no_art_glow=True),      # the vein work is analytic (cx_regions.empress): the 768 px art gives blobs
+    # Entropy Weaver: magenta edge lines on obsidian (hue .70-.94); the glow itself is analytic (cx_regions.bishop), like the Empress
+    'bishop': dict(zones=RG.bishop, hue=(.70, .94), sat=.22, val=.42, grow=3, vein_zmax=9.0, trim_parts=(), groove=False, vein_arm_only=True, no_art_glow=True),
     # Nova Sovereign: cyan gems / line-work are saturated (hue .45-.55); the mint hair has the same hue at a lower saturation, so it is cut out by an opening (the gem rims are thin) and gets no glow
     'queen': dict(zones=RG.queen, hue=(.43, .56), sat=.25, val=.50, vein_zmax=9.0, trim_parts=(), groove=False, groove_fn=RG.queen_grooves, vein_arm_only=True, no_art_glow=True, close=9, hair=dict(hue=(.44, .56), sat=(.12, .62), val=.5, open=5))}
 
