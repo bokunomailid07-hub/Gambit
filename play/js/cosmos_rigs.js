@@ -567,6 +567,8 @@
     wind: { syL: [-.22, 0, -.22], syR: [-.22, 0, .22], szL: [-.2, 0, 0], szR: [-.2, 0, 0], swL: [-.3, 0, 0], swR: [-.3, 0, 0] },
     strike: { syL: [.55, 0, .08], syR: [.55, 0, -.08], szL: [.45, 0, 0], szR: [.45, 0, 0], swL: [.5, 0, 0], swR: [.5, 0, 0] }
   },
+  /* the sculpt already stands in the sheet's stance (upright torso, digitigrade legs, arms hanging with the claws forward): the procedural idle (torso pitched forward, thighs and knees folded) would apply the lean twice */
+  glbPoses: { idle: { spine: [.03, 0, 0], chest: [.025, 0, 0], neck: [0, 0, 0], head: [.02, 0, 0], tL: [-.05, 0, 0], tR: [-.05, 0, 0], kL: [.05, 0, 0], kR: [.05, 0, 0], aL: [.02, 0, 0], aR: [.02, 0, 0], uL: [-.06, 0, .1], uR: [-.06, 0, -.1], fL: [-.25, 0, 0], fR: [-.25, 0, 0] } },
   /* joint limits (radians, delta from the rest pose, per Euler axis): the scythe chain stacks three bones about x and the neck / head see choreography plus gaze, so the sum is clamped to what the skin weights can carry cleanly */
   limits: (() => { const o = {}; ['L', 'R'].forEach(S => { o['sy' + S] = [[-.5, .6], [-.15, .15], [-.4, .4]]; o['sz' + S] = [[-.45, .5], [-.1, .1], [-.15, .15]]; o['sw' + S] = [[-.5, .6], [-.15, .15], [-.15, .15]]; }); o.neck = [[-.3, .3], [-.4, .4], [-.2, .2]]; o.head = [[-.35, .4], [-.6, .6], [-.25, .25]]; return o; })() };
 
@@ -707,14 +709,15 @@
     DET = (mobile() ? .85 : 1.5) * (type === 'pawn' ? .78 : 1);   // pawns: eight a side, so they get the lightest build
     const A = ARCH[key], k = Kit(A.H, team); A.build(k); const tp = k.bake(); tp.A = A; tp.key = key;
     const nb = tp.defs.length, names = tp.defs.map(d => d.n), ix = n => names.indexOf(n), table = merge(STYLE[A.style] || STYLE.caster, A.poses);
-    tp.P = POSES.map(p => { const arr = new Float32Array(nb * 3), src = table[p] || {}; Object.keys(src).forEach(b => { const i = ix(b); if (i >= 0) { arr[i * 3] = src[b][0]; arr[i * 3 + 1] = src[b][1]; arr[i * 3 + 2] = src[b][2]; } }); return arr; });
+    const buildP = tb => POSES.map(p => { const arr = new Float32Array(nb * 3), src = tb[p] || {}; Object.keys(src).forEach(b => { const i = ix(b); if (i >= 0) { arr[i * 3] = src[b][0]; arr[i * 3 + 1] = src[b][1]; arr[i * 3 + 2] = src[b][2]; } }); return arr; });
+    tp.P = buildP(table);
     tp.rest = new Float32Array(nb * 3); tp.defs.forEach((d, i) => { tp.rest[i * 3] = d.r.x; tp.rest[i * 3 + 1] = d.r.y; tp.rest[i * 3 + 2] = d.r.z; });
     tp.lim = A.limits ? Object.keys(A.limits).map(n => ({ i: ix(n), r: A.limits[n] })).filter(l => l.i >= 0) : null;
     tp.I = {}; ['hips', 'spine', 'chest', 'neck', 'head', 'uL', 'uR', 'fL', 'fR', 'tL', 'tR', 'kL', 'kR', 'aL', 'aR'].forEach(n => { tp.I[n] = ix(n); });
     tp.chains = tp.meta.chains.map(c => Object.assign({}, c, { idx: c.names.map(ix) })); tp.spin = tp.meta.spin.map(s => ({ i: ix(s.name), axis: s.axis, speed: s.speed }));
     tp.mite = []; if (A.loco === 'skitter') ['1', '2', '3'].forEach((n, li) => ['L', 'R'].forEach((S, si) => tp.mite.push({ a: ix('lg' + n + S), b: ix('lk' + n + S), ph: (li + si) % 2 ? PI : 0, s: si ? -1 : 1 })));
     tp.kitHalos = tp.halos; tp.halos = TOTEM ? [] : tp.halos; if (TOTEM) tp.geo = totemGeo(tp);
-    if (GLB[key]) { let gg = null; try { gg = fromGLB(GLB[key], tp); } catch (e) { console.warn('[VG.CX] GLB unusable, procedural fallback for', key, e); } if (gg) { if (tp.geo.b) tp.geo.b.dispose(); if (tp.geo.g) tp.geo.g.dispose(); tp.geo = gg; tp.glb = true; tp.halos = tp.kitHalos; tp.anim = convertClips(ANIM[key], GLB[key], tp); } }
+    if (GLB[key]) { let gg = null; try { gg = fromGLB(GLB[key], tp); } catch (e) { console.warn('[VG.CX] GLB unusable, procedural fallback for', key, e); } if (gg) { if (tp.geo.b) tp.geo.b.dispose(); if (tp.geo.g) tp.geo.g.dispose(); tp.geo = gg; tp.glb = true; tp.halos = tp.kitHalos; tp.anim = convertClips(ANIM[key], GLB[key], tp); if (A.glbPoses) tp.P = buildP(merge(table, A.glbPoses)); } }      // a sculpted model is already modelled in its stance: its own pose deltas replace the procedural rig's
     TPL[key] = tp; return tp;
   }
 

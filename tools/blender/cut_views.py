@@ -1,12 +1,14 @@
 """Cut a 3-view turnaround sheet (front | side | back on a flat grey ground) into 1024^2 RGBA cut-outs for hunyuan_mv.py.
-usage: python cut_views.py SHEET OUTDIR [x1 x2]   (x1, x2 = the two column boundaries in px; default thirds)
+usage: python cut_views.py SHEET OUTDIR [x1 x2 [xmax]] [--erase VIEW:x0,x1,y0,y1 ...]   (x1, x2 = the two column boundaries in px, default thirds; xmax = right edge of the last view, to leave out detail insets;
+--erase blanks a pixel box of the sheet before keying, e.g. a held weapon that is modelled separately: VIEW is front | left | back, the box is in sheet pixels)
 The ground is keyed from the sheet's own colour (a smooth low-order fit of the border), tiny blobs (watermarks, sparks) are dropped, every view is scaled by the SAME factor (the tallest figure fits 86 % of the frame) and
 placed on a shared baseline, so the three views stay consistent. The generator re-centres each view on its own bounding box."""
 import sys, os, numpy as np
 from PIL import Image, ImageFilter
 from scipy import ndimage as ndi
-src, out = sys.argv[1], sys.argv[2]; im = np.asarray(Image.open(src).convert('RGB'), np.float32); H, W, _ = im.shape
-xs = [0, int(sys.argv[3]) if len(sys.argv) > 3 else W // 3, int(sys.argv[4]) if len(sys.argv) > 4 else 2 * W // 3, W]
+raw = sys.argv[1:]; ER = [a for a in raw if ':' in a and a[0].isalpha()]; BR = [int(a.split('=')[1]) for a in raw if a.startswith('--bright=')]; pa = [a for a in raw if a not in ER and a != '--erase' and not a.startswith('--bright=')]
+src, out = pa[0], pa[1]; im = np.asarray(Image.open(src).convert('RGB'), np.float32); H, W, _ = im.shape
+xs = [0, int(pa[2]) if len(pa) > 2 else W // 3, int(pa[3]) if len(pa) > 3 else 2 * W // 3, int(pa[4]) if len(pa) > 4 else W]
 # ground model: quadratic fit to pixels that are not figure (iterated)
 yy, xx = np.mgrid[0:H, 0:W]; A = np.stack([np.ones(H * W), xx.ravel() / W, yy.ravel() / H, (xx.ravel() / W) ** 2, (yy.ravel() / H) ** 2, xx.ravel() * yy.ravel() / (W * H)], 1)
 use = np.ones(H * W, bool); 
@@ -15,7 +17,14 @@ for _ in range(4):
     for c in range(3): coef = np.linalg.lstsq(A[use][::7], im.reshape(-1, 3)[use][::7, c], rcond=None)[0]; bg[:, c] = A @ coef
     d = np.abs(im.reshape(-1, 3) - bg).max(1); use = d < 14
 d = np.abs(im - bg.reshape(H, W, 3)).max(2); mask = d > 22
-mask &= ~(im.min(2) > 140)                      # pale watermark sparkles; the figure itself has no near-white pixels
+if BR:                                                                                    # --bright=TOL: figure = whatever the ground cannot reach: flood the pixels within TOL of the ground model from the sheet edge and the erased boxes (the figures carry a dark ink outline, so the flood stops at it; leg gaps stay open to the ground, enclosed hollows stay figure)
+    near = ndi.binary_closing(d <= BR[0], iterations=1)                                    # the sheet's 1-2 px grid lines would otherwise wall off the gaps between the legs
+    for e in ER: _, b = e.split(':'); x0, x1, y0, y1 = [int(v) for v in b.split(',')]; near[y0:y1, x0:x1] = True
+    gl, gn = ndi.label(near); edge = set(np.unique(np.concatenate([gl[0], gl[-1], gl[:, 0], gl[:, -1]]))) - {0}
+    for e in ER: _, b = e.split(':'); x0, x1, y0, y1 = [int(v) for v in b.split(',')]; edge |= set(np.unique(gl[y0:y1, x0:x1])) - {0}
+    mask = ~np.isin(gl, list(edge)); mask = ndi.binary_fill_holes(ndi.binary_opening(mask, iterations=1))
+for e in ER: _, b = e.split(':'); x0, x1, y0, y1 = [int(v) for v in b.split(',')]; mask[y0:y1, x0:x1] = False      # erased boxes (the sheet's own ground colour is kept: only the figure mask changes)
+if not BR: mask &= ~(im.min(2) > 140)                      # pale watermark sparkles; the figure itself has no near-white pixels
 mask = ndi.binary_closing(mask, iterations=2); mask = ndi.binary_fill_holes(mask)
 lab, n = ndi.label(mask); sz = np.bincount(lab.ravel()); keep = sz >= 900; keep[0] = False; mask = keep[lab]
 crops = []

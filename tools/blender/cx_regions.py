@@ -104,7 +104,7 @@ def stalker(cen, nrm, part, P=None, mirrored=True):
     """Rift Stalker (black knight) zones. Same frame as strider(): x = character's left, -y = front, z up, H = 1.42, tail towards +y. Obsidian armour everywhere, with
     METAL for the talons, the scythe blades and the tail blade, SUIT (deep violet) for the neck, pelvis and inner thighs, EMI for the eye slits and the chest fracture.
     The magenta vein work is not placed here: the bake takes it from the turnaround art."""
-    p = dict(EYE_Z=1.19, EYE_H=.013, EYE_AX=(.014, .066), CORE_Z=1.0, CORE_H=.04, CORE_AX=.028, CLAW_Z=.585, TOE_Z=.05, TAIL_TIP_Y=.58, THIGH_IN=.058, PELVIS_Z=.76)
+    p = dict(EYE_Z=1.19, EYE_AXC=.043, EYE_L=.026, EYE_T=.0105, EYE_SL=.5, CORE_Z=1.0, CORE_H=.04, CORE_AX=.028, CLAW_Z=.585, TOE_Z=.05, TAIL_TIP_Y=.58, THIGH_IN=.058, PELVIS_Z=.76)
     if P: p.update(P)
     z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]
     lab = np.full(len(cen), ARM, np.int8)
@@ -113,6 +113,8 @@ def stalker(cen, nrm, part, P=None, mirrored=True):
     lab[is_('hips') & (z < p['PELVIS_Z']) & (ax < .09)] = SUIT; lab[is_('t') & (ax < p['THIGH_IN']) & (z > .45)] = SUIT
     lab[is_('h') & (z < p['CLAW_Z'])] = METAL; lab[is_('a', 'm') & (z < p['TOE_Z'])] = METAL; lab[is_('sw')] = METAL; lab[is_('tail') & (cen[:, 1] > p['TAIL_TIP_Y'])] = METAL
     head = is_('head')
-    lab[head & (nf > .30) & (np.abs(z - p['EYE_Z']) < p['EYE_H']) & (ax > p['EYE_AX'][0]) & (ax < p['EYE_AX'][1])] = EMI
+    u = ax - p['EYE_AXC']                                           # almond slits (sheet front view): centred .043 off the midline, tilted so the inner end sits lower, pointed at both ends
+    half = p['EYE_T'] * np.sqrt(np.clip(1 - (u / p['EYE_L']) ** 2, 0, 1)) + .0012
+    lab[head & (nf > .30) & (np.abs(u) < p['EYE_L']) & (np.abs(z - (p['EYE_Z'] + p['EYE_SL'] * u)) < half)] = EMI
     lab[is_('chest') & (nf > .45) & (ax < p['CORE_AX']) & (np.abs(z - p['CORE_Z']) < p['CORE_H'])] = EMI
     return mirror(cen, lab) if mirrored else lab
