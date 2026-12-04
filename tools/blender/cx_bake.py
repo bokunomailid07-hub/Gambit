@@ -69,6 +69,8 @@ SMOOTH_R, SMOOTH_IT = .016, 2     # suit-field smoothing: neighbourhood radius i
 PROFILES = {      # per-archetype bake rules: zone function, hue window / thresholds of the glow veins in the art, the height above which no art veins are taken, parts that get the border trim, panel grooves from the art
     'strider': dict(zones=RG.strider, hue=(.39, .56), sat=.32, val=.55, vein_zmax=1.25, trim_parts=('chest', 'spine', 'hips', 't', 'k', 'a'), groove=True),
     'stalker': dict(zones=RG.stalker, hue=(.72, .90), sat=.30, val=.50, vein_zmax=9.0, trim_parts=(), groove=False),
+    # Eclipse Empress: magenta / violet vein work (hue .72-.92) from the art on the plates; eyes and gems placed by hand (cx_regions.GEMS_E). The mantle's dim star-field falls under the value threshold.
+    'empress': dict(zones=RG.empress, hue=(.70, .94), sat=.22, val=.42, grow=3, vein_zmax=9.0, trim_parts=(), groove=False, vein_arm_only=True),
     # Nova Sovereign: cyan gems / line-work are saturated (hue .45-.55); the mint hair has the same hue at a lower saturation, so it is cut out by an opening (the gem rims are thin) and gets no glow
     'queen': dict(zones=RG.queen, hue=(.43, .56), sat=.25, val=.50, vein_zmax=9.0, trim_parts=(), groove=False, groove_fn=RG.queen_grooves, vein_arm_only=True, no_art_glow=True, close=9, hair=dict(hue=(.44, .56), sat=(.12, .62), val=.5, open=5))}
 
@@ -89,6 +91,7 @@ class Art:
             thin = np.clip((clo - v * al - .07) / .16, 0, 1) * al                                                                  # black top-hat: how much darker than its surroundings (a panel line), whatever its absolute darkness
             light = ((v > .5) & (sa < .30) & al).astype(np.float32); lb = _blur(light, 5); thin = thin * np.clip((lb - .40) / .2, 0, 1)      # a panel line has plate on both sides; a plate / suit border has it on one side only
             thin = _blur(thin, .7)
+            if prof.get('grow'): cy = _morph(cy, prof['grow'], 'dilate')                                  # thin hot veins in a 768 px sheet: fatten them a little
             if prof.get('close'): cy = _morph(_morph(cy, prof['close'], 'dilate'), prof['close'], 'erode')      # glow gems have a white-hot core inside their cyan rim: close the ring
             hr = np.zeros_like(cy)
             if prof.get('hair'):                                                               # mint hair: a wide blob of the hair hue (the thin glow rims fall to the opening)

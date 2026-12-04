@@ -21,10 +21,11 @@ def part_names(bone):
     if bone.startswith('scf'): return 'scf'
     if bone.startswith('tail'): return 'tail'
     if bone.startswith('hair'): return 'hair'
+    if bone.startswith('cape'): return 'cape'
     return bone[:-1] if len(bone) in (2, 3) and bone[-1] in 'LR' else bone
 
 
-PARTS = ('head', 'neck', 'scf', 'chest', 'spine', 'hips', 'u', 'f', 'h', 't', 'k', 'a', 'm', 'sy', 'sz', 'sw', 'tail', 'hair')      # Rift Stalker adds the metatarsal (m), the scythe arm (sy upper arm, sz forearm, sw blade) and the tail; Nova Sovereign the hair chain
+PARTS = ('head', 'neck', 'scf', 'chest', 'spine', 'hips', 'u', 'f', 'h', 't', 'k', 'a', 'm', 'sy', 'sz', 'sw', 'tail', 'hair', 'cape', 'um', 'fm', 'hm', 'ul', 'fl', 'hl')      # Eclipse Empress adds the mantle (cape) and the middle (um fm hm) and lower (ul fl hl) arm pairs; Rift Stalker adds the metatarsal (m), the scythe arm (sy upper arm, sz forearm, sw blade) and the tail; Nova Sovereign the hair chain
 
 
 def strider(cen, nrm, part, P=None, mirrored=True):
@@ -144,6 +145,28 @@ def queen(cen, nrm, part, P=None, mirrored=True):
     return mirror(cen, lab) if mirrored else lab
 
 
+def empress(cen, nrm, part, P=None, mirrored=True):
+    """Eclipse Empress (black queen) zones. Same frame as strider(); the sculpt is symmetric (one half mirrored in cx_pipeline), so the labels are a function of |x|, height, part and normal. Obsidian armour
+    everywhere, RUBBER (matte) for the mantle, SUIT (deep violet) on the neck, the waist, the joints and the underside of the six arms, EMI for the eye slits and hand-placed gems (GEMS_E). The magenta vein work along
+    the plates is taken from the turnaround art by the bake. H = 1.66 body, 1.9 with the horns."""
+    p = dict(EYE_Z=1.592, EYE_AXC=.052, EYE_L=.03, EYE_T=.0075, EYE_SL=.45, ELBOWS=((.37, 1.33), (.31, 1.17), (.30, 1.00)), ELBOW_R=.04)
+    if P: p.update(P)
+    z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]; nu = nrm[:, 2]
+    lab = np.full(len(cen), ARM, np.int8)
+    is_ = (lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])) if np.asarray(part).dtype.kind in 'iu' else (lambda *ns: np.isin(part, ns))
+    arms = ('u', 'f', 'um', 'fm', 'ul', 'fl')
+    lab[is_('neck')] = SUIT
+    lab[is_(*arms) & (nu < -.55)] = SUIT                                                                                   # underside of every arm
+    for ex, ez in p['ELBOWS']: lab[is_(*arms) & ((ax - ex) ** 2 + (z - ez) ** 2 < p['ELBOW_R'] ** 2)] = SUIT                # elbow joints
+    lab[is_('spine', 'hips') & (z > .84) & (z < .90) & (ax < .12)] = SUIT                                                   # waist flex band
+    lab[is_('cape')] = RUBBER                                                                                              # the mantle: matte deep violet (the cloth kind's rim light would turn the whole cape hot pink)
+    head = is_('head'); u = ax - p['EYE_AXC']                                                                              # almond eye slits, the inner end lower, pointed at both ends
+    half = p['EYE_T'] * np.sqrt(np.clip(1 - (u / p['EYE_L']) ** 2, 0, 1)) + .001
+    lab[head & (nf > .25) & (np.abs(u) < p['EYE_L']) & (np.abs(z - (p['EYE_Z'] + p['EYE_SL'] * u)) < half)] = EMI
+    for gx, gz, rx, rz, fmin in GEMS_E: lab[(((ax - gx) / rx) ** 2 + ((z - gz) / rz) ** 2 < 1) & (nf > fmin) & ~is_('cape')] = EMI
+    return mirror(cen, lab) if mirrored else lab
+
+
 def queen_grooves(cen, nrm, part, W=.0016):
     """Subtle panel-line seams (the bake's B channel) as clean symmetric lines: coverage 0..1 per point, lines 2 W wide (about 3 mm). Hand-placed on the chest, pauldrons, hips and leg armour."""
     z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]
@@ -171,3 +194,7 @@ GEMS = ((0.0, 1.521, .013, .022, .1),                                         # 
         (.092, .586, .030, .008, .0), (.100, .467, .030, .020, .0),             # knee strip, shin crescent
         (.097, .172, .012, .012, .0),                                           # ankle
         (.217, 1.040, .012, .030, -.3))                                         # forearm vambrace (faces outwards)
+
+
+# Eclipse Empress gems (|x|, z, half width, half height, minimum front-facing normal), measured on the normalised sculpt: crown jewel, chest core, belly diamond
+GEMS_E = ((0.0, 1.672, .012, .02, .1), (0.0, 1.292, .018, .026, .1), (0.0, 1.17, .013, .02, .1))

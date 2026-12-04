@@ -19,7 +19,7 @@ from mathutils import Vector, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]      # under `blender -b --python cx_pipeline.py -- RAW OUT ...` the script's arguments come after --
 def opt(n, d=None): return argv[argv.index(n) + 1] if n in argv else d
-VAL = ('--archetype', '--ctr-y', '--tex-size', '--skel', '--tris', '--preview', '--rx', '--rz', '--weights', '--views', '--min-island', '--zone-passes', '--taubin')                          # options that take a value; every other --flag is boolean
+VAL = ('--archetype', '--ctr-y', '--tex-size', '--skel', '--tris', '--preview', '--rx', '--rz', '--weights', '--views', '--min-island', '--zone-passes', '--taubin', '--height', '--ctr-x')                          # options that take a value; every other --flag is boolean
 pos = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in VAL)]
 RAW, OUT = pos[0], pos[1]
 SKEL = opt('--skel', os.path.join(HERE, 'data', 'cx_skel_white_knight.json')); TRIS = int(opt('--tris', 10000)); PREV = opt('--preview'); WMODE = opt('--weights', 'auto')
@@ -73,15 +73,24 @@ if dims[1] > dims[2] * 1.2 and RX == 0:          # lying on its side along Y (so
     RX = 90; log('tall axis is Y: rotating +90 about X')
 if RX or RZ:
     ob.rotation_euler = (math.radians(RX), 0, math.radians(RZ)); bpy.ops.object.transform_apply(rotation=True)
-v, lo, hi = bbox(); s = H / (hi[2] - lo[2])
+v, lo, hi = bbox(); s = float(opt('--height', H)) / (hi[2] - lo[2])          # --height M: full height incl. horns / crests, when the rig's H is the body alone
 me.transform(Matrix.Scale(s, 4)); v, lo, hi = bbox()
 cx0 = (lo[0] + hi[0]) / 2
 if CENTER_LEGS:                                                  # generators centre the sculpt on its bounding box: wide blades / capes then push the body off the skeleton's midline
     leg = v[(v[:, 2] > lo[2] + .10 * H) & (v[:, 2] < lo[2] + .32 * H)]; cx0 = (leg[:, 0].min() + leg[:, 0].max()) / 2; log('centring x on the leg midline, shift %.3f' % (cx0 - (lo[0] + hi[0]) / 2))
+CTR_X = opt('--ctr-x')
+if CTR_X:                                                        # --ctr-x Z0,Z1 (fractions of the full height): centre x on that slice (a symmetric torso / waist slice), not on the legs or the bounding box
+    zx0_, zx1_ = [float(q) for q in CTR_X.split(',')]; sx_ = v[(v[:, 2] > lo[2] + zx0_ * (hi[2] - lo[2])) & (v[:, 2] < lo[2] + zx1_ * (hi[2] - lo[2]))]; cx0 = (sx_[:, 0].min() + sx_[:, 0].max()) / 2; log('centring x on the %s slice, shift %.3f' % (CTR_X, cx0 - (lo[0] + hi[0]) / 2))
 cy0 = (lo[1] + hi[1]) / 2
 if CTR_Y:                                                        # --ctr-y Z0,Z1 (fractions of H): centre depth on the torso slice instead of the bounding box (a long tail or cape would push the body off the skeleton)
     z0_, z1_ = [float(q) for q in CTR_Y.split(',')]; sl = v[(v[:, 2] > lo[2] + z0_ * H) & (v[:, 2] < lo[2] + z1_ * H)]; cy0 = (sl[:, 1].min() + sl[:, 1].max()) / 2; log('centring depth on the torso slice, shift %.3f' % (cy0 - (lo[1] + hi[1]) / 2))
 me.transform(Matrix.Translation(Vector((-cx0, -cy0, -lo[2])))); v, lo, hi = bbox()
+MIRROR = opt('--mirror')
+if MIRROR:                                                       # --mirror right|left: keep one half (x < 0 is the character's right) and mirror it, for a sculpt whose other side is damaged (a mask artefact) or lopsided
+    bm = bmesh.new(); bm.from_mesh(me); sgn_ = 1 if MIRROR == 'right' else -1
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, 0), plane_no=(sgn_, 0, 0), clear_outer=True, clear_inner=False)
+    half_ = bm.faces[:]; mg_ = bmesh.ops.mirror(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], axis='X', merge_dist=H * 1e-4)
+    bm.to_mesh(me); bm.free(); me.update(); v, lo, hi = bbox(); log('mirrored the %s half: %d verts' % (MIRROR, len(me.vertices)))
 log('normalised: scale %.4f, size %s' % (s, np.round(hi - lo, 3)))
 
 # ------------------------------------------------------------------------------------------------ 3. weld, strays, holes, decimate
@@ -162,7 +171,7 @@ if REGIONS and not SCENE:
         for i, nb in enumerate(adj0):
             if nb: nw[i] = np.bincount([part_f[j] for j in nb] + [part_f[i]], minlength=len(RG.PARTS)).argmax()
         part_f = nw
-    if ARCHETYPE == 'queen':                                   # her helm hangs over a very short neck bone: the heat skin gives it to `neck` too. Above the head joint (inside the helm's width) it is head.
+    if ARCHETYPE in ('queen', 'empress'):                      # her helm hangs over a very short neck bone: the heat skin gives it to `neck` too. Above the head joint (inside the helm's width) it is head.
         hy_ = next(b['head'][1] for b in rig_data['bones'] if b['n'] == 'head')
         for i_, f in enumerate(bm.faces):
             c_ = f.calc_center_median()
@@ -171,6 +180,7 @@ if REGIONS and not SCENE:
     zc_ = np.array([f.calc_center_median().z for f in bm.faces]); log('body parts (faces, z range):', {RG.PARTS[i]: (int((part_f == i).sum()), round(float(zc_[part_f == i].min()), 2), round(float(zc_[part_f == i].max()), 2)) for i in range(len(RG.PARTS)) if (part_f == i).any()})
     # The sculpt fuses the hands to the thighs / hips (arms hang flush). Any pose that lifts an arm would stretch that bridge into a web, so cut the contact seam and cap the openings: each limb stays a closed shell.
     FAMILY = {'u': 'arm', 'f': 'arm', 'h': 'arm', 't': 'leg', 'k': 'leg', 'a': 'leg', 'hips': 'hips'}
+    if ARCHETYPE == 'empress': FAMILY.update({'um': 'arm', 'fm': 'arm', 'hm': 'arm', 'ul': 'arm', 'fl': 'arm', 'hl': 'arm'})        # the middle and lower arm pairs are arms too
     if ARCHETYPE == 'stalker': FAMILY.update({'sy': 'leg', 'sz': 'leg', 'sw': 'leg'})        # the pauldron touches the scythe forearm: cut that contact like the hand / thigh one (the scythe counts as the 'other' shell)
     STK_ = ARCHETYPE == 'stalker'
     def fam_face(f):                                           # 1 arm, 2 legs / hips / scythes (the 'other' shell), 0 the rest; Stalker: 3 right leg, 4 hips (its legs are fused at the inner thigh: cut left from right, keep the hip joints)
@@ -245,10 +255,10 @@ if REGIONS and not SCENE:
             a_, b_, c_ = [v.co.copy() for v in f.verts]; m = ((a_ + b_) / 2, (b_ + c_) / 2, (c_ + a_) / 2)
             for t in ((a_, m[0], m[2]), (b_, m[1], m[0]), (c_, m[2], m[1]), (m[0], m[1], m[2])): cs.append(((t[0] + t[1] + t[2]) / 3)[:]); ns.append(f.normal[:]); ps.append(RG.PARTS[f.material_index])
         return np.array(cs), np.array(ns), np.array(ps)
-    for rnd in range(0 if ARCHETYPE in ('stalker', 'queen') else 1 + (REGIONS_PASSES - 1)):                     # the stalker's zones are drawn by the baked mask: no zone-edge subdivision
+    for rnd in range(0 if ARCHETYPE in ('stalker', 'queen', 'empress') else 1 + (REGIONS_PASSES - 1)):                     # the stalker's zones are drawn by the baked mask: no zone-edge subdivision
         cs, ns, ps = virtual(bm); lv = RG.strider(cs, ns, ps, mirrored=False).reshape(-1, 4); strad = [f for f, row in zip(bm.faces, lv) if len(set(row)) > 1]
         log('zone edge faces split (pass %d):' % (rnd + 1), len(strad), 'of', len(bm.faces)); split(strad, 1)
-    hz = [] if ARCHETYPE in ('stalker', 'queen') else [f for f in bm.faces if 1.284 < f.calc_center_median().z < 1.322 and f.normal.y < -.25 and abs(f.calc_center_median().x) < .07]
+    hz = [] if ARCHETYPE in ('stalker', 'queen', 'empress') else [f for f in bm.faces if 1.284 < f.calc_center_median().z < 1.322 and f.normal.y < -.25 and abs(f.calc_center_median().x) < .07]
     log('visor patch faces:', len(hz)); split(hz, 3)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free(); me.update(); log('zone mesh:', sum(len(q.vertices) - 2 for q in me.polygons), 'tris')
 for p in me.polygons: p.use_smooth = True
@@ -276,7 +286,7 @@ HAVE_SLOTS = SCENE and all(any(k in (m.name if m else '') for m in me.materials)
 if REGIONS and not SCENE:
     bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
     cen_, nrm_, part_ = face_arrays(bm, np.array([f.material_index for f in bm.faces]))
-    lab = ({'stalker': RG.stalker, 'queen': RG.queen}.get(ARCHETYPE, RG.strider))(cen_, nrm_, part_)
+    lab = ({'stalker': RG.stalker, 'queen': RG.queen, 'empress': RG.empress}.get(ARCHETYPE, RG.strider))(cen_, nrm_, part_)
     if ARCHETYPE == 'queen' and VIEWS:                          # the hair that falls over the shoulders belongs to no hair bone: take it from the mint blob in the turnaround art (front / back / side by facing)
         import cx_bake
         V3_ = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', V3_); art_ = cx_bake.Art(VIEWS, V3_.reshape(-1, 3), cx_bake.PROFILES['queen']); hv_ = np.zeros(len(cen_), np.float32)
@@ -427,7 +437,7 @@ def fix_weights():
     """The helmet is one rigid shell and the collar is part of the shoulders: a heat skin splits the helmet between the neck and head bones (the chin would lag a head turn) and hangs the collar on the
     scarf-chain bones (it would flutter loose). Everything above the neck is weighted fully to `head`, blended in over the neck; scarf-chain weights are folded into `neck` and the groups dropped."""
     G = {g.name: g for g in ob.vertex_groups}
-    fam = lambda n: ('arm' + n[-1]) if len(n) == 2 and n[0] in 'ufh' and n[-1] in 'LR' else ('leg' + n[-1]) if len(n) == 2 and n[0] in 'tka' and n[-1] in 'LR' else ('scy' + n[-1]) if len(n) == 3 and n[:2] in ('sy', 'sz', 'sw') else None
+    fam = lambda n: ('arm' + n[-1]) if (len(n) == 2 and n[0] in 'ufh' and n[-1] in 'LR') or (len(n) == 3 and n[:2] in ('um', 'fm', 'hm', 'ul', 'fl', 'hl') and n[-1] in 'LR') else ('leg' + n[-1]) if len(n) == 2 and n[0] in 'tka' and n[-1] in 'LR' else ('scy' + n[-1]) if len(n) == 3 and n[:2] in ('sy', 'sz', 'sw') else None
     gf = {g.index: fam(g.name) for g in ob.vertex_groups}
     for v in me.vertices:                                      # a vertex on a limb may not follow the other side's limb, nor an arm follow a leg (heat bleeds across touching hands and thighs)
         fs = [(g.weight, gf[g.group]) for g in v.groups if gf[g.group]]
@@ -454,8 +464,28 @@ def fix_weights():
                 if w / tot > 1e-3: ob.vertex_groups[gi].add([v.index], w / tot, 'REPLACE')
             nq += 1
         log('queen: %d vertices re-weighted (torso off the arms, wings on the chest, head limited to the helm width)' % nq)
+    if ARCHETYPE == 'empress':                                 # Eclipse Empress: six arms and a mantle on a robed body. The torso (|x| < .13) loses every arm bone's influence (the arms spring from the pauldrons), the head / neck weight stays inside the helm width
+        ssm = lambda t: 0.0 if t <= 0 else 1.0 if t >= 1 else t * t * (3 - 2 * t)
+        armg = {g.index for g in ob.vertex_groups if (len(g.name) == 2 and g.name[0] in 'ufh' and g.name[-1] in 'LR') or (len(g.name) == 3 and g.name[:2] in ('um', 'fm', 'hm', 'ul', 'fl', 'hl') and g.name[-1] in 'LR')}
+        hd_ = {G[n].index for n in ('head', 'neck') if n in G}; ch_ = G['chest']; nq = 0
+        for v in me.vertices:
+            x, z = abs(v.co.x), v.co.z; ws = {g.group: g.weight for g in v.groups}
+            if not ws: continue
+            ka = ssm((x - .12) / .06) if z > .85 else ssm((x - .20) / .05)                   # torso: the arm bones lose their influence; below the waist the robe keeps none, only the hands hanging out at x > .22 do
+            if z < .74: ka = 0.0                                                          # the lower hands end at z .76: the tattered mantle strands hanging beside the legs are cloth, not hand
+            kh = 0.0 if (x >= .13 and z < 1.62) else 1.0
+            if ka >= .999 and kh >= .999: continue
+            new = {gi: w * (ka if gi in armg else kh if gi in hd_ else 1.0) for gi, w in ws.items()}; lost = sum(ws.values()) - sum(new.values())
+            if lost <= 1e-6: continue
+            tgt = ch_.index if z > .85 else G['cape%d' % (1 if z > .92 else 2 if z > .72 else 3)].index if all(('cape%d' % i) in G for i in range(4)) else ch_.index      # lost weight: the chest above the waist, the mantle chain below it
+            new[tgt] = new.get(tgt, 0.0) + lost; tot = sum(new.values())
+            for gi in ws: ob.vertex_groups[gi].remove([v.index])
+            for gi, w in new.items():
+                if w / tot > 1e-3: ob.vertex_groups[gi].add([v.index], w / tot, 'REPLACE')
+            nq += 1
+        log('empress: %d vertices re-weighted (torso off the arms, head limited to the helm width)' % nq)
     if 'head' in G and 'neck' in G:
-        bh = {b['n']: b['head'][1] for b in rig_data['bones']}; z0, z1 = (bh['neck'] - .035, bh['head'] + .01) if ARCHETYPE in ('stalker', 'queen') else (bh['neck'] - .003, bh['head'] - .018); hi_, ni_ = G['head'].index, G['neck'].index        # blend from just under the neck joint to just under the head joint (strider: 1.215 .. 1.27)
+        bh = {b['n']: b['head'][1] for b in rig_data['bones']}; z0, z1 = (bh['neck'] - .035, bh['head'] + .01) if ARCHETYPE in ('stalker', 'queen', 'empress') else (bh['neck'] - .003, bh['head'] - .018); hi_, ni_ = G['head'].index, G['neck'].index        # blend from just under the neck joint to just under the head joint (strider: 1.215 .. 1.27)
         STK = ARCHETYPE == 'stalker'
         if STK:                                                    # the head is about 0.2 m wide: heat skinning leaks head / neck weight onto the pauldrons and scythe roots, which then ride the head turn
             hn_ = [G['head'], G['neck']]; far = 0

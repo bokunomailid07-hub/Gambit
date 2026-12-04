@@ -6,7 +6,7 @@ placed on a shared baseline, so the three views stay consistent. The generator r
 import sys, os, numpy as np
 from PIL import Image, ImageFilter
 from scipy import ndimage as ndi
-raw = sys.argv[1:]; ER = [a for a in raw if ':' in a and a[0].isalpha()]; BR = [int(a.split('=')[1]) for a in raw if a.startswith('--bright=')]; pa = [a for a in raw if a not in ER and a != '--erase' and not a.startswith('--bright=')]
+raw = sys.argv[1:]; ER = [a for a in raw if ':' in a and a[0].isalpha()]; BR = [int(a.split('=')[1]) for a in raw if a.startswith('--bright=')]; OP = [int(a.split('=')[1]) for a in raw if a.startswith('--open=')]; pa = [a for a in raw if a not in ER and a != '--erase' and not a.startswith('--bright=') and not a.startswith('--open=')]
 src, out = pa[0], pa[1]; im = np.asarray(Image.open(src).convert('RGB'), np.float32); H, W, _ = im.shape
 xs = [0, int(pa[2]) if len(pa) > 2 else W // 3, int(pa[3]) if len(pa) > 3 else 2 * W // 3, int(pa[4]) if len(pa) > 4 else W]
 # ground model: quadratic fit to pixels that are not figure (iterated)
@@ -26,6 +26,7 @@ if BR:                                                                          
 for e in ER: _, b = e.split(':'); x0, x1, y0, y1 = [int(v) for v in b.split(',')]; mask[y0:y1, x0:x1] = False      # erased boxes (the sheet's own ground colour is kept: only the figure mask changes)
 if not BR: mask &= ~(im.min(2) > 140)                      # pale watermark sparkles; the figure itself has no near-white pixels
 mask = ndi.binary_closing(mask, iterations=2); mask = ndi.binary_fill_holes(mask)
+if OP: mask = ndi.binary_opening(mask, iterations=OP[0])          # --open=N: drop 1-2 px grid / tick lines that touch nothing (thin horns and claws lose N px)
 lab, n = ndi.label(mask); sz = np.bincount(lab.ravel()); keep = sz >= 900; keep[0] = False; mask = keep[lab]
 crops = []
 for i, nm in enumerate(('front', 'left', 'back')):

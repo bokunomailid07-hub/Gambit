@@ -56,7 +56,7 @@
   // r147's toon shader reads only the ramp's red channel and has no row select: this copy returns the tinted rgb of row `vCxK`
   const GRAD_F = 'varying float vCxK;\n#ifdef USE_GRADIENTMAP\n\tuniform sampler2D gradientMap;\n#endif\nvec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {\n\tvec2 coord = vec2( dot( normal, lightDirection ) * 0.5 + 0.5, ( floor( vCxK + 0.5 ) + 0.5 ) / ' + NK + '.0 );\n\treturn texture2D( gradientMap, coord ).rgb;\n}';
   // Fresnel rim: a crisp band on the silhouette, strongest where the surface turns away from the camera; added as emissive so it holds in shadow and feeds the bloom a little
-  const RIM = '\n{ float cxR = 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), cxK = floor(vCxK + 0.5); float rimM = cxK < 0.5 ? 1.0 : cxK < 1.5 ? 0.55 : cxK < 2.5 ? 1.35 : cxK < 3.5 ? 0.4 : 0.7, rimLo = (cxK > 1.5 && cxK < 2.5) ? 0.38 : 0.52;'
+  const RIM = '\n{ float cxR = 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), cxK = floor(vCxK + 0.5); float rimM = cxK < 0.5 ? 1.0 : cxK < 1.5 ? 0.55 : cxK < 2.5 ? 1.35 : cxK < 3.5 ? 0.4 : 0.7, rimLo = (cxK > 1.5 && cxK < 2.5) ? 0.38 : (cxK > 2.5 && cxK < 3.5) ? 0.70 : 0.52;'
     + ' totalEmissiveRadiance += uRimCol * (smoothstep(rimLo, rimLo + 0.2, cxR) * 0.72 + pow(cxR, 4.0) * 0.28) * uRimK * rimM;'
     + ' vec3 cxH = normalize(normalize(vec3(-0.35, 0.65, 0.68)) + normalize(vViewPosition)); float cxNH = max(dot(normal, cxH), 0.0), cxS = 0.0;'
     + ' if (cxK < 0.5) cxS = smoothstep(0.972, 0.978, cxNH) * 0.2; else if (cxK < 1.5) cxS = smoothstep(0.962, 0.968, cxNH) * 0.85 + smoothstep(0.86, 0.865, cxNH) * 0.14; else if (cxK > 3.5) cxS = smoothstep(0.90, 0.95, cxNH) * 0.24;'
@@ -390,10 +390,25 @@
     Wr('blade', [0, u(.69), 0], [0, 0, PI / 2], u(.3)); Wr('tip', [0, u(.98), 0]); Wh([0, u(.98), 0], P.core, u(.16));
   } };
 
+  // Eclipse Empress poses: the sculpt's six-arm stance is the REST pose (main arms out with the forearms up, middle arms out, lower arms out and down), so idle is no delta and every pose is a delta from it.
+  // From that rest an arm swings forward / back about its bone's Y (dy < 0 = forward) and up / down in the frontal plane about Z (dz > 0 raises the left arm); the right arm is the mirror image (x kept, y and z negated).
+  const BQP = (() => {
+    const mir = o => { const r = {}; Object.keys(o).forEach(n => { if (/L$/.test(n) && n !== 'tL' && n !== 'kL' && n !== 'aL') { r[n] = o[n]; r[n.replace(/L$/, 'R')] = [o[n][0], -o[n][1], -o[n][2]]; } else r[n] = o[n]; }); return r; };
+    return {
+      idle: {},
+      ready: mir({ uL: [0, -.15, .1], fL: [0, -.2, 0], umL: [0, -.2, .05], fmL: [0, -.25, 0], ulL: [0, -.15, .05], flL: [0, -.2, 0], chest: [-.05, 0, 0], head: [-.08, 0, 0] }),
+      wind: mir({ uL: [0, .45, .35], fL: [0, .35, .25], umL: [0, .4, .25], fmL: [0, .4, 0], ulL: [0, .3, .2], flL: [0, .3, 0], chest: [-.22, 0, 0], spine: [-.08, 0, 0], head: [-.3, 0, 0] }),
+      strike: mir({ uL: [0, -1.15, -.15], fL: [0, -.6, -.15], umL: [0, -1.2, -.1], fmL: [0, -.5, 0], ulL: [0, -1.05, 0], flL: [0, -.4, 0], chest: [.22, 0, 0], spine: [.1, 0, 0], head: [.05, 0, 0] }),
+      cast: mir({ uL: [0, -.3, .6], fL: [0, -.2, .35], umL: [0, -.25, .4], fmL: [0, -.2, .2], ulL: [0, -.2, .3], flL: [0, -.15, .2], head: [-.3, 0, 0], chest: [-.12, 0, 0] }),
+      alt: Object.assign(mir({ uL: [0, -.2, .3], umL: [0, -.15, .2], ulL: [0, -.1, .15] }), { uR: [0, 1.2, -.1], fR: [0, .5, 0], umR: [0, 1.1, 0], fmR: [0, .5, 0], ulR: [0, 1.0, 0], flR: [0, .4, 0], chest: [.1, -.5, 0] }),
+      hit: { spine: [-.18, 0, 0], chest: [-.32, 0, .08], neck: [-.12, 0, 0], head: [-.32, .2, 0], uL: [0, .5, -.25], uR: [0, -.5, .25], umL: [0, .4, -.2], umR: [0, -.4, .2], ulL: [0, .3, -.15], ulR: [0, -.3, .15], tL: [-.25, 0, 0], kL: [.45, 0, 0] }
+    };
+  })();
+
   /* ----- BLACK QUEEN · Eclipse Empress (sheet 2): six-armed obsidian monarch, horned crown + halo ring, magenta-veined chitin, spiked pauldrons,
           a tattered star-field mantle, dark-matter rings spinning round every hand ----- */
-  ARCH['black:queen'] = { H: 1.66, style: 'caster', loco: 'glide', build(k) {
-    const u = k.u, P = k.P, o = { leg: .53, th: .24, sh: .225, hipW: .05, shW: .105, ua: .15, fa: .14, sp: .08, ch: .12, nk: .14, hd: .05 };
+  ARCH['black:queen'] = { H: 1.66, style: 'caster', loco: 'glide', kcol: { 3: '#3a1a5e' }, keep: ['halo', 'ringL', 'ringR', 'ringmL', 'ringmR', 'ringlL', 'ringlR'], build(k) {       // keep: the halo and the six dark-matter rings stay procedural (they spin) when the sculpt loads
+    const u = k.u, P = k.P, o = { leg: .53, th: .24, sh: .225, hipW: .05, shW: .115, shY: .072, ua: .108, fa: .102, sp: .08, ch: .12, nk: .14, hd: .05 };      // main arm fitted to the sculpt: shoulder (.19, 1.33), elbow (.37, 1.33), wrist (.385, 1.50)
     humanoid(k, o);
     legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .05, tr1: .035, kr: .028, sr0: .032, sr1: .023, heel: true, footL: .1, footW: .04, kneeCol: P.suit, glow: true });
     ['L', 'R'].forEach((S, j) => { const s = j ? -1 : 1; k.b('t' + S, G.cone(u(.03), u(.09), 5), P.iv, [s * u(.035), -u(.06), u(.01)], [0, 0, s * 2.6], [1, 1, .5]); k.b('k' + S, G.cone(u(.02), u(.06), 5), P.iv, [0, u(.0), u(.035)], [1.2, 0, 0], [1, 1, .6]); strip(k, 't' + S, u(.005), u(.13), P.core, 2, [s * u(.02), -u(.12), u(.04)]); });
@@ -430,21 +445,17 @@
     }, { amp: .14, drag: .5, rx: .1, bend: .04 });
     // six arms: the main pair (raised, rings over the palms), a middle pair, a lower pair; every hand clawed with a spinning dark-matter ring
     const arm = (S, s, ring) => {
-      limb(k, 'u' + S, u(.15), u(.024), u(.02), P.iv); joint(k, 'f' + S, u(.022), P.suit); limb(k, 'f' + S, u(.12), u(.022), u(.026), P.iv);
+      limb(k, 'u' + S, u(o.ua), u(.024), u(.02), P.iv); joint(k, 'f' + S, u(.022), P.suit); limb(k, 'f' + S, u(o.fa), u(.022), u(.026), P.iv);
       k.b('f' + S, G.cone(u(.012), u(.05), 4), P.iv, [s * u(.022), -u(.05), -u(.01)], [0, 0, -s * 1.9]); strip(k, 'f' + S, u(.005), u(.08), P.core, 2.2, [s * u(.016), -u(.06), u(.016)]);
       claws(k, 'h' + S, u(.035), P.iv, P.core, 4);
       if (ring) { k.bone('ring' + S, 'h' + S, 0, -u(.04), 0); k.g('ring' + S, G.tor(u(.05), u(.004), 4, 32), P.core, 2.8, 0, [PI / 2 + .3, 0, 0]); k.g('ring' + S, G.tor(u(.04), u(.003), 4, 28), P.mint, 2.8, 0, [PI / 2 - .5, .4, 0]); k.spin('ring' + S, 'y', s * 2.4); }
     };
-    ['L', 'R'].forEach((S, j) => arm(S, j ? -1 : 1, true));
-    [['m', .05], ['l', -.015]].forEach(([nm, y]) => [1, -1].forEach(s => { const S = s > 0 ? 'L' : 'R'; k.bone('u' + nm + S, 'chest', s * u(.07), u(y), -u(.01)); k.bone('f' + nm + S, 'u' + nm + S, 0, -u(.13), 0); k.bone('h' + nm + S, 'f' + nm + S, 0, -u(.12), 0); k.b('u' + nm + S, G.sph(u(.022), 8, 6), P.iv); limb(k, 'u' + nm + S, u(.13), u(.02), u(.017), P.iv); joint(k, 'f' + nm + S, u(.018), P.suit); limb(k, 'f' + nm + S, u(.11), u(.018), u(.022), P.iv); strip(k, 'f' + nm + S, u(.004), u(.06), P.core, 2.2, [s * u(.014), -u(.05), u(.012)]); claws(k, 'h' + nm + S, u(.03), P.iv, P.core, 4); k.bone('ring' + nm + S, 'h' + nm + S, 0, -u(.035), 0); k.g('ring' + nm + S, G.tor(u(.042), u(.0035), 4, 28), nm === 'm' ? P.mint : P.core, 2.8, 0, [PI / 2 + .4, 0, 0]); k.spin('ring' + nm + S, 'y', -s * 2.0); }));
+    ['L', 'R'].forEach((S, j) => { arm(S, j ? -1 : 1, true); const s = j ? -1 : 1; k.by['u' + S].rotation.set(0, 0, s * PI / 2); k.by['f' + S].rotation.set(0, 0, s * PI / 2); });      // main arm: upper arm straight out, forearm straight up
+    [['m', .114, 0, .078, .085, 1.2546, .6857], ['l', .114, -.066, .09, .078, .833, -.833]].forEach(([nm, x, y, ua, fa, ru, rf]) => [1, -1].forEach(s => { const S = s > 0 ? 'L' : 'R'; k.bone('u' + nm + S, 'chest', s * u(x), u(y), -u(.01)); k.bone('f' + nm + S, 'u' + nm + S, 0, -u(ua), 0); k.bone('h' + nm + S, 'f' + nm + S, 0, -u(fa), 0); k.by['u' + nm + S].rotation.set(0, 0, s * ru); k.by['f' + nm + S].rotation.set(0, 0, s * rf);        // rest = the sculpt's pose: upper arm out, forearm out and up (middle) or down (lower)
+       k.b('u' + nm + S, G.sph(u(.022), 8, 6), P.iv); limb(k, 'u' + nm + S, u(ua), u(.02), u(.017), P.iv); joint(k, 'f' + nm + S, u(.018), P.suit); limb(k, 'f' + nm + S, u(fa), u(.018), u(.022), P.iv); strip(k, 'f' + nm + S, u(.004), u(.06), P.core, 2.2, [s * u(.014), -u(.05), u(.012)]); claws(k, 'h' + nm + S, u(.03), P.iv, P.core, 4); k.bone('ring' + nm + S, 'h' + nm + S, 0, -u(.035), 0); k.g('ring' + nm + S, G.tor(u(.042), u(.0035), 4, 28), nm === 'm' ? P.mint : P.core, 2.8, 0, [PI / 2 + .4, 0, 0]); k.spin('ring' + nm + S, 'y', -s * 2.0); }));
     k.ref('blade', 'hR', [0, -u(.04), 0], [0, 0, -PI / 2], u(.12)); k.ref('tip', 'ringR', [0, 0, 0]);
   },
-  poses: {
-    idle: { uL: [-.6, 0, .9], fL: [-1.3, 0, 0], uR: [-.6, 0, -.9], fR: [-1.3, 0, 0], umL: [-.3, 0, 1.0], fmL: [-.9, 0, 0], umR: [-.3, 0, -1.0], fmR: [-.9, 0, 0], ulL: [-.1, 0, .55], flL: [-.7, 0, 0], ulR: [-.1, 0, -.55], flR: [-.7, 0, 0] },
-    ready: { uL: [-1.4, 0, .5], uR: [-1.4, 0, -.5], umL: [-.8, 0, .4], umR: [-.8, 0, -.4], ulL: [-.6, 0, .3], ulR: [-.6, 0, -.3] },
-    wind: { uL: [-1.9, 0, -.2], uR: [-1.9, 0, .2], fL: [.5, 0, 0], fR: [.5, 0, 0], umL: [-.4, 0, .7], umR: [-.4, 0, -.7], ulL: [-.3, 0, .6], ulR: [-.3, 0, -.6], head: [-.3, 0, 0], chest: [-.25, 0, 0] },
-    strike: { uL: [-.9, 0, -.85], uR: [-.9, 0, .85], fL: [1.1, 0, 0], fR: [1.1, 0, 0], umL: [-1.2, 0, -.6], umR: [-1.2, 0, .6], fmL: [.7, 0, 0], fmR: [.7, 0, 0], ulL: [-1.1, 0, -.4], ulR: [-1.1, 0, .4], flL: [.5, 0, 0], flR: [.5, 0, 0], chest: [.25, 0, 0] }
-  } };
+  poses: BQP };
 
   /* ----- WHITE KNIGHT · Phase Strider (sheet 3): athletic cyber-knight. Layered alabaster armour (pectorals, segmented abdomen and spine, stacked pauldrons, contoured thigh / shin guards,
           armoured boots) over a recessed slate-charcoal undersuit, angular helm with swept twin fins and a glowing cyan visor slit, a full two-tail mint scarf, and two curved mantis-arc blades

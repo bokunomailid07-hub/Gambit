@@ -18,7 +18,7 @@ class SRig(Rig):
 
     def __init__(s, path):
         d = json.load(open(path)); s.name, s.H = d['key'], d['H']; s.bones = {}; s.order = []; s.wseg = {}; s.chains = d['chains']
-        d['bones'] = [b for b in d['bones'] if b['n'] != 'wR']       # `wR` is the game's weapon mount (a prop the sculpt does not carry): the sculpt's fist weights to the hand bone
+        d['bones'] = [b for b in d['bones'] if b['n'] != 'wR' and b['n'] != 'halo' and not b['n'].startswith('ring')]       # `wR` is the game's weapon mount (a prop the sculpt does not carry): the sculpt's fist weights to the hand bone. The halo and the spinning rings stay procedural props: they are not skinned
         heads = {b['n']: V(*b['head']) for b in d['bones']}; kids = {}
         for b in d['bones']:
             if b['parent']: kids.setdefault(b['parent'], []).append(b['n'])
