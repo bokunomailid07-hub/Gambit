@@ -119,7 +119,7 @@
     saved = { fog: sc.fog, env: sc.environment, bg: ctx.bgScene.background, exp: ctx.S.grade.exposure.value, bloom: [ctx.S.grade.bloom.strength, ctx.S.grade.bloom.radius, ctx.S.grade.bloom.threshold], hl: ENV.hlCols };
     ctx.stoneObjs.forEach(o => { o.visible = false; }); const E0 = ctx.S.env; if (E0) { if (E0.haze) E0.haze.visible = false; if (E0.dust) E0.dust.visible = false; }
     G.visible = true; sc.fog = new T.FogExp2('#0d0920', .011); sc.environment = null; ctx.bgScene.background = new T.Color('#05030c');
-    ctx.S.grade.exposure.value = .95; ctx.S.grade.bloom.strength = .5; ctx.S.grade.bloom.radius = .42; ctx.S.grade.bloom.threshold = 1.15;
+    ctx.S.grade.exposure.value = .95; ctx.S.grade.bloom.strength = .4; ctx.S.grade.bloom.radius = .4; ctx.S.grade.bloom.threshold = 1.15;
     ENV.hlCols = { colors: { capture: '#ff2a8a', select: '#c8fff4', check: '#ff2a4a', last: '#a98bff', move: '#00f0ff' }, k: { capture: 2.4, select: 1.2, check: 2.7, last: .9, move: 1.8 } };
     CK.v = 0;
   }

@@ -158,22 +158,31 @@ if REGIONS and not SCENE:
     for f, pi in zip(bm.faces, part_f): f.material_index = int(pi)
     # The sculpt fuses the hands to the thighs / hips (arms hang flush). Any pose that lifts an arm would stretch that bridge into a web, so cut the contact seam and cap the openings: each limb stays a closed shell.
     FAMILY = {'u': 'arm', 'f': 'arm', 'h': 'arm', 't': 'leg', 'k': 'leg', 'a': 'leg', 'hips': 'hips'}
-    famf = np.array([1 if FAMILY.get(RG.PARTS[f.material_index]) == 'arm' else 2 if FAMILY.get(RG.PARTS[f.material_index]) in ('leg', 'hips') else 0 for f in bm.faces])
+    if ARCHETYPE == 'stalker': FAMILY.update({'sy': 'leg', 'sz': 'leg', 'sw': 'leg'})        # the pauldron touches the scythe forearm: cut that contact like the hand / thigh one (the scythe counts as the 'other' shell)
+    STK_ = ARCHETYPE == 'stalker'
+    def fam_face(f):                                           # 1 arm, 2 legs / hips / scythes (the 'other' shell), 0 the rest; Stalker: 3 right leg, 4 hips (its legs are fused at the inner thigh: cut left from right, keep the hip joints)
+        F_ = FAMILY.get(RG.PARTS[f.material_index])
+        if F_ == 'arm': return 1
+        if STK_ and F_ == 'leg' and RG.PARTS[f.material_index] in ('t', 'k', 'a'): return 3 if sum(v.co.x for v in f.verts) < 0 else 2
+        if STK_ and F_ == 'hips': return 4
+        return 2 if F_ in ('leg', 'hips') else 0
+    famf = np.array([fam_face(f) for f in bm.faces])
     vf = {}
     for f, fm in zip(bm.faces, famf):
         for v in f.verts: vf.setdefault(v.index, set()).add(fm)
-    pinch = {i for i, fs_ in vf.items() if 1 in fs_ and 2 in fs_}
-    if pinch:                                                  # arm faces get their own copy of every vertex they share with a leg / pelvis face; the sculpt's fused contact patch becomes two shells
-        bm.verts.ensure_lookup_table(); bm2 = bmesh.new(); nv = [bm2.verts.new(v.co) for v in bm.verts]; cp = {i: bm2.verts.new(bm.verts[i].co) for i in pinch}; mi = []
+    pinch = {i for i, fs_ in vf.items() if 1 in fs_ and (fs_ & {2, 3, 4})}
+    pinch3 = {i for i, fs_ in vf.items() if 3 in fs_ and 2 in fs_} if STK_ else set()          # right-leg faces get their own copy of every vertex they share with a left-leg face
+    if pinch or pinch3:                                                  # arm faces get their own copy of every vertex they share with a leg / pelvis face; the sculpt's fused contact patch becomes two shells
+        bm.verts.ensure_lookup_table(); bm2 = bmesh.new(); nv = [bm2.verts.new(v.co) for v in bm.verts]; cp = {i: bm2.verts.new(bm.verts[i].co) for i in pinch}; cp3 = {i: bm2.verts.new(bm.verts[i].co) for i in pinch3}; mi = []
         for f, fm in zip(bm.faces, famf):
-            vs = [cp[v.index] if (fm == 1 and v.index in pinch) else nv[v.index] for v in f.verts]
+            vs = [cp[v.index] if (fm == 1 and v.index in pinch) else cp3[v.index] if (fm == 3 and v.index in pinch3) else nv[v.index] for v in f.verts]
             try: nf_ = bm2.faces.new(vs); nf_.material_index = f.material_index
             except ValueError: pass
         bm.free(); bm = bm2; bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
-        fam_of = lambda f: 1 if FAMILY.get(RG.PARTS[f.material_index]) == 'arm' else 2 if FAMILY.get(RG.PARTS[f.material_index]) in ('leg', 'hips') else 0
+        fam_of = fam_face
         bnd = [e for e in bm.edges if e.is_boundary]; comps = []
-        for grp in (1, 0):                                     # arm-side loops, then everything else: they share no vertex, so no loop can bridge the two
-            left = {e for e in bnd if (fam_of(e.link_faces[0]) == 1) == (grp == 1)}
+        for grp in (1, 3, 0):                                  # arm-side loops, right-leg loops, then everything else: they share no vertex, so no loop can bridge them
+            left = {e for e in bnd if ((fam_of(e.link_faces[0]) == grp) if grp else (fam_of(e.link_faces[0]) not in (1, 3)))}
             bdeg = {}
             for e in left:
                 for v in e.verts: bdeg[v] = bdeg.get(v, 0) + 1
@@ -408,11 +417,27 @@ def fix_weights():
     if 'head' in G and 'neck' in G:
         bh = {b['n']: b['head'][1] for b in rig_data['bones']}; z0, z1 = (bh['neck'] - .035, bh['head'] + .01) if ARCHETYPE == 'stalker' else (bh['neck'] - .003, bh['head'] - .018); hi_, ni_ = G['head'].index, G['neck'].index        # blend from just under the neck joint to just under the head joint (strider: 1.215 .. 1.27)
         STK = ARCHETYPE == 'stalker'
+        if STK:                                                    # the head is about 0.2 m wide: heat skinning leaks head / neck weight onto the pauldrons and scythe roots, which then ride the head turn
+            hn_ = [G['head'], G['neck']]; far = 0
+            for v in me.vertices:
+                if abs(v.co.x) < .14: continue
+                ws = {g.group: g.weight for g in v.groups}; lost = ws.get(hi_, 0) + ws.get(ni_, 0)
+                if lost <= 0: continue
+                rest_ = sum(w for gi, w in ws.items() if gi not in (hi_, ni_))
+                for g in hn_:
+                    try: g.remove([v.index])
+                    except RuntimeError: pass
+                if rest_ <= 1e-4: G['chest'].add([v.index], 1.0, 'REPLACE')
+                else:
+                    for gi, w in ws.items():
+                        if gi not in (hi_, ni_): ob.vertex_groups[gi].add([v.index], w / rest_, 'REPLACE')
+                far += 1
+            log('head / neck weight removed from %d vertices beyond |x| .14' % far)
         for v in me.vertices:
             z = v.co.z
             tf = 0.0
             if STK and z > 1.02:                                   # the panther muzzle hangs 30 cm in front of the head joint and its underside is below the joint's height: weight it by how far FORWARD it is as well
-                f_ = min(1.0, max(0.0, (-v.co.y - .22) / .07)); tf = f_ * f_ * (3 - 2 * f_)
+                f_ = min(1.0, max(0.0, (-v.co.y - .22) / .07)); tf = f_ * f_ * (3 - 2 * f_) * min(1.0, max(0.0, (.15 - abs(v.co.x)) / .04))          # ... but only within the face's width: the pauldrons are just as far forward
             if z <= z0 and tf <= 0: continue
             if z >= z1 or tf >= 1:
                 if STK and tf < 1 and sum(g.weight for g in v.groups if g.group in (hi_, ni_)) < .5: continue          # the pauldrons and dorsal scythes rise above the head joint: they keep their own skin weights
@@ -473,6 +498,16 @@ def pose_test(tag, k=1.0):                                        # k scales eve
     if ARCHETYPE == 'stalker':                                   # stretch by region: the head / neck, and the scythes
         dom = np.empty(len(me.vertices), object)
         for v in me.vertices: dom[v.index] = ob.vertex_groups[max(v.groups, key=lambda g: g.weight).group].name if v.groups else ''
+        if tag == 'posed':                                       # which bones own the worst edges overall (a skin-weight seam shows up as a pair of different dominant bones)
+            top = np.argsort(-r_)[:400]; pairs = {}
+            for i in top:
+                k_ = tuple(sorted((dom[E_[i, 0]], dom[E_[i, 1]]))); pairs.setdefault(k_, []).append(r_[i])
+            seen_ = set()
+            for i in top:
+                k_ = tuple(sorted((dom[E_[i, 0]], dom[E_[i, 1]])))
+                if k_ in seen_ or len(seen_) >= 4: continue
+                seen_.add(k_); log('   %s/%s edge x%.1f len %.3f: %s(%s) -> %s(%s)' % (k_[0], k_[1], r_[i], l0[i], np.round(P0[E_[i, 0]], 3), dom[E_[i, 0]], np.round(P0[E_[i, 1]], 3), dom[E_[i, 1]]))
+            log('worst edges by dominant bone pair:', ['%s/%s n%d max x%.1f' % (a_, b_, len(v_), max(v_)) for (a_, b_), v_ in sorted(pairs.items(), key=lambda kv: -max(kv[1]))[:8]])
         for nm, sel in (('head/neck', np.isin(dom, ['head', 'neck'])), ('scythes', np.array([d[:2] in ('sy', 'sz', 'sw') and len(d) == 3 for d in dom]))):
             ee = sel[E_[:, 0]] & sel[E_[:, 1]]; log('stretch %-9s edges %5d  max x%.2f  p99 x%.2f  over x1.5: %d' % (nm, ee.sum(), r_[ee].max() if ee.any() else 0, np.percentile(r_[ee], 99) if ee.any() else 0, int((r_[ee] > 1.5).sum())))
             if ee.any():

@@ -38,7 +38,7 @@
        0 armour / default: 3 hard bands, a tiny glint    1 metal: 2 hard bands + a sharp bright highlight    2 cloth: soft broad ramp, wide sheen rim
        3 rubber: low-contrast matte, no highlight        4 leather: 4 bands, a broad soft sheen */
   const NK = 5, RW = 12, RAMPS = {}, RAMP_RGB = { white: [[38, 60, 74], [142, 168, 178], [240, 234, 220]], black: [[84, 64, 108], [172, 142, 202], [250, 242, 255]] };
-  const GLOW_K = .72;   // global emission scale for every authored glow part (eyes, veins, cores, blade edges): sharp and grounded, not blown out
+  const GLOW_K = .55;   // global emission scale for every authored glow part (eyes, veins, cores, blade edges): sharp and grounded, not blown out
   const _mx = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), _sc3 = (a, k) => a.map(v => Math.min(255, v * k));
   const ramp = team => {
     if (RAMPS[team]) return RAMPS[team]; const S = RAMP_RGB[team], d = new Uint8Array(RW * NK * 4);
@@ -70,7 +70,7 @@
   const MASK_V = ['#include <common>', '#include <common>\nattribute vec2 aMaskUv; varying vec2 vCxUv;'], MASK_V2 = ['#include <begin_vertex>', '#include <begin_vertex>\nvCxUv = aMaskUv;'];
   const MASK_F = '\n{ vec3 cxM = texture2D(uCxMask, vCxUv).rgb; float cxA = step(vCxK, 0.5);'
     + ' diffuseColor.rgb *= mix(vec3(1.0), uCxTint, cxA); diffuseColor.rgb = mix(diffuseColor.rgb, uCxSuit, cxM.r * cxA); diffuseColor.rgb *= 1.0 - cxM.b * 0.7 * cxA; diffuseColor.rgb *= 1.0 - cxM.g * 0.85;'
-    + ' totalEmissiveRadiance += uCxGlow * cxM.g * 1.6; }';
+    + ' totalEmissiveRadiance += uCxGlow * cxM.g * 1.25; }';
   const MASKU = {};
   const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core) }, uCxTint: { value: team === 'white' ? new T.Color(.86, 1.0, 1.1) : new T.Color(.5, .46, .58) }, uCxGlint: { value: team === 'white' ? 1 : .35 } }); };
   function bodyMat(team, diss, mask) {
@@ -814,7 +814,7 @@
      and before it uploads attributes, so halos never trail a frame behind a dash. No allocation per frame. */
   const HALO = { list: [], pts: null, max: 224 };
   const HALO_V = 'attribute float aSize; attribute vec3 aCol; varying vec3 vC; uniform float uScale; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = aSize * uScale / max(-mv.z, .1); vC = aCol; }';
-  const HALO_F = 'varying vec3 vC; void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float d = dot(q, q); if (d > 1.0) discard; float a = (1.0 - d); a = a * a * .36 + exp(-d * 18.0) * .62; gl_FragColor = vec4(vC * a, 1.0); }';
+  const HALO_F = 'varying vec3 vC; void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float d = dot(q, q); if (d > 1.0) discard; float a = (1.0 - d); a = a * a * .28 + exp(-d * 18.0) * .48; gl_FragColor = vec4(vC * a, 1.0); }';
   const _hv = new T.Vector3(), _hb = new T.Vector2();
   function writeHalos(renderer, camera, scn) {
     const H = HALO.pts; if (!H) return; const g = H.geometry, P = g.attributes.position.array, C = g.attributes.aCol.array, Z = g.attributes.aSize.array, L = HALO.list;
