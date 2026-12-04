@@ -61,6 +61,8 @@ def _hsv(c):
     return h, np.where(mx > 1e-6, d / (mx + 1e-9), 0), mx
 
 
+ARM_IT = 5
+TRIM_W, TRIM_K = .07, .5          # energy trim along suit borders: half-width in field units (about 2 mm) and peak glow
 SMOOTH_R, SMOOTH_IT = .016, 2     # suit-field smoothing: neighbourhood radius in metres (sigma = R / 2.2, about 7 mm) and passes
 
 
@@ -76,10 +78,11 @@ class Art:
             s.ims[nm] = (a, xs.min(), xs.max(), ys.min(), ys.max())
             rgb = a[..., :3] * a[..., 3:4] + (1 - a[..., 3:4]); h, sa, v = _hsv(rgb)
             cy = np.clip((sa - .32) / .2, 0, 1) * np.clip((v - .55) / .2, 0, 1) * ((h > .39) & (h < .56)); cy = _blur(cy * _morph(al.astype(np.float32), 9, 'erode'), .7)        # bright cyan only, not the soft halo hugging the art's silhouette
-            dark = ((v < .30) & al).astype(np.float32); big = _morph(_morph(dark, 9, 'erode'), 9, 'dilate'); thin = np.clip(dark - big, 0, 1)
-            light = ((v > .55) & (sa < .25) & al).astype(np.float32); lb = _blur(light, 5); thin = thin * np.clip((lb - .45) / .2, 0, 1)      # a panel line has plate on both sides; a plate / suit border has it on one side only
-            thin = _blur(_morph(thin, 3, 'dilate'), .9)
-            s.feat[nm] = (cy.astype(np.float32), np.clip(thin * 1.6, 0, 1).astype(np.float32))
+            vi = Image.fromarray((np.clip(v * al, 0, 1) * 255).astype(np.uint8)); clo = np.asarray(vi.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.MinFilter(7)), np.float32) / 255          # closing: thin dark lines fill in
+            thin = np.clip((clo - v * al - .07) / .16, 0, 1) * al                                                                  # black top-hat: how much darker than its surroundings (a panel line), whatever its absolute darkness
+            light = ((v > .5) & (sa < .30) & al).astype(np.float32); lb = _blur(light, 5); thin = thin * np.clip((lb - .40) / .2, 0, 1)      # a panel line has plate on both sides; a plate / suit border has it on one side only
+            thin = _blur(thin, .7)
+            s.feat[nm] = (cy.astype(np.float32), np.clip(thin * 1.5, 0, 1).astype(np.float32))
         # mesh silhouette per z row: half width (front / back, symmetric about x = 0) and y extent (side)
         zi = zb(V3[:, 2]); hw = np.zeros(s.NB); lo = np.full(s.NB, np.inf); hi = np.full(s.NB, -np.inf)
         np.maximum.at(hw, zi, np.abs(V3[:, 0])); np.minimum.at(lo, zi, V3[:, 1]); np.maximum.at(hi, zi, V3[:, 1]); lo[~np.isfinite(lo)] = np.nan; hi[~np.isfinite(hi)] = np.nan
@@ -153,6 +156,11 @@ def bake(ob, me, views_dir, out_png, size=1024, log=print, part_of_group=RG.part
     wgt = np.exp(-(dd ** 2) / (2 * (SMOOTH_R / 2.2) ** 2)); wgt[miss] = 0; wgt *= (np.einsum('nc,nkc->nk', N0, N0[ii]) > .35)
     fld = suit[sel].copy()
     for _ in range(SMOOTH_IT): fld = (wgt * fld[ii]).sum(1) / np.maximum(wgt.sum(1), 1e-6)
+    armpt = np.isin(part[sel], [RG.PARTS.index(k) for k in ('u', 'f', 'h')]) | ((P0[:, 2] > 1.0) & (P0[:, 2] < 1.22))               # arms and shoulders: the blobby patches; relax them harder
+    fa = fld.copy()
+    for _ in range(ARM_IT): fa = (wgt * fa[ii]).sum(1) / np.maximum(wgt.sum(1), 1e-6)
+    fld = np.where(armpt, fa, fld)
+    mirt = cKDTree(P0); _, mi_ = mirt.query(P0 * np.array([-1, 1, 1], np.float32)); fld = .5 * (fld + fld[mi_])                         # X-mirrored: both sides carry the same field
     Rp = np.clip((fld - .5) / .16 + .5, 0, 1); Rp = Rp * Rp * (3 - 2 * Rp)                                # anti-aliased cut (about one texel wide)
     # ---- art: visibility-tested projection (BVH ray per point), front / back / side view by facing
     bvh = BVHTree.FromPolygons([tuple(v) for v in V], [tuple(p.vertices) for p in me.polygons]); best = np.full(n, -1.0, np.float32); view = np.full(n, -1, np.int8); sgn = np.where(P0[:, 0] >= 0, 1.0, -1.0)
@@ -168,14 +176,18 @@ def bake(ob, me, views_dir, out_png, size=1024, log=print, part_of_group=RG.part
     log('bake: art visible on %.0f%% of base texels' % (100 * (view >= 0).mean()))
     # ---- energy trim: a thin line along the suit / armour border of the torso and legs, plus the art's bright veins (never on the head)
     ptok = np.isin(part[sel], [RG.PARTS.index(k) for k in ('chest', 'spine', 'hips', 't', 'k', 'a')]) & (P0[:, 2] < 1.2)
-    trim = np.exp(-(((fld - .5) / .15) ** 2)) * ptok
+    dP = P0[ii] - P0[:, None, :]; gv = (wgt[..., None] * (fld[ii] - fld[:, None])[..., None] * dP).sum(1) / np.maximum((wgt * (dP ** 2).sum(-1)).sum(1), 1e-9)[:, None]
+    gmag = np.linalg.norm(gv, axis=1); gate = np.clip((gmag - 22) / 22, 0, 1)                                            # |grad| of the field: a true border has a steep one; the plateau in a narrow strip has none, so no trim there
+    tq = cKDTree(P0); dq, iq = tq.query(Pt, k=6); wq = 1 / (dq + 2e-4); fall = (wq * fld[iq]).sum(1) / wq.sum(1); gall = (wq * gate[iq]).sum(1) / wq.sum(1)                              # the field at every supersampled texel, so the thin line is anti-aliased
+    okt = np.isin(part, [RG.PARTS.index(k) for k in ('chest', 'spine', 'hips', 't', 'k', 'a')]) & (Pt[:, 2] < 1.2)
+    tg = np.zeros((S, S), np.float32); tg[py, px] = np.exp(-(((fall - .5) / TRIM_W) ** 2)) * okt * gall; trimg = tg.reshape(size, 2, size, 2).mean((1, 3)); trim = np.zeros(n, np.float32)
     vein = np.clip((cy - .35) / .3, 0, 1) * (P0[:, 2] < 1.25) * (1 - np.clip(Rp * 1.5, 0, 1))
     armp = arm_face[sel].astype(np.float32)
     grid = lambda v: (lambda g: (g.__setitem__((by, bx), v), g)[1])(np.zeros((size, size), np.float32))
-    Rg = grid(Rp); trimg = grid(trim); veing = grid(vein); lng = grid(ln); armg = grid(armp); valid = grid(np.ones(n, np.float32)) > 0
+    Rg = grid(Rp); veing = grid(vein); lng = grid(ln); armg = grid(armp); valid = grid(np.ones(n, np.float32)) > 0
     # ---- supersampled analytic glow (visor slit, blade edge, collar trim): averaged down 2 x 2 for crisp anti-aliased edges
     gg = np.zeros((S, S), np.float32); gg[py, px] = glow; G = gg.reshape(size, 2, size, 2).mean((1, 3))
-    G = np.clip(np.maximum.reduce([G, veing * .9, trimg * .75]), 0, 1)
+    G = np.clip(np.maximum.reduce([G, veing * .9, trimg * TRIM_K]), 0, 1)
     R = Rg * armg; B = np.clip(lng * armg * (1 - Rg) * (1 - G), 0, 1)
     R = np.where(valid, R, 0); G = np.where(valid | (G > 0), G, 0); B = np.where(valid, B, 0); valid |= (G > 0)
     out = np.stack([R, G, B], -1).astype(np.float32)

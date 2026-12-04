@@ -2,7 +2,7 @@ import sys, time, torch
 from PIL import Image
 from hy3dgen.shapegen import Hunyuan3DDiTFlowMatchingPipeline
 steps, octree, out = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
-D = '/home/user/Gambit/tools/raw_glb/inputs/phase_strider/'
+D = (sys.argv[4] if len(sys.argv) > 4 else '/home/user/Gambit/tools/raw_glb/inputs/phase_strider').rstrip('/') + '/'      # usage: hunyuan_mv.py STEPS OCTREE OUT.glb [VIEWS_DIR]  (front.png / left.png / back.png, 1024^2 RGBA cut-outs; see cut_views.py)
 images = {k: Image.open(D + k + '.png').convert('RGBA') for k in ('front', 'left', 'back')}
 torch.set_num_threads(4)
 t0 = time.time()
