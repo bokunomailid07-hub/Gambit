@@ -19,11 +19,11 @@ from mathutils import Vector, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]      # under `blender -b --python cx_pipeline.py -- RAW OUT ...` the script's arguments come after --
 def opt(n, d=None): return argv[argv.index(n) + 1] if n in argv else d
-VAL = ('--skel', '--tris', '--preview', '--rx', '--rz', '--weights', '--views', '--min-island', '--zone-passes')                          # options that take a value; every other --flag is boolean
+VAL = ('--tex-size', '--skel', '--tris', '--preview', '--rx', '--rz', '--weights', '--views', '--min-island', '--zone-passes')                          # options that take a value; every other --flag is boolean
 pos = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in VAL)]
 RAW, OUT = pos[0], pos[1]
 SKEL = opt('--skel', os.path.join(HERE, 'data', 'cx_skel_white_knight.json')); TRIS = int(opt('--tris', 10000)); PREV = opt('--preview'); WMODE = opt('--weights', 'auto')
-RX, RZ = float(opt('--rx', 0)), float(opt('--rz', 0)); SCENE = '--scene' in argv; VIEWS = opt('--views'); REGIONS = '--regions' in argv; CENTER_LEGS = '--center-legs' in argv; MIN_ISLAND = float(opt('--min-island', .0008)); REGIONS_PASSES = int(opt('--zone-passes', 1))   # --min-island FRAC: islands smaller than FRAC of all faces are stray (a floating ring or orb is legitimate: lower it); --center-legs: centre x on the leg midline instead of the bounding box (blades or a cape skew the box); --regions: symmetric zone slots (cx_regions.py) instead of colour projection; --views DIR: front.png / left.png / back.png (RGBA cut-outs) to project colours from when the mesh has no texture (shape-only generators such as Hunyuan3D-2mv)
+RX, RZ = float(opt('--rx', 0)), float(opt('--rz', 0)); SCENE = '--scene' in argv; VIEWS = opt('--views'); REGIONS = '--regions' in argv; BAKE = '--bake' in argv; TEXS = int(opt('--tex-size', 1024)); CENTER_LEGS = '--center-legs' in argv; MIN_ISLAND = float(opt('--min-island', .0008)); REGIONS_PASSES = int(opt('--zone-passes', 1))   # --min-island FRAC: islands smaller than FRAC of all faces are stray (a floating ring or orb is legitimate: lower it); --center-legs: centre x on the leg midline instead of the bounding box (blades or a cape skew the box); --regions: symmetric zone slots (cx_regions.py) instead of colour projection; --views DIR: front.png / left.png / back.png (RGBA cut-outs) to project colours from when the mesh has no texture (shape-only generators such as Hunyuan3D-2mv)
 
 
 def log(*a): print('[cx]', *a, flush=True)
@@ -427,6 +427,18 @@ def fix_weights():
         for g in sc_: ob.vertex_groups.remove(g)
 if ob.vertex_groups: fix_weights()
 log('skin ok; groups', len(ob.vertex_groups))
+
+# ------------------------------------------------------------------------------------------------ 5b. mask texture (--bake): crisp panel lines / suit / glow edges instead of per-face zone borders
+if BAKE and REGIONS and not SCENE:
+    import cx_bake
+    tex_path = os.path.splitext(os.path.abspath(OUT))[0] + '_mask.png'
+    cx_bake.bake(ob, me, VIEWS, tex_path, size=TEXS, log=log)
+    mi = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get('material_index', mi); mi[(mi == 1) | (mi == 2)] = 0      # suit / glow faces become armour: the texture draws them (anti-aliased)
+    me.polygons.foreach_set('material_index', mi); me.update()
+    im_ = bpy.data.images.load(tex_path); im_.colorspace_settings.name = 'Non-Color'; im_.pack(); im_.name = 'cx_mask'
+    m_ = next(m for m in me.materials if m and m.name.startswith('Armor_Mat'))      # the Armor_Mat slot carries the mask on Base Color so the exporter writes the image once; the game reads it as data (R suit, G glow, B groove), not as a colour
+    nt = m_.node_tree; b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'); t = nt.nodes.new('ShaderNodeTexImage'); t.image = im_; t.interpolation = 'Linear'; nt.links.new(t.outputs['Color'], b.inputs['Base Color'])
+    log('mask texture', tex_path, 'packed into Armor_Mat')
 
 # ------------------------------------------------------------------------------------------------ 6. posed stress test (never exported) + idle clip + export
 def pose_test(tag):

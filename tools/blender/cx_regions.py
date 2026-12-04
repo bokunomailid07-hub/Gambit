@@ -28,7 +28,7 @@ PARTS = ('head', 'neck', 'scf', 'chest', 'spine', 'hips', 'u', 'f', 'h', 't', 'k
 def strider(cen, nrm, part, P=None, mirrored=True):
     """Phase Strider zones. cen / nrm: (n,3) face centres and normals; part: (n,) body-part strings. Returns int labels (n,). P overrides the tunables."""
     p = dict(HEAD_Z=1.262, FIN_Z=1.335, FIN_AX=.074, JAW_Z0=1.256, JAW_Z=1.276, VIS_ZC=1.302, VIS_H=.0085, VIS_AX=.062, VIS_V=.015, COL_Z0=1.19, COL_Z1=1.262, COL_FRONT_Z=1.222, COL_R=.115, TRIM_Z=1.246,
-             ELB=(.905, .985), SHOULDER_Z=1.10, IN_T=.012, BACK_T=.022, BLADE_AX=.238, EDGE_AX=.262, HILT_Z=.80, HAND_Z=.74, SOLE_Z=.032, KNEE=(.30, .45))
+             ELB=(.905, .985), SHOULDER_Z=1.10, IN_T=.012, BACK_T=.022, BLADE_AX=.238, EDGE_AX=.262, HILT_Z=.80, HAND_Z=.74, SOLE_Z=.032, KNEE=(.30, .45), DEV_LIN=0)
     if P: p.update(P)
     z = cen[:, 2]; ax = np.abs(cen[:, 0]); sg = np.where(cen[:, 0] >= 0, 1, -1); ni = -nrm[:, 0] * sg; nf = -nrm[:, 1]; nb = nrm[:, 1]; nu = nrm[:, 2]
     r = np.sqrt(cen[:, 0] ** 2 + (cen[:, 1] + .01) ** 2)
@@ -39,8 +39,12 @@ def strider(cen, nrm, part, P=None, mirrored=True):
         zi = np.clip((z / bin_).astype(int), 0, int(1.45 / bin_)); n = zi.max() + 1; ax_c = np.full(n, np.nan); y_c = np.full(n, np.nan)
         for b in np.unique(zi[sel]): m = sel & (zi == b); ax_c[b] = np.median(ax[m]); y_c[b] = np.median(cen[m, 1])
         ok = np.isfinite(ax_c); ii = np.where(ok)[0]; ax_c = np.interp(np.arange(n), ii, ax_c[ii]); y_c = np.interp(np.arange(n), ii, y_c[ii])
+        if p['DEV_LIN']:                                                           # per-texel baking: interpolate between the bin centres so the zone edge is a smooth curve, not a staircase
+            zf = np.clip(z / bin_ - .5, 0, n - 1); return np.interp(zf, np.arange(n), ax_c) - ax, cen[:, 1] - np.interp(zf, np.arange(n), y_c)
         return ax_c[zi] - ax, cen[:, 1] - y_c[zi]
-    lab = np.full(len(cen), ARM, np.int8); is_ = lambda *ns: np.isin(part, ns)
+    lab = np.full(len(cen), ARM, np.int8)
+    if np.asarray(part).dtype.kind in 'iu': is_ = lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])      # integer part codes (per-texel baking)
+    else: is_ = lambda *ns: np.isin(part, ns)
 
     # ---- torso: dark flex bands at the waist with a light centre plate, dark groin, armour elsewhere
     waist = is_('spine') & (z < .985); lab[waist] = SUIT; lab[waist & (ax < .045) & (nf > .30)] = ARM

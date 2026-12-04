@@ -64,18 +64,27 @@
   const DISS_F = '#include <common>\nvarying vec3 vCxP; uniform float uDiss; uniform float uDH; uniform vec3 uDCol;\nfloat cxH(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }\n';
   const DISS_CUT = '\nfloat cxN = cxH(floor(vCxP * 26.0)) * .6 + cxH(floor(vCxP * 7.0)) * .4; float cxTh = mix(cxN, 1.0 - clamp(vCxP.y / uDH, 0.0, 1.0), .42); if (cxTh < uDiss * 1.08) discard; float cxE = (1.0 - smoothstep(0.0, .075, cxTh - uDiss * 1.08)) * step(.001, uDiss);';
   const INK_F = '\n{ float cxF = dot(normal, normalize(vViewPosition)); float cxL = 1.0 - smoothstep(0.1, 0.23, cxF); gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.012, 0.008, 0.03), cxL * uInkK); }';
-  function bodyMat(team, diss) {
+  /* Baked mask texture (a .glb made with cx_pipeline.py --bake): R = undersuit, G = glow, B = panel groove, in the model's own UVs (aMaskUv). It carries coverage, not colour, so each faction recolours it:
+     suit colour over the armour where R, a dark seam where B, the faction glow colour as emission where G. Only armour (kind 0) takes suit and groove; the glow works on any kind. */
+  const MASK_V = ['#include <common>', '#include <common>\nattribute vec2 aMaskUv; varying vec2 vCxUv;'], MASK_V2 = ['#include <begin_vertex>', '#include <begin_vertex>\nvCxUv = aMaskUv;'];
+  const MASK_F = '\n{ vec3 cxM = texture2D(uCxMask, vCxUv).rgb; float cxA = step(vCxK, 0.5);'
+    + ' diffuseColor.rgb = mix(diffuseColor.rgb, uCxSuit, cxM.r * cxA); diffuseColor.rgb *= 1.0 - cxM.b * 0.7 * cxA; diffuseColor.rgb *= 1.0 - cxM.g * 0.85;'
+    + ' totalEmissiveRadiance += uCxGlow * cxM.g * 2.2; }';
+  const MASKU = {};
+  const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core) } }); };
+  function bodyMat(team, diss, mask) {
     const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp(team), side: T.DoubleSide }); m.name = 'cx_body';   // double sided: a sculpted .glb has seams where a limb separates from the body (hand / thigh); the inside of the shell must not read as a hole
     m.onBeforeCompile = sh => {
       sh.uniforms.uRimCol = U.rim[team]; sh.uniforms.uRimK = U.rimK; sh.uniforms.uInkK = U.inkK;
-      let f = sh.fragmentShader.replace('#include <gradientmap_pars_fragment>', GRAD_F).replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimK; uniform float uInkK;');
+      let f = sh.fragmentShader.replace('#include <gradientmap_pars_fragment>', GRAD_F).replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimK; uniform float uInkK;' + (mask ? '\nvarying vec2 vCxUv; uniform sampler2D uCxMask; uniform vec3 uCxSuit; uniform vec3 uCxGlow;' : ''));
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aKind; varying float vCxK;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCxK = aKind;');
+      if (mask) { Object.assign(sh.uniforms, maskUniforms(team, mask)); sh.vertexShader = sh.vertexShader.replace(...MASK_V).replace(...MASK_V2); f = f.replace('#include <color_fragment>', '#include <color_fragment>' + MASK_F); }
       if (diss) { Object.assign(sh.uniforms, diss); sh.vertexShader = sh.vertexShader.replace(...DISS_V).replace(...DISS_V2); f = f.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT); }
       // single-pass ink: the grazing-angle band of the silhouette is blended to a dark ink after lighting (no extra mesh, no extra draw call)
       f = f.replace('#include <output_fragment>', '#include <output_fragment>' + INK_F);
       sh.fragmentShader = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + RIM + (diss ? '\ntotalEmissiveRadiance += uDCol * cxE * 4.0;' : ''));
     };
-    m.customProgramCacheKey = () => (diss ? 'cxBodyDK' : 'cxBodyK') + team; return m;
+    m.customProgramCacheKey = () => (diss ? 'cxBodyDK' : 'cxBodyK') + (mask ? 'M' : '') + team; return m;
   }
   function glowMat(diss) {
     const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }); m.name = 'cx_glow';   // double sided: the scarf / mantle ribbons are single sheets
@@ -892,7 +901,7 @@
     const norm = new T.Matrix4().makeScale(sc, sc, sc).multiply(new T.Matrix4().makeTranslation(-cx, -y0, -cz));
     // nearest bone segment (bone head -> each child head; leaf bones are points)
     const nearest = (x, y, z) => { let best = 0, bd = 1e9; _gp.set(x, y, z); for (let i = 0; i < wp.length; i++) { const ks = kids[i]; if (!ks.length) { const d = _gp.distanceToSquared(wp[i]); if (d < bd) { bd = d; best = i; } continue; } for (let j = 0; j < ks.length; j++) { _ga.copy(_gp).sub(wp[i]); _gb.copy(wp[ks[j]]).sub(wp[i]); const L = _gb.lengthSq() || 1e-9, t = clamp(_ga.dot(_gb) / L, 0, 1); const d = _ga.sub(_gb.multiplyScalar(t)).lengthSq(); if (d < bd) { bd = d; best = i; } } } return best; };
-    const out = { b: [], g: [] };
+    const out = { b: [], g: [] }; let mask = null;
     src.traverse(o => {
       if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material], mt = mats[0] || {};
@@ -906,13 +915,17 @@
         if (skin) { const ia = g.attributes.skinIndex, wa = g.attributes.skinWeight; for (let j = 0; j < 4; j++) { const ii = j === 0 ? ia.getX(v) : j === 1 ? ia.getY(v) : j === 2 ? ia.getZ(v) : ia.getW(v); si[v * 4 + j] = skin[ii] || 0; sw[v * 4 + j] = j === 0 ? wa.getX(v) : j === 1 ? wa.getY(v) : j === 2 ? wa.getZ(v) : wa.getW(v); } }
         else { si[v * 4] = nearest(g.attributes.position.getX(v), g.attributes.position.getY(v), g.attributes.position.getZ(v)); sw[v * 4] = 1; }
       }
-      Object.keys(g.attributes).forEach(kk => { if (kk !== 'position' && kk !== 'normal') g.deleteAttribute(kk); }); if (!g.attributes.normal) g.computeVertexNormals();
+      const uv = g.attributes.uv ? new Float32Array(g.attributes.uv.array) : new Float32Array(n * 2); if (!glowy && mt.map && !mask) mask = mt.map;      // a baked mask rides on the first body slot's base-colour map
+      Object.keys(g.attributes).forEach(kk => { if (kk !== 'position' && kk !== 'normal') g.deleteAttribute(kk); }); if (!g.attributes.normal) g.computeVertexNormals(); g.setAttribute('aMaskUv', new T.BufferAttribute(uv, 2));
       if (g.index === null) g.setIndex(IDX(n)); g.clearGroups(); g.morphAttributes = {};
       g.setAttribute('aKind', new T.BufferAttribute(new Float32Array(n).fill(kind), 1)); g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(sw, 4));
       (glowy ? out.g : out.b).push(g);
     });
     if (!out.b.length) { out.g.forEach(g => g.dispose()); return null; }
     const res = {}; ['b', 'g'].forEach(k => { if (!out[k].length) return; const m = BGU.mergeBufferGeometries(out[k], false); out[k].forEach(g => g.dispose()); m.computeBoundingSphere(); m.boundingSphere.radius *= 1.6; m.computeBoundingBox(); res[k] = m; });
+    if (mask) {                                                  // the loader tags a base-colour map as sRGB; the mask is data: read it linearly, clamped, with mipmaps (the gutters in the file keep the mips clean)
+      mask.encoding = T.LinearEncoding; mask.wrapS = mask.wrapT = T.ClampToEdgeWrapping; mask.generateMipmaps = true; mask.minFilter = T.LinearMipmapLinearFilter; mask.magFilter = T.LinearFilter; mask.anisotropy = 4; mask.needsUpdate = true; res.mask = mask;
+    }
     return res;
   }
 
@@ -927,7 +940,8 @@
     const sk = new T.Skeleton(bones), glow = M.glow.clone(), meshes = [];
     const add = (geo, mat, o = {}) => { const m = new T.SkinnedMesh(geo, mat); m.bind(sk, IDM); m.castShadow = !!o.cast; m.receiveShadow = !!o.recv && !TOTEM; /* a totem is one smooth closed surface: receiving shadow would only add self-shadow acne */ if (o.ink) { m.userData.ink = true; m.renderOrder = -1; } root.add(m); meshes.push(m); return m; };
     if (!tp.geo.b.attributes.aKind) tp.geo.b.setAttribute('aKind', new T.BufferAttribute(new Float32Array(tp.geo.b.attributes.position.count), 1));
-    const body = add(tp.geo.b, M.body, { cast: !!(VG.theme && VG.theme.shadows), recv: true }); const core = tp.geo.g ? add(tp.geo.g, glow) : null; const ink = inkOn() ? add(tp.geo.b, M.ink, { ink: true }) : null;
+    const mask = tp.geo.mask || null; if (mask && !tp.maskMat) tp.maskMat = bodyMat(team, null, mask);       // a baked-mask model has its own body material (one per template, shared by its pieces)
+    const body = add(tp.geo.b, mask ? tp.maskMat : M.body, { cast: !!(VG.theme && VG.theme.shadows), recv: true }); const core = tp.geo.g ? add(tp.geo.g, glow) : null; const ink = inkOn() ? add(tp.geo.b, M.ink, { ink: true }) : null;
     const refs = {}; Object.keys(tp.refs).forEach(n => { const r = tp.refs[n], o = new T.Object3D(); o.position.set(...r.p); o.rotation.set(...r.r); if (r.len) o.scale.setScalar(r.len); bones[tp.defs.findIndex(d => d.n === r.bone)].add(o); refs[n] = o; });
     const I = tp.I, nb = bones.length, P = tp.P, rest = tp.rest, hipsY = bones[0].position.y, hover = A.loco === 'hover' || A.loco === 'glide';
     let glowK = -1, diss = null, trailSet = false, mixer = null; const tracked = new Uint8Array(bones.length);
@@ -936,7 +950,7 @@
     for (let i = 0; i < hs.length; i++) HALO.list.push(hs[i]);
     const st = { ph: Math.random() * 10, chainV: 0 };
     const ch = {
-      group: root, hSq: H, type, team, key: tp.key, loco: A.loco, isSprite: false, cx: true, bones, refs, meshes,
+      group: root, hSq: H, type, team, key: tp.key, loco: A.loco, isSprite: false, cx: true, mask, bones, refs, meshes,
       weapon: refs.blade ? { blade: refs.blade } : null,
       update(a, dt, t) {
         if (!a) return; if (!trailSet && a.trail) { trailSet = true; a.trail.glow.set(PAL[team].fx); }
@@ -980,7 +994,7 @@
       mouth() { return 0; },
       // noise dissolve: 0 = solid, 1 = gone. The first call swaps this piece onto its dissolve twins.
       dissolve(k, col) {
-        if (!diss) { const u = { uDiss: { value: 0 }, uDH: { value: H * 1.1 }, uDCol: { value: new T.Color(col || PAL[team].fx).multiplyScalar(1.4) } }; diss = { u, b: bodyMat(team, u), g: glowMat(u), i: inkMat(u) }; diss.g.color.copy(glow.color); body.material = diss.b; if (core) core.material = diss.g; if (ink) ink.material = diss.i; body.castShadow = false; }
+        if (!diss) { const u = { uDiss: { value: 0 }, uDH: { value: H * 1.1 }, uDCol: { value: new T.Color(col || PAL[team].fx).multiplyScalar(1.4) } }; diss = { u, b: bodyMat(team, u, mask), g: glowMat(u), i: inkMat(u) }; diss.g.color.copy(glow.color); body.material = diss.b; if (core) core.material = diss.g; if (ink) ink.material = diss.i; body.castShadow = false; }
         diss.u.uDiss.value = k; hst.d = k;
       },
       dispose() { if (mixer) mixer.stopAllAction(); for (let i = 0; i < hs.length; i++) { const j = HALO.list.indexOf(hs[i]); if (j >= 0) HALO.list.splice(j, 1); } sk.dispose(); glow.dispose(); if (diss) { diss.b.dispose(); diss.g.dispose(); diss.i.dispose(); } }
@@ -994,7 +1008,7 @@
     // the rest-pose skeleton of an archetype (bone name, parent, world head position, chain / spin flags): tools/blender/cx_*.py build their armature from this so a sculpted .glb matches the game's joints exactly
     skeleton(type, team) { const tp = template(type, team); return { key: tp.key, H: tp.H, bones: tp.defs.map((d, i) => ({ n: d.n, parent: d.parent >= 0 ? tp.defs[d.parent].n : null, head: [tp.wp[i].x, tp.wp[i].y, tp.wp[i].z] })), chains: tp.meta.chains.map(c => c.names), spin: tp.meta.spin }; }, bodyMat, glowMat, inkMat,
     // rehearsal for the pre-warm: the dissolve programs on a scratch rig, so no program is built mid-capture
-    dissolveTwins(team) { const u = { uDiss: { value: .5 }, uDH: { value: 1 }, uDCol: { value: new T.Color(1, 1, 1) } }; return [bodyMat(team, u), glowMat(u), inkMat(u)]; },
-    release() { Object.keys(TPL).forEach(k => { const g = TPL[k].geo; if (g.b) g.b.dispose(); if (g.g) g.g.dispose(); delete TPL[k]; }); Object.keys(MATS).forEach(t => { const m = MATS[t]; m.body.dispose(); m.glow.dispose(); m.ink.dispose(); delete MATS[t]; }); HALO.list.length = 0; }
+    dissolveTwins(team, mask) { const u = { uDiss: { value: .5 }, uDH: { value: 1 }, uDCol: { value: new T.Color(1, 1, 1) } }; return [bodyMat(team, u, mask), glowMat(u), inkMat(u)]; },
+    release() { Object.keys(TPL).forEach(k => { const g = TPL[k].geo; if (g.b) g.b.dispose(); if (g.g) g.g.dispose(); if (TPL[k].maskMat) TPL[k].maskMat.dispose(); delete TPL[k]; }); Object.keys(MATS).forEach(t => { const m = MATS[t]; m.body.dispose(); m.glow.dispose(); m.ink.dispose(); delete MATS[t]; }); HALO.list.length = 0; }
   };
 })();

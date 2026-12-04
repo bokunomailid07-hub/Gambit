@@ -186,7 +186,7 @@
       ].forEach(run);
       run(() => {   // dissolve twins on the real skinned meshes (one piece of each team), compiled with the scene, then put back
         const undo = [];
-        ['white', 'black'].forEach(team => { const a = S.actors.find(x => x.team === team && x.ch && x.ch.cx); if (!a) return; const tw = VG.CX.dissolveTwins(team); a.ch.meshes.forEach((m, i) => { undo.push([m, m.material]); m.material = m.userData.ink ? tw[2] : i === 0 ? tw[0] : tw[1]; }); tw.forEach(m => c.held.push(m)); });
+        ['white', 'black'].forEach(team => { const a = S.actors.find(x => x.team === team && x.ch && x.ch.cx); if (!a) return; const tw = VG.CX.dissolveTwins(team, a.ch.mask); a.ch.meshes.forEach((m, i) => { undo.push([m, m.material]); m.material = m.userData.ink ? tw[2] : i === 0 ? tw[0] : tw[1]; }); tw.forEach(m => c.held.push(m)); });
         try { RT.compile(ctx); } finally { undo.forEach(([m, mt]) => { m.material = mt; }); }
       });
       return undoCM;   // RT.rehearse compiles once more with the smear ribbon visible, then calls this
