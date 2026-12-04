@@ -77,10 +77,10 @@ v, lo, hi = bbox(); s = H / (hi[2] - lo[2])
 me.transform(Matrix.Scale(s, 4)); v, lo, hi = bbox()
 cx0 = (lo[0] + hi[0]) / 2
 if CENTER_LEGS:                                                  # generators centre the sculpt on its bounding box: wide blades / capes then push the body off the skeleton's midline
-    leg = v[(v[:, 2] > .10 * H) & (v[:, 2] < .32 * H)]; cx0 = (leg[:, 0].min() + leg[:, 0].max()) / 2; log('centring x on the leg midline, shift %.3f' % (cx0 - (lo[0] + hi[0]) / 2))
+    leg = v[(v[:, 2] > lo[2] + .10 * H) & (v[:, 2] < lo[2] + .32 * H)]; cx0 = (leg[:, 0].min() + leg[:, 0].max()) / 2; log('centring x on the leg midline, shift %.3f' % (cx0 - (lo[0] + hi[0]) / 2))
 cy0 = (lo[1] + hi[1]) / 2
 if CTR_Y:                                                        # --ctr-y Z0,Z1 (fractions of H): centre depth on the torso slice instead of the bounding box (a long tail or cape would push the body off the skeleton)
-    z0_, z1_ = [float(q) for q in CTR_Y.split(',')]; sl = v[(v[:, 2] > z0_ * H) & (v[:, 2] < z1_ * H)]; cy0 = (sl[:, 1].min() + sl[:, 1].max()) / 2; log('centring depth on the torso slice, shift %.3f' % (cy0 - (lo[1] + hi[1]) / 2))
+    z0_, z1_ = [float(q) for q in CTR_Y.split(',')]; sl = v[(v[:, 2] > lo[2] + z0_ * H) & (v[:, 2] < lo[2] + z1_ * H)]; cy0 = (sl[:, 1].min() + sl[:, 1].max()) / 2; log('centring depth on the torso slice, shift %.3f' % (cy0 - (lo[1] + hi[1]) / 2))
 me.transform(Matrix.Translation(Vector((-cx0, -cy0, -lo[2])))); v, lo, hi = bbox()
 log('normalised: scale %.4f, size %s' % (s, np.round(hi - lo, 3)))
 

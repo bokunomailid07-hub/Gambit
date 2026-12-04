@@ -71,18 +71,18 @@
     + ' diffuseColor.rgb *= mix(vec3(1.0), uCxTint, cxA); diffuseColor.rgb = mix(diffuseColor.rgb, uCxSuit, cxM.r * cxA); diffuseColor.rgb *= 1.0 - cxM.b * 0.7 * cxA; diffuseColor.rgb *= 1.0 - cxM.g * 0.85;'
     + ' totalEmissiveRadiance += uCxGlow * cxM.g * 2.2; }';
   const MASKU = {};
-  const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core) }, uCxTint: { value: team === 'white' ? new T.Color(.86, 1.0, 1.1) : new T.Color(1, 1, 1) } }); };
+  const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core) }, uCxTint: { value: team === 'white' ? new T.Color(.86, 1.0, 1.1) : new T.Color(.5, .46, .58) }, uCxGlint: { value: team === 'white' ? 1 : .35 } }); };
   function bodyMat(team, diss, mask) {
     const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp(team), side: T.DoubleSide }); m.name = 'cx_body';   // double sided: a sculpted .glb has seams where a limb separates from the body (hand / thigh); the inside of the shell must not read as a hole
     m.onBeforeCompile = sh => {
       sh.uniforms.uRimCol = U.rim[team]; sh.uniforms.uRimK = U.rimK; sh.uniforms.uInkK = U.inkK;
-      let f = sh.fragmentShader.replace('#include <gradientmap_pars_fragment>', GRAD_F).replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimK; uniform float uInkK;' + (mask ? '\nvarying vec2 vCxUv; uniform sampler2D uCxMask; uniform vec3 uCxSuit; uniform vec3 uCxGlow; uniform vec3 uCxTint;' : ''));
+      let f = sh.fragmentShader.replace('#include <gradientmap_pars_fragment>', GRAD_F).replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimK; uniform float uInkK;' + (mask ? '\nvarying vec2 vCxUv; uniform sampler2D uCxMask; uniform vec3 uCxSuit; uniform vec3 uCxGlow; uniform vec3 uCxTint; uniform float uCxGlint;' : ''));
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aKind; varying float vCxK;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCxK = aKind;');
       if (mask) { Object.assign(sh.uniforms, maskUniforms(team, mask)); sh.vertexShader = sh.vertexShader.replace(...MASK_V).replace(...MASK_V2); f = f.replace('#include <color_fragment>', '#include <color_fragment>' + MASK_F); }
       if (diss) { Object.assign(sh.uniforms, diss); sh.vertexShader = sh.vertexShader.replace(...DISS_V).replace(...DISS_V2); f = f.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT); }
       // single-pass ink: the grazing-angle band of the silhouette is blended to a dark ink after lighting (no extra mesh, no extra draw call)
       f = f.replace('#include <output_fragment>', '#include <output_fragment>' + INK_F);
-      sh.fragmentShader = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + RIM + (diss ? '\ntotalEmissiveRadiance += uDCol * cxE * 4.0;' : ''));
+      sh.fragmentShader = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + (mask ? RIM.replace('* 0.2;', '* 0.2 * uCxGlint;') : RIM) + (diss ? '\ntotalEmissiveRadiance += uDCol * cxE * 4.0;' : ''));
     };
     m.customProgramCacheKey = () => (diss ? 'cxBodyDK' : 'cxBodyK') + (mask ? 'M' : '') + team; return m;
   }
