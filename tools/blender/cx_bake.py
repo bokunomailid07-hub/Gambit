@@ -66,18 +66,23 @@ TRIM_W, TRIM_K = .07, .5          # energy trim along suit borders: half-width i
 SMOOTH_R, SMOOTH_IT = .016, 2     # suit-field smoothing: neighbourhood radius in metres (sigma = R / 2.2, about 7 mm) and passes
 
 
+PROFILES = {      # per-archetype bake rules: zone function, hue window / thresholds of the glow veins in the art, the height above which no art veins are taken, parts that get the border trim, panel grooves from the art
+    'strider': dict(zones=RG.strider, hue=(.39, .56), sat=.32, val=.55, vein_zmax=1.25, trim_parts=('chest', 'spine', 'hips', 't', 'k', 'a'), groove=True),
+    'stalker': dict(zones=RG.stalker, hue=(.72, .90), sat=.30, val=.50, vein_zmax=9.0, trim_parts=(), groove=False)}
+
+
 class Art:
     """The three turnaround views, their per-row silhouette warp onto the normalised mesh, and the feature maps cut from them (cyan line-work, thin dark outlines)."""
     NB = 160
 
-    def __init__(s, views_dir, V3):
+    def __init__(s, views_dir, V3, prof):
         s.vmin, s.vmax = V3.min(0), V3.max(0); s.H = s.vmax[2] - s.vmin[2]; s.ims = {}; s.feat = {}
         zb = s.zb
         for nm in ('front', 'left', 'back'):
             a = np.asarray(Image.open(os.path.join(views_dir, nm + '.png')).convert('RGBA'), np.float32) / 255; al = a[..., 3] > .5; ys, xs = np.where(al)
             s.ims[nm] = (a, xs.min(), xs.max(), ys.min(), ys.max())
             rgb = a[..., :3] * a[..., 3:4] + (1 - a[..., 3:4]); h, sa, v = _hsv(rgb)
-            cy = np.clip((sa - .32) / .2, 0, 1) * np.clip((v - .55) / .2, 0, 1) * ((h > .39) & (h < .56)); cy = _blur(cy * _morph(al.astype(np.float32), 9, 'erode'), .7)        # bright cyan only, not the soft halo hugging the art's silhouette
+            cy = np.clip((sa - prof['sat']) / .2, 0, 1) * np.clip((v - prof['val']) / .2, 0, 1) * ((h > prof['hue'][0]) & (h < prof['hue'][1])); cy = _blur(cy * _morph(al.astype(np.float32), 9, 'erode'), .7)        # bright cyan only, not the soft halo hugging the art's silhouette
             vi = Image.fromarray((np.clip(v * al, 0, 1) * 255).astype(np.uint8)); clo = np.asarray(vi.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.MinFilter(7)), np.float32) / 255          # closing: thin dark lines fill in
             thin = np.clip((clo - v * al - .07) / .16, 0, 1) * al                                                                  # black top-hat: how much darker than its surroundings (a panel line), whatever its absolute darkness
             light = ((v > .5) & (sa < .30) & al).astype(np.float32); lb = _blur(light, 5); thin = thin * np.clip((lb - .40) / .2, 0, 1)      # a panel line has plate on both sides; a plate / suit border has it on one side only
@@ -117,9 +122,9 @@ class Art:
         return (m[yi, xi] * (1 - fx) * (1 - fy) + m[yi, xi + 1] * fx * (1 - fy) + m[yi + 1, xi] * (1 - fx) * fy + m[yi + 1, xi + 1] * fx * fy).astype(np.float32)
 
 
-def bake(ob, me, views_dir, out_png, size=1024, log=print, part_of_group=RG.part_names):
+def bake(ob, me, views_dir, out_png, size=1024, log=print, part_of_group=RG.part_names, archetype='strider'):
     """Unwrap `ob`, bake the three masks and write `out_png`. Needs skin weights (for the body part per texel) and the zone rules. Returns (R, G, B) float arrays (size, size)."""
-    unwrap(ob); S = size * 2                                               # rasterise at 2 x for anti-aliasing, average down
+    prof = PROFILES[archetype]; unwrap(ob); S = size * 2                                               # rasterise at 2 x for anti-aliasing, average down
     px, py, poly, bw, tv = raster(me, S); log('bake: %d texels at %d^2 (%.0f%% of the sheet)' % (len(px), S, 100 * len(px) / S / S))
     V = np.array([v.co[:] for v in me.vertices], np.float32); N = np.array([v.normal[:] for v in me.vertices], np.float32)
     E = np.array([e.vertices[:] for e in me.edges]); Ns = N.copy()                                  # the zone rules read normal components: smooth the (noisy) sculpt normals over the surface first, so their thresholds draw smooth borders
@@ -141,13 +146,13 @@ def bake(ob, me, views_dir, out_png, size=1024, log=print, part_of_group=RG.part
     kind = np.array([p.material_index for p in me.polygons]); armour_mat = {i for i, m in enumerate(me.materials) if m and m.name.startswith(('Armor_Mat', 'Undersuit_Mat'))}
     arm_face = np.isin(kind, list(armour_mat))[poly]
     lab = np.empty(len(px), np.int8)
-    for i in range(0, len(px), 600000): lab[i:i + 600000] = RG.strider(Pt[i:i + 600000], Nt[i:i + 600000], part[i:i + 600000], P={'DEV_LIN': 1}, mirrored=False)
+    for i in range(0, len(px), 600000): lab[i:i + 600000] = prof['zones'](Pt[i:i + 600000], Nt[i:i + 600000], part[i:i + 600000], P={'DEV_LIN': 1}, mirrored=False)
     if os.environ.get('CX_BAKE_DEBUG') == 'part':                                       # look-dev: paint the body-part id as a colour instead of the masks
         pal = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [0, 1, 1], [1, 0, 1], [.5, .5, .5], [1, .5, 0], [.5, 0, 1], [0, .5, 0], [.6, .3, .1], [1, 1, 1]], np.float32)[part]
         g = np.zeros((S, S, 3), np.float32); g[py, px] = pal; out = g.reshape(size, 2, size, 2, 3).mean((1, 3)); Image.fromarray((out * 255).astype(np.uint8)).transpose(Image.FLIP_TOP_BOTTOM).save(out_png); return out
     suit = ((lab == RG.SUIT) & arm_face).astype(np.float32); glow = (lab == RG.EMI).astype(np.float32)
     # ---- one representative texel per 1024-grid block: the art projection, the suit field and the trim all live on these points
-    blk = (py >> 1) * size + (px >> 1); _, sel = np.unique(blk, return_index=True); art = Art(views_dir, V); n = len(sel); bx, by = px[sel] >> 1, py[sel] >> 1
+    blk = (py >> 1) * size + (px >> 1); _, sel = np.unique(blk, return_index=True); art = Art(views_dir, V, prof); n = len(sel); bx, by = px[sel] >> 1, py[sel] >> 1
     P0, N0 = Pt[sel], Nt[sel]
     # ---- suit field: the analytic zone rules are noisy at the centimetre scale (sculpt bumps, jagged part borders). Smooth the indicator over the SURFACE (kNN in 3D with a normal test, so it crosses UV seams
     # and never leaks between touching limbs), then cut it at 0.5: borders become smooth curves and slivers vanish. The smoothed value is also the distance-like field the trim line is drawn from.
@@ -175,20 +180,20 @@ def bake(ob, me, views_dir, out_png, size=1024, log=print, part_of_group=RG.part
         if m.any(): cy[m] = art.sample(nm, P0[m], 0); ln[m] = art.sample(nm, P0[m], 1)
     log('bake: art visible on %.0f%% of base texels' % (100 * (view >= 0).mean()))
     # ---- energy trim: a thin line along the suit / armour border of the torso and legs, plus the art's bright veins (never on the head)
-    ptok = np.isin(part[sel], [RG.PARTS.index(k) for k in ('chest', 'spine', 'hips', 't', 'k', 'a')]) & (P0[:, 2] < 1.2)
+    ptok = np.isin(part[sel], [RG.PARTS.index(k) for k in prof['trim_parts']]) & (P0[:, 2] < 1.2)
     dP = P0[ii] - P0[:, None, :]; gv = (wgt[..., None] * (fld[ii] - fld[:, None])[..., None] * dP).sum(1) / np.maximum((wgt * (dP ** 2).sum(-1)).sum(1), 1e-9)[:, None]
     gmag = np.linalg.norm(gv, axis=1); gate = np.clip((gmag - 22) / 22, 0, 1)                                            # |grad| of the field: a true border has a steep one; the plateau in a narrow strip has none, so no trim there
     tq = cKDTree(P0); dq, iq = tq.query(Pt, k=6); wq = 1 / (dq + 2e-4); fall = (wq * fld[iq]).sum(1) / wq.sum(1); gall = (wq * gate[iq]).sum(1) / wq.sum(1)                              # the field at every supersampled texel, so the thin line is anti-aliased
-    okt = np.isin(part, [RG.PARTS.index(k) for k in ('chest', 'spine', 'hips', 't', 'k', 'a')]) & (Pt[:, 2] < 1.2)
+    okt = np.isin(part, [RG.PARTS.index(k) for k in prof['trim_parts']]) & (Pt[:, 2] < 1.2)
     tg = np.zeros((S, S), np.float32); tg[py, px] = np.exp(-(((fall - .5) / TRIM_W) ** 2)) * okt * gall; trimg = tg.reshape(size, 2, size, 2).mean((1, 3)); trim = np.zeros(n, np.float32)
-    vein = np.clip((cy - .35) / .3, 0, 1) * (P0[:, 2] < 1.25) * (1 - np.clip(Rp * 1.5, 0, 1))
+    vein = np.clip((cy - .35) / .3, 0, 1) * (P0[:, 2] < prof['vein_zmax']) * (1 - np.clip(Rp * 1.5, 0, 1))
     armp = arm_face[sel].astype(np.float32)
     grid = lambda v: (lambda g: (g.__setitem__((by, bx), v), g)[1])(np.zeros((size, size), np.float32))
     Rg = grid(Rp); veing = grid(vein); lng = grid(ln); armg = grid(armp); valid = grid(np.ones(n, np.float32)) > 0
     # ---- supersampled analytic glow (visor slit, blade edge, collar trim): averaged down 2 x 2 for crisp anti-aliased edges
     gg = np.zeros((S, S), np.float32); gg[py, px] = glow; G = gg.reshape(size, 2, size, 2).mean((1, 3))
     G = np.clip(np.maximum.reduce([G, veing * .9, trimg * TRIM_K]), 0, 1)
-    R = Rg * armg; B = np.clip(lng * armg * (1 - Rg) * (1 - G), 0, 1)
+    R = Rg * armg; B = np.clip(lng * armg * (1 - Rg) * (1 - G), 0, 1) * (1.0 if prof['groove'] else 0.0)
     R = np.where(valid, R, 0); G = np.where(valid | (G > 0), G, 0); B = np.where(valid, B, 0); valid |= (G > 0)
     out = np.stack([R, G, B], -1).astype(np.float32)
     # ---- gutters: grow the islands outwards so mip-mapping and bilinear taps never reach black

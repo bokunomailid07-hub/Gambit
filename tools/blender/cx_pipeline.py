@@ -19,11 +19,11 @@ from mathutils import Vector, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]      # under `blender -b --python cx_pipeline.py -- RAW OUT ...` the script's arguments come after --
 def opt(n, d=None): return argv[argv.index(n) + 1] if n in argv else d
-VAL = ('--tex-size', '--skel', '--tris', '--preview', '--rx', '--rz', '--weights', '--views', '--min-island', '--zone-passes')                          # options that take a value; every other --flag is boolean
+VAL = ('--archetype', '--ctr-y', '--tex-size', '--skel', '--tris', '--preview', '--rx', '--rz', '--weights', '--views', '--min-island', '--zone-passes')                          # options that take a value; every other --flag is boolean
 pos = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in VAL)]
 RAW, OUT = pos[0], pos[1]
 SKEL = opt('--skel', os.path.join(HERE, 'data', 'cx_skel_white_knight.json')); TRIS = int(opt('--tris', 10000)); PREV = opt('--preview'); WMODE = opt('--weights', 'auto')
-RX, RZ = float(opt('--rx', 0)), float(opt('--rz', 0)); SCENE = '--scene' in argv; VIEWS = opt('--views'); REGIONS = '--regions' in argv; BAKE = '--bake' in argv; TEXS = int(opt('--tex-size', 1024)); CENTER_LEGS = '--center-legs' in argv; MIN_ISLAND = float(opt('--min-island', .0008)); REGIONS_PASSES = int(opt('--zone-passes', 1))   # --min-island FRAC: islands smaller than FRAC of all faces are stray (a floating ring or orb is legitimate: lower it); --center-legs: centre x on the leg midline instead of the bounding box (blades or a cape skew the box); --regions: symmetric zone slots (cx_regions.py) instead of colour projection; --views DIR: front.png / left.png / back.png (RGBA cut-outs) to project colours from when the mesh has no texture (shape-only generators such as Hunyuan3D-2mv)
+RX, RZ = float(opt('--rx', 0)), float(opt('--rz', 0)); SCENE = '--scene' in argv; VIEWS = opt('--views'); REGIONS = '--regions' in argv; BAKE = '--bake' in argv; ARCHETYPE = opt('--archetype', 'strider'); CTR_Y = opt('--ctr-y'); TEXS = int(opt('--tex-size', 1024)); CENTER_LEGS = '--center-legs' in argv; MIN_ISLAND = float(opt('--min-island', .0008)); REGIONS_PASSES = int(opt('--zone-passes', 1))   # --min-island FRAC: islands smaller than FRAC of all faces are stray (a floating ring or orb is legitimate: lower it); --center-legs: centre x on the leg midline instead of the bounding box (blades or a cape skew the box); --regions: symmetric zone slots (cx_regions.py) instead of colour projection; --views DIR: front.png / left.png / back.png (RGBA cut-outs) to project colours from when the mesh has no texture (shape-only generators such as Hunyuan3D-2mv)
 
 
 def log(*a): print('[cx]', *a, flush=True)
@@ -78,7 +78,10 @@ me.transform(Matrix.Scale(s, 4)); v, lo, hi = bbox()
 cx0 = (lo[0] + hi[0]) / 2
 if CENTER_LEGS:                                                  # generators centre the sculpt on its bounding box: wide blades / capes then push the body off the skeleton's midline
     leg = v[(v[:, 2] > .10 * H) & (v[:, 2] < .32 * H)]; cx0 = (leg[:, 0].min() + leg[:, 0].max()) / 2; log('centring x on the leg midline, shift %.3f' % (cx0 - (lo[0] + hi[0]) / 2))
-me.transform(Matrix.Translation(Vector((-cx0, -(lo[1] + hi[1]) / 2, -lo[2])))); v, lo, hi = bbox()
+cy0 = (lo[1] + hi[1]) / 2
+if CTR_Y:                                                        # --ctr-y Z0,Z1 (fractions of H): centre depth on the torso slice instead of the bounding box (a long tail or cape would push the body off the skeleton)
+    z0_, z1_ = [float(q) for q in CTR_Y.split(',')]; sl = v[(v[:, 2] > z0_ * H) & (v[:, 2] < z1_ * H)]; cy0 = (sl[:, 1].min() + sl[:, 1].max()) / 2; log('centring depth on the torso slice, shift %.3f' % (cy0 - (lo[1] + hi[1]) / 2))
+me.transform(Matrix.Translation(Vector((-cx0, -cy0, -lo[2])))); v, lo, hi = bbox()
 log('normalised: scale %.4f, size %s' % (s, np.round(hi - lo, 3)))
 
 # ------------------------------------------------------------------------------------------------ 3. weld, strays, holes, decimate
@@ -220,10 +223,10 @@ if REGIONS and not SCENE:
             a_, b_, c_ = [v.co.copy() for v in f.verts]; m = ((a_ + b_) / 2, (b_ + c_) / 2, (c_ + a_) / 2)
             for t in ((a_, m[0], m[2]), (b_, m[1], m[0]), (c_, m[2], m[1]), (m[0], m[1], m[2])): cs.append(((t[0] + t[1] + t[2]) / 3)[:]); ns.append(f.normal[:]); ps.append(RG.PARTS[f.material_index])
         return np.array(cs), np.array(ns), np.array(ps)
-    for rnd in range(1 + (REGIONS_PASSES - 1)):
+    for rnd in range(0 if ARCHETYPE == 'stalker' else 1 + (REGIONS_PASSES - 1)):                     # the stalker's zones are drawn by the baked mask: no zone-edge subdivision
         cs, ns, ps = virtual(bm); lv = RG.strider(cs, ns, ps, mirrored=False).reshape(-1, 4); strad = [f for f, row in zip(bm.faces, lv) if len(set(row)) > 1]
         log('zone edge faces split (pass %d):' % (rnd + 1), len(strad), 'of', len(bm.faces)); split(strad, 1)
-    hz = [f for f in bm.faces if 1.284 < f.calc_center_median().z < 1.322 and f.normal.y < -.25 and abs(f.calc_center_median().x) < .07]
+    hz = [] if ARCHETYPE == 'stalker' else [f for f in bm.faces if 1.284 < f.calc_center_median().z < 1.322 and f.normal.y < -.25 and abs(f.calc_center_median().x) < .07]
     log('visor patch faces:', len(hz)); split(hz, 3)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free(); me.update(); log('zone mesh:', sum(len(q.vertices) - 2 for q in me.polygons), 'tris')
 for p in me.polygons: p.use_smooth = True
@@ -251,7 +254,7 @@ HAVE_SLOTS = SCENE and all(any(k in (m.name if m else '') for m in me.materials)
 if REGIONS and not SCENE:
     bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
     cen_, nrm_, part_ = face_arrays(bm, np.array([f.material_index for f in bm.faces]))
-    lab = RG.strider(cen_, nrm_, part_); adj = [[b.index for e in f.edges for b in e.link_faces if b is not f] for f in bm.faces]; bm.free()
+    lab = (RG.stalker if ARCHETYPE == 'stalker' else RG.strider)(cen_, nrm_, part_); adj = [[b.index for e in f.edges for b in e.link_faces if b is not f] for f in bm.faces]; bm.free()
     lab = RG.smooth(lab, adj, 2)
     me.materials.clear()
     for nm_, hx_, ro_, em_ in RG.SLOTS:
@@ -395,7 +398,7 @@ def fix_weights():
     """The helmet is one rigid shell and the collar is part of the shoulders: a heat skin splits the helmet between the neck and head bones (the chin would lag a head turn) and hangs the collar on the
     scarf-chain bones (it would flutter loose). Everything above the neck is weighted fully to `head`, blended in over the neck; scarf-chain weights are folded into `neck` and the groups dropped."""
     G = {g.name: g for g in ob.vertex_groups}
-    fam = lambda n: ('arm' + n[-1]) if len(n) == 2 and n[0] in 'ufh' and n[-1] in 'LR' else ('leg' + n[-1]) if len(n) == 2 and n[0] in 'tka' and n[-1] in 'LR' else None
+    fam = lambda n: ('arm' + n[-1]) if len(n) == 2 and n[0] in 'ufh' and n[-1] in 'LR' else ('leg' + n[-1]) if len(n) == 2 and n[0] in 'tka' and n[-1] in 'LR' else ('scy' + n[-1]) if len(n) == 3 and n[:2] in ('sy', 'sz', 'sw') else None
     gf = {g.index: fam(g.name) for g in ob.vertex_groups}
     for v in me.vertices:                                      # a vertex on a limb may not follow the other side's limb, nor an arm follow a leg (heat bleeds across touching hands and thighs)
         fs = [(g.weight, gf[g.group]) for g in v.groups if gf[g.group]]
@@ -403,7 +406,7 @@ def fix_weights():
         mine = max(fs)[1]; bad = [g.group for g in v.groups if gf[g.group] and gf[g.group] != mine]
         for gi in bad: ob.vertex_groups[gi].remove([v.index])
     if 'head' in G and 'neck' in G:
-        zs = H / 1.4; z0, z1 = 1.215 * zs, 1.270 * zs; hi_, ni_ = G['head'].index, G['neck'].index
+        bh = {b['n']: b['head'][1] for b in rig_data['bones']}; z0, z1 = bh['neck'] - .003, bh['head'] - .018; hi_, ni_ = G['head'].index, G['neck'].index        # blend from just under the neck joint to just under the head joint (strider: 1.215 .. 1.27)
         for v in me.vertices:
             z = v.co.z
             if z <= z0: continue
@@ -432,7 +435,7 @@ log('skin ok; groups', len(ob.vertex_groups))
 if BAKE and REGIONS and not SCENE:
     import cx_bake
     tex_path = os.path.splitext(os.path.abspath(OUT))[0] + '_mask.png'
-    cx_bake.bake(ob, me, VIEWS, tex_path, size=TEXS, log=log)
+    cx_bake.bake(ob, me, VIEWS, tex_path, size=TEXS, log=log, archetype=ARCHETYPE)
     mi = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get('material_index', mi); mi[(mi == 1) | (mi == 2)] = 0      # suit / glow faces become armour: the texture draws them (anti-aliased)
     me.polygons.foreach_set('material_index', mi); me.update()
     im_ = bpy.data.images.load(tex_path); im_.colorspace_settings.name = 'Non-Color'; im_.pack(); im_.name = 'cx_mask'
@@ -444,6 +447,7 @@ if BAKE and REGIONS and not SCENE:
 def pose_test(tag):
     bpy.context.view_layer.objects.active = arm; bpy.ops.object.mode_set(mode='POSE')
     sets = {'uL': [('z', -.9)], 'fL': [('x', -1.0)], 'uR': [('x', -.8)], 'tL': [('x', -.9)], 'kL': [('x', 1.2)], 'tR': [('z', .4)], 'chest': [('y', .4)], 'head': [('y', .5)]}
+    if ARCHETYPE == 'stalker': sets.update({'syL': [('x', .7)], 'szL': [('x', .8)], 'swL': [('x', 1.0)], 'syR': [('z', .5)], 'tail1': [('z', .6)], 'tail3': [('z', .6)], 'tail5': [('z', .6)]})
     for pb in arm.pose.bones:
         pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = (1, 0, 0, 0)
         if pb.name in sets:
@@ -479,4 +483,5 @@ me.validate(verbose=True); me.update()
 key_clip(arm, 'idle', 72, 30, idle)
 os.makedirs(os.path.dirname(os.path.abspath(OUT)), exist_ok=True)
 for o in scn.objects: o.select_set(False)
+if CTR_Y: ob['cx_origin'] = 1                              # the body is centred on the skeleton already: the game must not re-centre this model on its bounding box (a tail would pull it off the rig)
 log('exported', OUT, export(OUT, arm, [ob]), 'KB', '| tris', sum(len(p.vertices) - 2 for p in me.polygons))

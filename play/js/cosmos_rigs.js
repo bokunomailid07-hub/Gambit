@@ -253,7 +253,7 @@
   }
   // a cloth chain hanging from `parent` (cape, scarf, tail, hair): n bones, each with a slab / ribbon part
   function clothChain(k, prefix, parent, n, p0, segLen, mk, o = {}) {
-    const names = []; for (let i = 0; i < n; i++) { const nm = prefix + i; k.bone(nm, i ? prefix + (i - 1) : parent, i ? 0 : p0[0], i ? -segLen : p0[1], i ? 0 : p0[2], i ? (o.bend || 0) : (o.rx || 0), 0, 0); names.push(nm); mk(nm, i); }
+    const names = []; for (let i = 0; i < n; i++) { const nm = prefix + i; k.bone(nm, i ? prefix + (i - 1) : parent, i ? 0 : p0[0], i ? -segLen : p0[1], i ? 0 : p0[2], i ? (o.bends ? o.bends[i] : (o.bend || 0)) : (o.rx || 0), 0, 0); names.push(nm); mk(nm, i); }
     k.chain(names, o); return names;
   }
 
@@ -509,7 +509,7 @@
           two scythe-limbs from the shoulder blades, hooked talons, a segmented tail ending in a blade ----- */
   ARCH['black:knight'] = { H: 1.42, style: 'claw', loco: 'prowl', build(k) {
     const u = k.u, P = k.P;
-    humanoid(k, { leg: .5, th: .2, sh: .17, hipW: .06, shW: .13, ua: .17, fa: .16, sp: .08, ch: .14, nk: .14, hd: .05 });
+    humanoid(k, { leg: .5, th: .2, sh: .17, hipW: .06, shW: .13, ua: .17, fa: .16, sp: .08, ch: .10, nk: .08, hd: .04 });      // the panther head sits low on the shoulders (turnaround sheet: neck base about 0.75 of the height)
     // digitigrade legs: thigh forward, long shin back, a metatarsal + clawed paw
     ['L', 'R'].forEach((S, j) => {
       const s = j ? -1 : 1; k.by['k' + S].position.set(0, -u(.2), u(.04)); k.by['a' + S].position.set(0, -u(.17), -u(.07));
@@ -540,26 +540,31 @@
       joint(k, 'f' + S, u(.026), P.iv); limb(k, 'f' + S, u(.16), u(.028), u(.022), P.iv); k.b('f' + S, G.cone(u(.012), u(.05), 4), P.iv, [s * u(.025), -u(.04), -u(.015)], [0, 0, -s * 2.2]);
       claws(k, 'h' + S, u(.04), P.iv, P.core, 4, 3);
     });
-    // scythe-limbs from the shoulder blades
-    [1, -1].forEach(s => { const S = s > 0 ? 'L' : 'R';
-      k.bone('sy' + S, 'chest', s * u(.06), u(.12), -u(.06), -.35, 0, -s * .55); k.bone('sz' + S, 'sy' + S, 0, u(.2), 0, 1.9, 0, 0);
-      k.b('sy' + S, G.sph(u(.025), 8, 6), P.iv); k.b('sy' + S, G.cyl(u(.016), u(.022), u(.2), 8), P.iv, [0, u(.1), 0]); joint(k, 'sz' + S, u(.022), P.iv); k.g('sz' + S, G.sph(u(.01), 6, 6), P.core, 2.6, [0, 0, u(.02)]);
-      k.b('sz' + S, G.cyl(u(.012), u(.016), u(.16), 8), P.iv, [0, u(.08), 0]);
-      k.b('sz' + S, G.blade([[0, 0], [u(.03), u(.03)], [u(.045), u(.12)], [u(.03), u(.22)], [-u(.01), u(.3)], [u(.012), u(.18)], [u(.0), u(.06)]], u(.008)), P.iv, [0, u(.15), 0], [0, PI / 2 * s, 0]);
-      k.g('sz' + S, G.blade([[0, 0], [u(.012), u(.08)], [u(.008), u(.2)], [-u(.008), u(.28)], [u(.0), u(.1)]], u(.005)), P.core, 3, [s * u(.002), u(.17), u(.006)], [0, PI / 2 * s, 0]);
+    // scythe-limbs from the shoulder blades: upper arm up and out to an elbow, forearm up to a hook joint, a long crescent blade sweeping out and down. Bone heads are fitted to the turnaround
+    // (metres at H = 1.42: base .126 out / 1.10 up / .10 back, elbow .18 / 1.16, hook .218 / 1.336, blade tip .33 / 1.05); `aim` turns a world head / tail pair into the bone's local transform.
+    const aim = (name, parent, h, t) => { const pb = k.by[parent]; pb.updateWorldMatrix(true, false); const inv = pb.matrixWorld.clone().invert(), hl = new T.Vector3(...h).applyMatrix4(inv), tl = new T.Vector3(...t).applyMatrix4(inv), d = tl.clone().sub(hl).normalize();
+      const pq = new T.Quaternion().setFromRotationMatrix(pb.matrixWorld), wd = new T.Vector3(...t).sub(new T.Vector3(...h)).normalize(), q = pq.clone().invert().multiply(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), wd));
+      const b = k.bone(name, parent, hl.x, hl.y, hl.z); b.quaternion.copy(q); b.updateMatrixWorld(true); return b; };
+    [1, -1].forEach(s => { const S = s > 0 ? 'L' : 'R', W = (x, y, z) => [s * u(x / 1.42), u(y / 1.42), -u(z / 1.42)];
+      k.by.hips.updateMatrixWorld(true);
+      aim('sy' + S, 'chest', W(.126, 1.10, .10), W(.18, 1.16, .12)); aim('sz' + S, 'sy' + S, W(.18, 1.16, .12), W(.218, 1.336, .14)); aim('sw' + S, 'sz' + S, W(.218, 1.336, .14), W(.33, 1.05, .14));
+      k.b('sy' + S, G.sph(u(.03), 8, 6), P.iv); k.b('sy' + S, G.cyl(u(.016), u(.022), u(.06), 8), P.iv, [0, u(.03), 0]); joint(k, 'sz' + S, u(.026), P.iv); k.g('sz' + S, G.sph(u(.01), 6, 6), P.core, 2.6, [0, 0, u(.02)]);
+      k.b('sz' + S, G.cyl(u(.014), u(.018), u(.13), 8), P.iv, [0, u(.065), 0]); joint(k, 'sw' + S, u(.022), P.iv);
+      k.b('sw' + S, G.blade([[0, 0], [u(.03), -u(.04)], [u(.05), -u(.12)], [u(.04), -u(.2)], [-u(.01), -u(.22)], [u(.012), -u(.14)], [u(.0), -u(.05)]], u(.008)), P.iv, [0, 0, 0], [0, PI / 2 * s, 0]);
+      k.g('sw' + S, G.blade([[0, 0], [u(.012), -u(.08)], [u(.008), -u(.17)], [-u(.008), -u(.21)], [u(.0), -u(.1)]], u(.005)), P.core, 3, [s * u(.002), 0, u(.006)], [0, PI / 2 * s, 0]);
     });
     // the tail: six segments, spined, ending in a blade
-    clothChain(k, 'tail', 'hips', 6, [0, -u(.02), -u(.06)], u(.075), (nm, i) => {
+    clothChain(k, 'tail', 'hips', 6, [0, -u(.02), -u(.06)], u(.092), (nm, i) => {
       k.b(nm, G.cyl(u(.022 - i * .0025), u(.025 - i * .0025), u(.08), 8), P.iv, [0, -u(.037), 0]); k.b(nm, G.cone(u(.008), u(.025), 4), P.iv, [0, -u(.03), -u(.02)], [-2.2, 0, 0]); if (i % 2) k.g(nm, G.tor(u(.022 - i * .002), u(.003), 4, 14), P.core, 2.2, [0, -u(.075), 0], [PI / 2, 0, 0]);
       if (i === 5) { k.b(nm, G.blade([[0, 0], [u(.03), -u(.05)], [u(.015), -u(.12)], [-u(.005), -u(.15)], [u(.005), -u(.06)]], u(.007)), P.iv, [0, -u(.08), 0], [0, PI / 2, 0]); k.g(nm, G.blade([[0, 0], [u(.012), -u(.06)], [-u(.004), -u(.13)]], u(.004)), P.core, 3, [0, -u(.09), u(.004)], [0, PI / 2, 0]); }
-    }, { amp: .2, drag: .3, rx: 2.0, bend: -.2, freq: 1.6, sway: .35 });
+    }, { amp: .2, drag: .3, rx: .61, bends: [0, .18, 0, .26, .36, .37], freq: 1.6, sway: .35 });      // heading per segment: 55, 45, 45, 30, 9, -12 degrees below the horizontal (sheet side view)
     k.ref('blade', 'hR', [0, -u(.05), u(.04)], [0, 0, -PI / 2], u(.1)); k.ref('tip', 'hR', [0, -u(.08), u(.03)]);
   },
   poses: {
-    idle: { syL: [.1, 0, 0], syR: [.1, 0, 0], szL: [.2, 0, 0], szR: [.2, 0, 0], tL: [-.35, 0, 0], tR: [-.35, 0, 0], kL: [.25, 0, 0], kR: [.25, 0, 0], aL: [.1, 0, 0], aR: [.1, 0, 0] },
-    ready: { syL: [.45, 0, -.2], syR: [.45, 0, .2], szL: [.6, 0, 0], szR: [.6, 0, 0] },
-    wind: { syL: [-.4, 0, -.4], syR: [-.4, 0, .4], szL: [-.3, 0, 0], szR: [-.3, 0, 0] },
-    strike: { syL: [1.3, 0, .1], syR: [1.3, 0, -.1], szL: [1.1, 0, 0], szR: [1.1, 0, 0] }
+    idle: { syL: [.05, 0, 0], syR: [.05, 0, 0], szL: [.08, 0, 0], szR: [.08, 0, 0], swL: [.1, 0, 0], swR: [.1, 0, 0], tL: [-.35, 0, 0], tR: [-.35, 0, 0], kL: [.25, 0, 0], kR: [.25, 0, 0], aL: [.1, 0, 0], aR: [.1, 0, 0] },
+    ready: { syL: [.3, 0, -.2], syR: [.3, 0, .2], szL: [.35, 0, 0], szR: [.35, 0, 0], swL: [.4, 0, 0], swR: [.4, 0, 0] },
+    wind: { syL: [-.3, 0, -.3], syR: [-.3, 0, .3], szL: [-.3, 0, 0], szR: [-.3, 0, 0], swL: [-.5, 0, 0], swR: [-.5, 0, 0] },
+    strike: { syL: [.9, 0, .1], syR: [.9, 0, -.1], szL: [.8, 0, 0], szR: [.8, 0, 0], swL: [1.0, 0, 0], swR: [1.0, 0, 0] }
   } };
 
   /* ===== first-pass archetypes (refined when their turnaround sheets arrive) ===== */
@@ -897,7 +902,8 @@
     const H = tp.H, names = tp.defs.map(d => d.n), wp = tp.wp, kids = names.map(() => []);
     tp.defs.forEach((d, i) => { if (d.parent >= 0) kids[d.parent].push(i); });
     src.updateMatrixWorld(true); _gbox.setFromObject(src); if (_gbox.isEmpty()) return null;
-    const sz = _gbox.getSize(_gp), sc = H / Math.max(sz.y, 1e-4), cx = (_gbox.min.x + _gbox.max.x) / 2, cz = (_gbox.min.z + _gbox.max.z) / 2, y0 = _gbox.min.y;
+    let own = false; src.traverse(o => { if (o.userData && o.userData.cx_origin) own = true; });      // exported with the body already centred on the skeleton (a long tail would shift the bounding box)
+    const sz = _gbox.getSize(_gp), sc = H / Math.max(sz.y, 1e-4), cx = own ? 0 : (_gbox.min.x + _gbox.max.x) / 2, cz = own ? 0 : (_gbox.min.z + _gbox.max.z) / 2, y0 = _gbox.min.y;
     const norm = new T.Matrix4().makeScale(sc, sc, sc).multiply(new T.Matrix4().makeTranslation(-cx, -y0, -cz));
     // nearest bone segment (bone head -> each child head; leaf bones are points)
     const nearest = (x, y, z) => { let best = 0, bd = 1e9; _gp.set(x, y, z); for (let i = 0; i < wp.length; i++) { const ks = kids[i]; if (!ks.length) { const d = _gp.distanceToSquared(wp[i]); if (d < bd) { bd = d; best = i; } continue; } for (let j = 0; j < ks.length; j++) { _ga.copy(_gp).sub(wp[i]); _gb.copy(wp[ks[j]]).sub(wp[i]); const L = _gb.lengthSq() || 1e-9, t = clamp(_ga.dot(_gb) / L, 0, 1); const d = _ga.sub(_gb.multiplyScalar(t)).lengthSq(); if (d < bd) { bd = d; best = i; } } } return best; };

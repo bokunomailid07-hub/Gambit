@@ -19,10 +19,11 @@ SLOTS = (('Armor_Mat', '#eae7e1', .55, None), ('Undersuit_Mat', '#1b2830', .75, 
 def part_names(bone):
     """Skin-weight bone name -> body part: uL -> u, scfR_0 -> scf, chest -> chest."""
     if bone.startswith('scf'): return 'scf'
-    return bone[:-1] if len(bone) == 2 and bone[-1] in 'LR' else bone
+    if bone.startswith('tail'): return 'tail'
+    return bone[:-1] if len(bone) in (2, 3) and bone[-1] in 'LR' else bone
 
 
-PARTS = ('head', 'neck', 'scf', 'chest', 'spine', 'hips', 'u', 'f', 'h', 't', 'k', 'a')
+PARTS = ('head', 'neck', 'scf', 'chest', 'spine', 'hips', 'u', 'f', 'h', 't', 'k', 'a', 'm', 'sy', 'sz', 'sw', 'tail')      # Rift Stalker adds the metatarsal (m), the scythe arm (sy upper arm, sz forearm, sw blade) and the tail
 
 
 def strider(cen, nrm, part, P=None, mirrored=True):
@@ -97,3 +98,21 @@ def mirror(cen, lab):
     for i in range(0, len(dst), 512):
         d = ((B[i:i + 512, None, :] - A[None, :, :]) ** 2).sum(-1); out[dst[i:i + 512]] = lab[src[d.argmin(1)]]
     return out
+
+
+def stalker(cen, nrm, part, P=None, mirrored=True):
+    """Rift Stalker (black knight) zones. Same frame as strider(): x = character's left, -y = front, z up, H = 1.42, tail towards +y. Obsidian armour everywhere, with
+    METAL for the talons, the scythe blades and the tail blade, SUIT (deep violet) for the neck, pelvis and inner thighs, EMI for the eye slits and the chest fracture.
+    The magenta vein work is not placed here: the bake takes it from the turnaround art."""
+    p = dict(EYE_Z=1.19, EYE_H=.013, EYE_AX=(.014, .066), CORE_Z=1.0, CORE_H=.04, CORE_AX=.028, CLAW_Z=.585, TOE_Z=.05, TAIL_TIP_Y=.58, THIGH_IN=.058, PELVIS_Z=.76)
+    if P: p.update(P)
+    z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]
+    lab = np.full(len(cen), ARM, np.int8)
+    is_ = (lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])) if np.asarray(part).dtype.kind in 'iu' else (lambda *ns: np.isin(part, ns))
+    lab[is_('neck')] = SUIT
+    lab[is_('hips') & (z < p['PELVIS_Z']) & (ax < .09)] = SUIT; lab[is_('t') & (ax < p['THIGH_IN']) & (z > .45)] = SUIT
+    lab[is_('h') & (z < p['CLAW_Z'])] = METAL; lab[is_('a', 'm') & (z < p['TOE_Z'])] = METAL; lab[is_('sw')] = METAL; lab[is_('tail') & (cen[:, 1] > p['TAIL_TIP_Y'])] = METAL
+    head = is_('head')
+    lab[head & (nf > .30) & (np.abs(z - p['EYE_Z']) < p['EYE_H']) & (ax > p['EYE_AX'][0]) & (ax < p['EYE_AX'][1])] = EMI
+    lab[is_('chest') & (nf > .45) & (ax < p['CORE_AX']) & (np.abs(z - p['CORE_Z']) < p['CORE_H'])] = EMI
+    return mirror(cen, lab) if mirrored else lab
