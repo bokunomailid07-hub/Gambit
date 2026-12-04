@@ -37,7 +37,8 @@
      character is still one draw call: the kind picks a ROW of the ramp sheet (its own toon bands), a rim multiplier and a stylised specular band (see RIM below).
        0 armour / default: 3 hard bands, a tiny glint    1 metal: 2 hard bands + a sharp bright highlight    2 cloth: soft broad ramp, wide sheen rim
        3 rubber: low-contrast matte, no highlight        4 leather: 4 bands, a broad soft sheen */
-  const NK = 5, RW = 12, RAMPS = {}, RAMP_RGB = { white: [[46, 71, 83], [150, 176, 184], [238, 232, 218]], black: [[110, 86, 130], [190, 160, 215], [255, 246, 255]] };
+  const NK = 5, RW = 12, RAMPS = {}, RAMP_RGB = { white: [[38, 60, 74], [142, 168, 178], [240, 234, 220]], black: [[84, 64, 108], [172, 142, 202], [250, 242, 255]] };
+  const GLOW_K = .72;   // global emission scale for every authored glow part (eyes, veins, cores, blade edges): sharp and grounded, not blown out
   const _mx = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), _sc3 = (a, k) => a.map(v => Math.min(255, v * k));
   const ramp = team => {
     if (RAMPS[team]) return RAMPS[team]; const S = RAMP_RGB[team], d = new Uint8Array(RW * NK * 4);
@@ -56,7 +57,7 @@
   const GRAD_F = 'varying float vCxK;\n#ifdef USE_GRADIENTMAP\n\tuniform sampler2D gradientMap;\n#endif\nvec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {\n\tvec2 coord = vec2( dot( normal, lightDirection ) * 0.5 + 0.5, ( floor( vCxK + 0.5 ) + 0.5 ) / ' + NK + '.0 );\n\treturn texture2D( gradientMap, coord ).rgb;\n}';
   // Fresnel rim: a crisp band on the silhouette, strongest where the surface turns away from the camera; added as emissive so it holds in shadow and feeds the bloom a little
   const RIM = '\n{ float cxR = 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), cxK = floor(vCxK + 0.5); float rimM = cxK < 0.5 ? 1.0 : cxK < 1.5 ? 0.55 : cxK < 2.5 ? 1.35 : cxK < 3.5 ? 0.4 : 0.7, rimLo = (cxK > 1.5 && cxK < 2.5) ? 0.38 : 0.52;'
-    + ' totalEmissiveRadiance += uRimCol * (smoothstep(rimLo, rimLo + 0.2, cxR) * 0.85 + pow(cxR, 4.0) * 0.35) * uRimK * rimM;'
+    + ' totalEmissiveRadiance += uRimCol * (smoothstep(rimLo, rimLo + 0.2, cxR) * 0.72 + pow(cxR, 4.0) * 0.28) * uRimK * rimM;'
     + ' vec3 cxH = normalize(normalize(vec3(-0.35, 0.65, 0.68)) + normalize(vViewPosition)); float cxNH = max(dot(normal, cxH), 0.0), cxS = 0.0;'
     + ' if (cxK < 0.5) cxS = smoothstep(0.972, 0.978, cxNH) * 0.2; else if (cxK < 1.5) cxS = smoothstep(0.962, 0.968, cxNH) * 0.85 + smoothstep(0.86, 0.865, cxNH) * 0.14; else if (cxK > 3.5) cxS = smoothstep(0.90, 0.95, cxNH) * 0.24;'
     + ' totalEmissiveRadiance += vec3(1.0, 0.97, 0.9) * cxS; }';
@@ -69,7 +70,7 @@
   const MASK_V = ['#include <common>', '#include <common>\nattribute vec2 aMaskUv; varying vec2 vCxUv;'], MASK_V2 = ['#include <begin_vertex>', '#include <begin_vertex>\nvCxUv = aMaskUv;'];
   const MASK_F = '\n{ vec3 cxM = texture2D(uCxMask, vCxUv).rgb; float cxA = step(vCxK, 0.5);'
     + ' diffuseColor.rgb *= mix(vec3(1.0), uCxTint, cxA); diffuseColor.rgb = mix(diffuseColor.rgb, uCxSuit, cxM.r * cxA); diffuseColor.rgb *= 1.0 - cxM.b * 0.7 * cxA; diffuseColor.rgb *= 1.0 - cxM.g * 0.85;'
-    + ' totalEmissiveRadiance += uCxGlow * cxM.g * 2.2; }';
+    + ' totalEmissiveRadiance += uCxGlow * cxM.g * 1.6; }';
   const MASKU = {};
   const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core) }, uCxTint: { value: team === 'white' ? new T.Color(.86, 1.0, 1.1) : new T.Color(.5, .46, .58) }, uCxGlint: { value: team === 'white' ? 1 : .35 } }); };
   function bodyMat(team, diss, mask) {
@@ -183,7 +184,7 @@
       part(bone, geo, mat, col, p, r, s, gk) {
         if (TOTEM) return k;
         _p.set(...(p || [0, 0, 0])); _q.setFromEuler(_e.set(...(r || [0, 0, 0]))); if (typeof s === 'number') _s.setScalar(s); else _s.set(...(s || [1, 1, 1]));
-        geo = clean(geo); geo.applyMatrix4(_m.compose(_p, _q, _s)); parts[mat].push({ bone: by[bone], geo, col: _c.set(col).multiplyScalar(mat === 'g' ? (gk || 2.4) : 1).clone() });
+        geo = clean(geo); geo.applyMatrix4(_m.compose(_p, _q, _s)); parts[mat].push({ bone: by[bone], geo, col: _c.set(col).multiplyScalar(mat === 'g' ? (gk || 2.4) * GLOW_K : 1).clone() });
         // bright cores (eyes, chest cores, gems) become halo candidates: the biggest few per archetype get a soft additive glow sprite
         if (mat === 'g' && (gk || 2.4) >= 2.8) { geo.computeBoundingSphere(); const bs = geo.boundingSphere; if (bs.radius > H * .006) hcand.push({ bone, p: [bs.center.x, bs.center.y, bs.center.z], col, size: Math.max(bs.radius * 5, H * .05) }); }
         return k;
@@ -562,10 +563,12 @@
   },
   poses: {
     idle: { syL: [.05, 0, 0], syR: [.05, 0, 0], szL: [.08, 0, 0], szR: [.08, 0, 0], swL: [.1, 0, 0], swR: [.1, 0, 0], tL: [-.35, 0, 0], tR: [-.35, 0, 0], kL: [.25, 0, 0], kR: [.25, 0, 0], aL: [.1, 0, 0], aR: [.1, 0, 0] },
-    ready: { syL: [.3, 0, -.2], syR: [.3, 0, .2], szL: [.35, 0, 0], szR: [.35, 0, 0], swL: [.4, 0, 0], swR: [.4, 0, 0] },
-    wind: { syL: [-.3, 0, -.3], syR: [-.3, 0, .3], szL: [-.3, 0, 0], szR: [-.3, 0, 0], swL: [-.5, 0, 0], swR: [-.5, 0, 0] },
-    strike: { syL: [.9, 0, .1], syR: [.9, 0, -.1], szL: [.8, 0, 0], szR: [.8, 0, 0], swL: [1.0, 0, 0], swR: [1.0, 0, 0] }
-  } };
+    ready: { syL: [.22, 0, -.15], syR: [.22, 0, .15], szL: [.22, 0, 0], szR: [.22, 0, 0], swL: [.28, 0, 0], swR: [.28, 0, 0] },
+    wind: { syL: [-.22, 0, -.22], syR: [-.22, 0, .22], szL: [-.2, 0, 0], szR: [-.2, 0, 0], swL: [-.3, 0, 0], swR: [-.3, 0, 0] },
+    strike: { syL: [.55, 0, .08], syR: [.55, 0, -.08], szL: [.45, 0, 0], szR: [.45, 0, 0], swL: [.5, 0, 0], swR: [.5, 0, 0] }
+  },
+  /* joint limits (radians, delta from the rest pose, per Euler axis): the scythe chain stacks three bones about x and the neck / head see choreography plus gaze, so the sum is clamped to what the skin weights can carry cleanly */
+  limits: (() => { const o = {}; ['L', 'R'].forEach(S => { o['sy' + S] = [[-.5, .6], [-.15, .15], [-.4, .4]]; o['sz' + S] = [[-.45, .5], [-.1, .1], [-.15, .15]]; o['sw' + S] = [[-.5, .6], [-.15, .15], [-.15, .15]]; }); o.neck = [[-.3, .3], [-.4, .4], [-.2, .2]]; o.head = [[-.35, .4], [-.6, .6], [-.25, .25]]; return o; })() };
 
   /* ===== first-pass archetypes (refined when their turnaround sheets arrive) ===== */
   /* WHITE PAWN · Sporeling Scout: a small bio-suited scout under a glowing fungal cowl with hanging tendrils, a pulse-dart sidearm */
@@ -706,6 +709,7 @@
     const nb = tp.defs.length, names = tp.defs.map(d => d.n), ix = n => names.indexOf(n), table = merge(STYLE[A.style] || STYLE.caster, A.poses);
     tp.P = POSES.map(p => { const arr = new Float32Array(nb * 3), src = table[p] || {}; Object.keys(src).forEach(b => { const i = ix(b); if (i >= 0) { arr[i * 3] = src[b][0]; arr[i * 3 + 1] = src[b][1]; arr[i * 3 + 2] = src[b][2]; } }); return arr; });
     tp.rest = new Float32Array(nb * 3); tp.defs.forEach((d, i) => { tp.rest[i * 3] = d.r.x; tp.rest[i * 3 + 1] = d.r.y; tp.rest[i * 3 + 2] = d.r.z; });
+    tp.lim = A.limits ? Object.keys(A.limits).map(n => ({ i: ix(n), r: A.limits[n] })).filter(l => l.i >= 0) : null;
     tp.I = {}; ['hips', 'spine', 'chest', 'neck', 'head', 'uL', 'uR', 'fL', 'fR', 'tL', 'tR', 'kL', 'kR', 'aL', 'aR'].forEach(n => { tp.I[n] = ix(n); });
     tp.chains = tp.meta.chains.map(c => Object.assign({}, c, { idx: c.names.map(ix) })); tp.spin = tp.meta.spin.map(s => ({ i: ix(s.name), axis: s.axis, speed: s.speed }));
     tp.mite = []; if (A.loco === 'skitter') ['1', '2', '3'].forEach((n, li) => ['L', 'R'].forEach((S, si) => tp.mite.push({ a: ix('lg' + n + S), b: ix('lk' + n + S), ph: (li + si) % 2 ? PI : 0, s: si ? -1 : 1 })));
@@ -807,7 +811,7 @@
      and before it uploads attributes, so halos never trail a frame behind a dash. No allocation per frame. */
   const HALO = { list: [], pts: null, max: 224 };
   const HALO_V = 'attribute float aSize; attribute vec3 aCol; varying vec3 vC; uniform float uScale; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = aSize * uScale / max(-mv.z, .1); vC = aCol; }';
-  const HALO_F = 'varying vec3 vC; void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float d = dot(q, q); if (d > 1.0) discard; float a = (1.0 - d); a = a * a * .5 + exp(-d * 16.0) * .8; gl_FragColor = vec4(vC * a, 1.0); }';
+  const HALO_F = 'varying vec3 vC; void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float d = dot(q, q); if (d > 1.0) discard; float a = (1.0 - d); a = a * a * .36 + exp(-d * 18.0) * .62; gl_FragColor = vec4(vC * a, 1.0); }';
   const _hv = new T.Vector3(), _hb = new T.Vector2();
   function writeHalos(renderer, camera, scn) {
     const H = HALO.pts; if (!H) return; const g = H.geometry, P = g.attributes.position.array, C = g.attributes.aCol.array, Z = g.attributes.aSize.array, L = HALO.list;
@@ -976,6 +980,7 @@
           if (I.head >= 0) { bones[I.head].rotation.y += clamp(a.gazeYaw || 0, -.7, .7) * .55 * (1 - act); bones[I.head].rotation.x += br * .02; }
           if (A.loco === 'stomp') bones[I.chest].rotation.z += Math.sin(g) * .05 * sp;
         }
+        if (tp.lim) for (let q = 0; q < tp.lim.length; q++) { const L = tp.lim[q], b = bones[L.i], o = L.i * 3; b.rotation.set(clamp(b.rotation.x, rest[o] + L.r[0][0], rest[o] + L.r[0][1]), clamp(b.rotation.y, rest[o + 1] + L.r[1][0], rest[o + 1] + L.r[1][1]), clamp(b.rotation.z, rest[o + 2] + L.r[2][0], rest[o + 2] + L.r[2][1])); }
         const crouch = (_w[1] * .03 + _w[2] * .045 + _w[3] * .02) * H * (A.loco === 'prowl' || A.loco === 'leap' ? 1.6 : 1);
         bones[0].position.y = hipsY + lift - (hover ? 0 : crouch);
         root.position.y = hover ? H * (.07 + .018 * Math.sin(t * 1.3 + st.ph)) + (a.hover || 0) * H * .1 : (a.hover || 0) * H * .1;

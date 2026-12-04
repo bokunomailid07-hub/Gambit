@@ -406,17 +406,28 @@ def fix_weights():
         mine = max(fs)[1]; bad = [g.group for g in v.groups if gf[g.group] and gf[g.group] != mine]
         for gi in bad: ob.vertex_groups[gi].remove([v.index])
     if 'head' in G and 'neck' in G:
-        bh = {b['n']: b['head'][1] for b in rig_data['bones']}; z0, z1 = bh['neck'] - .003, bh['head'] - .018; hi_, ni_ = G['head'].index, G['neck'].index        # blend from just under the neck joint to just under the head joint (strider: 1.215 .. 1.27)
+        bh = {b['n']: b['head'][1] for b in rig_data['bones']}; z0, z1 = (bh['neck'] - .035, bh['head'] + .01) if ARCHETYPE == 'stalker' else (bh['neck'] - .003, bh['head'] - .018); hi_, ni_ = G['head'].index, G['neck'].index        # blend from just under the neck joint to just under the head joint (strider: 1.215 .. 1.27)
+        STK = ARCHETYPE == 'stalker'
         for v in me.vertices:
             z = v.co.z
-            if z <= z0: continue
-            if z >= z1:
+            tf = 0.0
+            if STK and z > 1.02:                                   # the panther muzzle hangs 30 cm in front of the head joint and its underside is below the joint's height: weight it by how far FORWARD it is as well
+                f_ = min(1.0, max(0.0, (-v.co.y - .22) / .07)); tf = f_ * f_ * (3 - 2 * f_)
+            if z <= z0 and tf <= 0: continue
+            if z >= z1 or tf >= 1:
+                if STK and tf < 1 and sum(g.weight for g in v.groups if g.group in (hi_, ni_)) < .5: continue          # the pauldrons and dorsal scythes rise above the head joint: they keep their own skin weights
                 for g in list(v.groups):
                     if g.group != hi_: ob.vertex_groups[g.group].remove([v.index])
                 G['head'].add([v.index], 1.0, 'REPLACE'); continue
+            tz = 0.0 if z <= z0 else (z - z0) / (z1 - z0); tz = tz * tz * (3 - 2 * tz)
+            if tf > 0:                                             # front of the muzzle: blend whatever the heat skin gave toward the head alone
+                old = {g.group: g.weight for g in v.groups}; t = max(tz, tf)
+                for gi, w in old.items():
+                    if gi != hi_: ob.vertex_groups[gi].add([v.index], w * (1 - t), 'REPLACE')
+                G['head'].add([v.index], t + (1 - t) * old.get(hi_, 0.0), 'REPLACE'); continue
             wh = sum(g.weight for g in v.groups if g.group == hi_); wn = sum(g.weight for g in v.groups if g.group == ni_); T = wh + wn
             if T <= 0: continue
-            t = (z - z0) / (z1 - z0); t = t * t * (3 - 2 * t); G['head'].add([v.index], T * t, 'REPLACE'); G['neck'].add([v.index], T * (1 - t), 'REPLACE')
+            G['head'].add([v.index], T * tz, 'REPLACE'); G['neck'].add([v.index], T * (1 - tz), 'REPLACE')
     if 'neck' in G:
         sc_ = [g for g in ob.vertex_groups if g.name.startswith('scf')]
         for v in me.vertices:
@@ -444,20 +455,30 @@ if BAKE and REGIONS and not SCENE:
     log('mask texture', tex_path, 'packed into Armor_Mat')
 
 # ------------------------------------------------------------------------------------------------ 6. posed stress test (never exported) + idle clip + export
-def pose_test(tag):
+def pose_test(tag, k=1.0):                                        # k scales every angle: 1 = the stress pose, .5 = about the largest pose the game's tables use
     bpy.context.view_layer.objects.active = arm; bpy.ops.object.mode_set(mode='POSE')
     sets = {'uL': [('z', -.9)], 'fL': [('x', -1.0)], 'uR': [('x', -.8)], 'tL': [('x', -.9)], 'kL': [('x', 1.2)], 'tR': [('z', .4)], 'chest': [('y', .4)], 'head': [('y', .5)]}
+    if ARCHETYPE == 'stalker': sets.update({'neck': [('x', .25), ('y', .25)], 'head': [('y', .5), ('x', .3)]})
     if ARCHETYPE == 'stalker': sets.update({'syL': [('x', .7)], 'szL': [('x', .8)], 'swL': [('x', 1.0)], 'syR': [('z', .5)], 'tail1': [('z', .6)], 'tail3': [('z', .6)], 'tail5': [('z', .6)]})
     for pb in arm.pose.bones:
         pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = (1, 0, 0, 0)
         if pb.name in sets:
             R = Matrix.Identity(3)
-            for ax, ang in sets[pb.name]: R = rot3(ax, ang) @ R
+            for ax, ang in sets[pb.name]: R = rot3(ax, ang * k) @ R
             rest = pb.bone.matrix_local.to_3x3(); pb.rotation_quaternion = (rest.inverted() @ R @ rest).to_quaternion()
     bpy.context.view_layer.update()
     ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()); m_ = ev.to_mesh(); P1 = np.array([v.co[:] for v in m_.vertices]); ev.to_mesh_clear(); P0 = np.array([v.co[:] for v in me.vertices])
     E_ = np.array([e.vertices[:] for e in me.edges]); l0 = np.linalg.norm(P0[E_[:, 0]] - P0[E_[:, 1]], axis=1); r_ = np.where(l0 > .002, np.linalg.norm(P1[E_[:, 0]] - P1[E_[:, 1]], axis=1) / np.maximum(l0, 1e-5), 1.0)
     wi = int(r_.argmax()); log('stress pose edge stretch: max x%.2f, p99.9 x%.2f, edges over x1.5: %d of %d, worst at z=%.2f x=%.2f' % (r_.max(), np.percentile(r_, 99.9), int((r_ > 1.5).sum()), len(r_), P0[E_[wi, 0], 2], P0[E_[wi, 0], 0]))
+    if ARCHETYPE == 'stalker':                                   # stretch by region: the head / neck, and the scythes
+        dom = np.empty(len(me.vertices), object)
+        for v in me.vertices: dom[v.index] = ob.vertex_groups[max(v.groups, key=lambda g: g.weight).group].name if v.groups else ''
+        for nm, sel in (('head/neck', np.isin(dom, ['head', 'neck'])), ('scythes', np.array([d[:2] in ('sy', 'sz', 'sw') and len(d) == 3 for d in dom]))):
+            ee = sel[E_[:, 0]] & sel[E_[:, 1]]; log('stretch %-9s edges %5d  max x%.2f  p99 x%.2f  over x1.5: %d' % (nm, ee.sum(), r_[ee].max() if ee.any() else 0, np.percentile(r_[ee], 99) if ee.any() else 0, int((r_[ee] > 1.5).sum())))
+            if ee.any():
+                ii = np.where(ee)[0][np.argsort(-r_[ee])[:4]]; log('   worst:', ['x%.1f@(%.2f,%.2f,%.2f)' % (r_[i], *P0[E_[i, 0]]) for i in ii])
+        preview(os.path.join(PREV, tag + '_head.png'), target=(0, 1.2, 0), az=35, el=8, dist=1.6, res=(520, 520), samples=16)
+        preview(os.path.join(PREV, tag + '_back.png'), target=(0, 1.1, 0), az=150, el=10, dist=2.6, res=(520, 520), samples=16)
     preview(os.path.join(PREV, tag + '.png'), az=35, el=8, dist=4.4, res=(520, 760), samples=16)
     for pb in arm.pose.bones: pb.rotation_quaternion = (1, 0, 0, 0)
     bpy.ops.object.mode_set(mode='OBJECT')
@@ -465,6 +486,7 @@ if PREV:
     os.makedirs(PREV, exist_ok=True)
     for i, (az, el) in enumerate(((0, 6), (90, 6), (180, 6))): preview(os.path.join(PREV, 'rest_%d.png' % i), az=az, el=el, samples=16)
     pose_test('posed')
+    if ARCHETYPE == 'stalker': pose_test('posed_half', .5)
 
 
 def idle(bn, t):
