@@ -68,7 +68,9 @@ SMOOTH_R, SMOOTH_IT = .016, 2     # suit-field smoothing: neighbourhood radius i
 
 PROFILES = {      # per-archetype bake rules: zone function, hue window / thresholds of the glow veins in the art, the height above which no art veins are taken, parts that get the border trim, panel grooves from the art
     'strider': dict(zones=RG.strider, hue=(.39, .56), sat=.32, val=.55, vein_zmax=1.25, trim_parts=('chest', 'spine', 'hips', 't', 'k', 'a'), groove=True),
-    'stalker': dict(zones=RG.stalker, hue=(.72, .90), sat=.30, val=.50, vein_zmax=9.0, trim_parts=(), groove=False)}
+    'stalker': dict(zones=RG.stalker, hue=(.72, .90), sat=.30, val=.50, vein_zmax=9.0, trim_parts=(), groove=False),
+    # Nova Sovereign: cyan gems / line-work are saturated (hue .45-.55); the mint hair has the same hue at a lower saturation, so it is cut out by an opening (the gem rims are thin) and gets no glow
+    'queen': dict(zones=RG.queen, hue=(.43, .56), sat=.25, val=.50, vein_zmax=9.0, trim_parts=(), groove=False, vein_arm_only=True, no_art_glow=True, close=9, hair=dict(hue=(.44, .56), sat=(.12, .62), val=.5, open=5))}
 
 
 class Art:
@@ -87,7 +89,12 @@ class Art:
             thin = np.clip((clo - v * al - .07) / .16, 0, 1) * al                                                                  # black top-hat: how much darker than its surroundings (a panel line), whatever its absolute darkness
             light = ((v > .5) & (sa < .30) & al).astype(np.float32); lb = _blur(light, 5); thin = thin * np.clip((lb - .40) / .2, 0, 1)      # a panel line has plate on both sides; a plate / suit border has it on one side only
             thin = _blur(thin, .7)
-            s.feat[nm] = (cy.astype(np.float32), np.clip(thin * 1.5, 0, 1).astype(np.float32))
+            if prof.get('close'): cy = _morph(_morph(cy, prof['close'], 'dilate'), prof['close'], 'erode')      # glow gems have a white-hot core inside their cyan rim: close the ring
+            hr = np.zeros_like(cy)
+            if prof.get('hair'):                                                               # mint hair: a wide blob of the hair hue (the thin glow rims fall to the opening)
+                hp = prof['hair']; hm = ((h > hp['hue'][0]) & (h < hp['hue'][1]) & (sa > hp['sat'][0]) & (sa < hp['sat'][1]) & (v > hp['val']) & al).astype(np.float32)
+                k = hp['open']; hr = _blur(_morph(_morph(hm, k, 'erode'), k, 'dilate'), 1.2)
+            s.feat[nm] = (cy.astype(np.float32), np.clip(thin * 1.5, 0, 1).astype(np.float32), hr.astype(np.float32))
         # mesh silhouette per z row: half width (front / back, symmetric about x = 0) and y extent (side)
         zi = zb(V3[:, 2]); hw = np.zeros(s.NB); lo = np.full(s.NB, np.inf); hi = np.full(s.NB, -np.inf)
         np.maximum.at(hw, zi, np.abs(V3[:, 0])); np.minimum.at(lo, zi, V3[:, 1]); np.maximum.at(hi, zi, V3[:, 1]); lo[~np.isfinite(lo)] = np.nan; hi[~np.isfinite(hi)] = np.nan
@@ -187,6 +194,8 @@ def bake(ob, me, views_dir, out_png, size=1024, log=print, part_of_group=RG.part
     okt = np.isin(part, [RG.PARTS.index(k) for k in prof['trim_parts']]) & (Pt[:, 2] < 1.2)
     tg = np.zeros((S, S), np.float32); tg[py, px] = np.exp(-(((fall - .5) / TRIM_W) ** 2)) * okt * gall; trimg = tg.reshape(size, 2, size, 2).mean((1, 3)); trim = np.zeros(n, np.float32)
     vein = np.clip((cy - .35) / .3, 0, 1) * (P0[:, 2] < prof['vein_zmax']) * (1 - np.clip(Rp * 1.5, 0, 1))
+    if prof.get('no_art_glow'): vein = vein * 0                                                         # the glow of this model is placed analytically (cx_regions.GEMS)
+    if prof.get('vein_arm_only'): vein = vein * (arm_face[sel] | (kind[poly][sel] == 2))                  # no art glow on cloth / metal / rubber faces (the hair has the gems' hue)
     armp = arm_face[sel].astype(np.float32)
     grid = lambda v: (lambda g: (g.__setitem__((by, bx), v), g)[1])(np.zeros((size, size), np.float32))
     Rg = grid(Rp); veing = grid(vein); lng = grid(ln); armg = grid(armp); valid = grid(np.ones(n, np.float32)) > 0

@@ -20,10 +20,11 @@ def part_names(bone):
     """Skin-weight bone name -> body part: uL -> u, scfR_0 -> scf, chest -> chest."""
     if bone.startswith('scf'): return 'scf'
     if bone.startswith('tail'): return 'tail'
+    if bone.startswith('hair'): return 'hair'
     return bone[:-1] if len(bone) in (2, 3) and bone[-1] in 'LR' else bone
 
 
-PARTS = ('head', 'neck', 'scf', 'chest', 'spine', 'hips', 'u', 'f', 'h', 't', 'k', 'a', 'm', 'sy', 'sz', 'sw', 'tail')      # Rift Stalker adds the metatarsal (m), the scythe arm (sy upper arm, sz forearm, sw blade) and the tail
+PARTS = ('head', 'neck', 'scf', 'chest', 'spine', 'hips', 'u', 'f', 'h', 't', 'k', 'a', 'm', 'sy', 'sz', 'sw', 'tail', 'hair')      # Rift Stalker adds the metatarsal (m), the scythe arm (sy upper arm, sz forearm, sw blade) and the tail; Nova Sovereign the hair chain
 
 
 def strider(cen, nrm, part, P=None, mirrored=True):
@@ -118,3 +119,28 @@ def stalker(cen, nrm, part, P=None, mirrored=True):
     lab[head & (nf > .30) & (np.abs(u) < p['EYE_L']) & (np.abs(z - (p['EYE_Z'] + p['EYE_SL'] * u)) < half)] = EMI
     lab[is_('chest') & (nf > .45) & (ax < p['CORE_AX']) & (np.abs(z - p['CORE_Z']) < p['CORE_H'])] = EMI
     return mirror(cen, lab) if mirrored else lab
+
+
+def queen(cen, nrm, part, P=None, mirrored=True):
+    """Nova Sovereign (white queen) zones. Same frame as strider(); H = 1.62. Ivory armour everywhere, SUIT for the neck, CLOTH for the hair chain (the front locks are added from the art's mint
+    colour in cx_pipeline), EMI for the visor band. The cyan gems and line-work are not placed here: the bake takes them from the turnaround art."""
+    p = dict(VIS_Z=1.447, VIS_H=.011, VIS_AX=.055)
+    if P: p.update(P)
+    z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]
+    lab = np.full(len(cen), ARM, np.int8)
+    is_ = (lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])) if np.asarray(part).dtype.kind in 'iu' else (lambda *ns: np.isin(part, ns))
+    lab[is_('neck')] = SUIT; lab[is_('hair')] = CLOTH
+    lab[is_('head') & (nf > .30) & (ax < p['VIS_AX']) & (np.abs(z - p['VIS_Z']) < p['VIS_H'])] = EMI
+    for gx, gz, rx, rz, fmin in GEMS:                                                  # the sheet's cyan gems and strips, placed by hand (the sculpt is too soft for the art projection to land on them)
+        lab[(((ax - gx) / rx) ** 2 + ((z - gz) / rz) ** 2 < 1) & (nf > fmin) & ~is_('hair')] = EMI
+    return mirror(cen, lab) if mirrored else lab
+
+
+# (|x|, z, half width, half height, minimum front-facing normal): measured on the front view of the sheet (z = 1.62 x height fraction, x from the figure's midline)
+GEMS = ((0.0, 1.521, .013, .022, .1),                                         # helm crest
+        (0.0, 1.275, .018, .024, .1), (0.0, 1.160, .015, .020, .1),             # chest, belly
+        (.120, 1.273, .018, .020, .0),                                          # pauldron
+        (.140, .915, .016, .034, .0),                                           # hip plate
+        (.092, .586, .030, .008, .0), (.100, .467, .030, .020, .0),             # knee strip, shin crescent
+        (.097, .172, .012, .012, .0),                                           # ankle
+        (.217, 1.040, .012, .030, -.3))                                         # forearm vambrace (faces outwards)

@@ -19,7 +19,7 @@ from mathutils import Vector, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]      # under `blender -b --python cx_pipeline.py -- RAW OUT ...` the script's arguments come after --
 def opt(n, d=None): return argv[argv.index(n) + 1] if n in argv else d
-VAL = ('--archetype', '--ctr-y', '--tex-size', '--skel', '--tris', '--preview', '--rx', '--rz', '--weights', '--views', '--min-island', '--zone-passes')                          # options that take a value; every other --flag is boolean
+VAL = ('--archetype', '--ctr-y', '--tex-size', '--skel', '--tris', '--preview', '--rx', '--rz', '--weights', '--views', '--min-island', '--zone-passes', '--taubin')                          # options that take a value; every other --flag is boolean
 pos = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in VAL)]
 RAW, OUT = pos[0], pos[1]
 SKEL = opt('--skel', os.path.join(HERE, 'data', 'cx_skel_white_knight.json')); TRIS = int(opt('--tris', 10000)); PREV = opt('--preview'); WMODE = opt('--weights', 'auto')
@@ -120,6 +120,13 @@ if not SCENE:
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free(); me.update()
     bm = bmesh.new(); bm.from_mesh(me)
     nm = sum(1 for e in bm.edges if not e.is_manifold); log('after decimate: %d tris, %d non-manifold edges' % (sum(len(f.verts) - 2 for f in bm.faces), nm)); bm.free()
+    TAUBIN = int(opt('--taubin', 0))
+    if TAUBIN:                                                  # soft sculpts (image-to-3D from a 768 px sheet) are lumpy: volume-preserving Taubin smoothing (lambda .5 / mu -.53) takes the lumps out without shrinking the figure
+        E_ = np.array([e.vertices[:] for e in me.edges]); P_ = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P_); P_ = P_.reshape(-1, 3); deg = np.bincount(E_.ravel(), minlength=len(P_)).astype(float)[:, None]
+        for it in range(TAUBIN):
+            for lam in (.5, -.53):
+                acc = np.zeros_like(P_); np.add.at(acc, E_[:, 0], P_[E_[:, 1]]); np.add.at(acc, E_[:, 1], P_[E_[:, 0]]); P_ = P_ + lam * (acc / np.maximum(deg, 1) - P_)
+        me.vertices.foreach_set('co', P_.ravel()); me.update(); log('taubin smoothing, %d passes' % TAUBIN)
 
 def heat_skin(o, a):
     """Bone-heat skin `o` to armature `a` (ARMATURE_AUTO). Returns True when it ran."""
@@ -155,7 +162,13 @@ if REGIONS and not SCENE:
         for i, nb in enumerate(adj0):
             if nb: nw[i] = np.bincount([part_f[j] for j in nb] + [part_f[i]], minlength=len(RG.PARTS)).argmax()
         part_f = nw
+    if ARCHETYPE == 'queen':                                   # her helm hangs over a very short neck bone: the heat skin gives it to `neck` too. Above the head joint (inside the helm's width) it is head.
+        hy_ = next(b['head'][1] for b in rig_data['bones'] if b['n'] == 'head')
+        for i_, f in enumerate(bm.faces):
+            c_ = f.calc_center_median()
+            if RG.PARTS[part_f[i_]] == 'neck' and c_.z > hy_ + .005 and abs(c_.x) < .13: part_f[i_] = RG.PARTS.index('head')
     for f, pi in zip(bm.faces, part_f): f.material_index = int(pi)
+    zc_ = np.array([f.calc_center_median().z for f in bm.faces]); log('body parts (faces, z range):', {RG.PARTS[i]: (int((part_f == i).sum()), round(float(zc_[part_f == i].min()), 2), round(float(zc_[part_f == i].max()), 2)) for i in range(len(RG.PARTS)) if (part_f == i).any()})
     # The sculpt fuses the hands to the thighs / hips (arms hang flush). Any pose that lifts an arm would stretch that bridge into a web, so cut the contact seam and cap the openings: each limb stays a closed shell.
     FAMILY = {'u': 'arm', 'f': 'arm', 'h': 'arm', 't': 'leg', 'k': 'leg', 'a': 'leg', 'hips': 'hips'}
     if ARCHETYPE == 'stalker': FAMILY.update({'sy': 'leg', 'sz': 'leg', 'sw': 'leg'})        # the pauldron touches the scythe forearm: cut that contact like the hand / thigh one (the scythe counts as the 'other' shell)
@@ -232,10 +245,10 @@ if REGIONS and not SCENE:
             a_, b_, c_ = [v.co.copy() for v in f.verts]; m = ((a_ + b_) / 2, (b_ + c_) / 2, (c_ + a_) / 2)
             for t in ((a_, m[0], m[2]), (b_, m[1], m[0]), (c_, m[2], m[1]), (m[0], m[1], m[2])): cs.append(((t[0] + t[1] + t[2]) / 3)[:]); ns.append(f.normal[:]); ps.append(RG.PARTS[f.material_index])
         return np.array(cs), np.array(ns), np.array(ps)
-    for rnd in range(0 if ARCHETYPE == 'stalker' else 1 + (REGIONS_PASSES - 1)):                     # the stalker's zones are drawn by the baked mask: no zone-edge subdivision
+    for rnd in range(0 if ARCHETYPE in ('stalker', 'queen') else 1 + (REGIONS_PASSES - 1)):                     # the stalker's zones are drawn by the baked mask: no zone-edge subdivision
         cs, ns, ps = virtual(bm); lv = RG.strider(cs, ns, ps, mirrored=False).reshape(-1, 4); strad = [f for f, row in zip(bm.faces, lv) if len(set(row)) > 1]
         log('zone edge faces split (pass %d):' % (rnd + 1), len(strad), 'of', len(bm.faces)); split(strad, 1)
-    hz = [] if ARCHETYPE == 'stalker' else [f for f in bm.faces if 1.284 < f.calc_center_median().z < 1.322 and f.normal.y < -.25 and abs(f.calc_center_median().x) < .07]
+    hz = [] if ARCHETYPE in ('stalker', 'queen') else [f for f in bm.faces if 1.284 < f.calc_center_median().z < 1.322 and f.normal.y < -.25 and abs(f.calc_center_median().x) < .07]
     log('visor patch faces:', len(hz)); split(hz, 3)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free(); me.update(); log('zone mesh:', sum(len(q.vertices) - 2 for q in me.polygons), 'tris')
 for p in me.polygons: p.use_smooth = True
@@ -263,7 +276,14 @@ HAVE_SLOTS = SCENE and all(any(k in (m.name if m else '') for m in me.materials)
 if REGIONS and not SCENE:
     bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
     cen_, nrm_, part_ = face_arrays(bm, np.array([f.material_index for f in bm.faces]))
-    lab = (RG.stalker if ARCHETYPE == 'stalker' else RG.strider)(cen_, nrm_, part_); adj = [[b.index for e in f.edges for b in e.link_faces if b is not f] for f in bm.faces]; bm.free()
+    lab = ({'stalker': RG.stalker, 'queen': RG.queen}.get(ARCHETYPE, RG.strider))(cen_, nrm_, part_)
+    if ARCHETYPE == 'queen' and VIEWS:                          # the hair that falls over the shoulders belongs to no hair bone: take it from the mint blob in the turnaround art (front / back / side by facing)
+        import cx_bake
+        V3_ = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', V3_); art_ = cx_bake.Art(VIEWS, V3_.reshape(-1, 3), cx_bake.PROFILES['queen']); hv_ = np.zeros(len(cen_), np.float32)
+        for nm_, m_ in (('front', nrm_[:, 1] < -.30), ('back', nrm_[:, 1] > .30), ('left', (np.abs(nrm_[:, 0]) > .5) & (np.abs(nrm_[:, 1]) <= .30))):
+            if m_.any(): hv_[m_] = art_.sample(nm_, cen_[m_], 2)
+        hair_ = (hv_ > .5) & (lab == RG.ARM); lab[hair_] = RG.CLOTH; log('hair faces from the art:', int(hair_.sum()))
+    adj = [[b.index for e in f.edges for b in e.link_faces if b is not f] for f in bm.faces]; bm.free()
     lab = RG.smooth(lab, adj, 2)
     me.materials.clear()
     for nm_, hx_, ro_, em_ in RG.SLOTS:
@@ -414,8 +434,28 @@ def fix_weights():
         if not fs: continue
         mine = max(fs)[1]; bad = [g.group for g in v.groups if gf[g.group] and gf[g.group] != mine]
         for gi in bad: ob.vertex_groups[gi].remove([v.index])
+    QN = ARCHETYPE == 'queen'
+    if QN:                                                     # Nova Sovereign: the arm hugs the torso and the crystal shoulder wings rise behind the pauldrons; heat weights hand both to the arm / head
+        ssm = lambda t: 0.0 if t <= 0 else 1.0 if t >= 1 else t * t * (3 - 2 * t)
+        armg = {g.index for g in ob.vertex_groups if len(g.name) == 2 and g.name[0] in 'ufh' and g.name[-1] in 'LR'}
+        hd_ = {G[n].index for n in ('head', 'neck') if n in G}; ch_ = G['chest']; nq = 0
+        for v in me.vertices:
+            x, z = abs(v.co.x), v.co.z; ws = {g.group: g.weight for g in v.groups}
+            if not ws: continue
+            ka = ssm((x - .105) / .05) if z < 1.26 else 1.0                                   # torso (inner x): the arm bones lose their influence
+            if z > 1.26 and x >= .12: ka = 1.0 - ssm((z - 1.26) / .08)                        # crystal wings above the pauldron: rigid on the chest
+            kh = 0.0 if (x >= .13 and z < 1.5) else 1.0                                       # head / neck weight only inside the helm's width
+            if ka >= .999 and kh >= .999: continue
+            new = {gi: w * (ka if gi in armg else kh if gi in hd_ else 1.0) for gi, w in ws.items()}; lost = sum(ws.values()) - sum(new.values())
+            if lost <= 1e-6: continue
+            new[ch_.index] = new.get(ch_.index, 0.0) + lost; tot = sum(new.values())
+            for gi in ws: ob.vertex_groups[gi].remove([v.index])
+            for gi, w in new.items():
+                if w / tot > 1e-3: ob.vertex_groups[gi].add([v.index], w / tot, 'REPLACE')
+            nq += 1
+        log('queen: %d vertices re-weighted (torso off the arms, wings on the chest, head limited to the helm width)' % nq)
     if 'head' in G and 'neck' in G:
-        bh = {b['n']: b['head'][1] for b in rig_data['bones']}; z0, z1 = (bh['neck'] - .035, bh['head'] + .01) if ARCHETYPE == 'stalker' else (bh['neck'] - .003, bh['head'] - .018); hi_, ni_ = G['head'].index, G['neck'].index        # blend from just under the neck joint to just under the head joint (strider: 1.215 .. 1.27)
+        bh = {b['n']: b['head'][1] for b in rig_data['bones']}; z0, z1 = (bh['neck'] - .035, bh['head'] + .01) if ARCHETYPE in ('stalker', 'queen') else (bh['neck'] - .003, bh['head'] - .018); hi_, ni_ = G['head'].index, G['neck'].index        # blend from just under the neck joint to just under the head joint (strider: 1.215 .. 1.27)
         STK = ARCHETYPE == 'stalker'
         if STK:                                                    # the head is about 0.2 m wide: heat skinning leaks head / neck weight onto the pauldrons and scythe roots, which then ride the head turn
             hn_ = [G['head'], G['neck']]; far = 0
@@ -439,6 +479,7 @@ def fix_weights():
             if STK and z > 1.02:                                   # the panther muzzle hangs 30 cm in front of the head joint and its underside is below the joint's height: weight it by how far FORWARD it is as well
                 f_ = min(1.0, max(0.0, (-v.co.y - .22) / .07)); tf = f_ * f_ * (3 - 2 * f_) * min(1.0, max(0.0, (.15 - abs(v.co.x)) / .04))          # ... but only within the face's width: the pauldrons are just as far forward
             if z <= z0 and tf <= 0: continue
+            if QN and abs(v.co.x) >= .13 and z < 1.5: continue                      # wings / pauldrons beside the helm keep their own weights
             if z >= z1 or tf >= 1:
                 if STK and tf < 1 and sum(g.weight for g in v.groups if g.group in (hi_, ni_)) < .5: continue          # the pauldrons and dorsal scythes rise above the head joint: they keep their own skin weights
                 for g in list(v.groups):

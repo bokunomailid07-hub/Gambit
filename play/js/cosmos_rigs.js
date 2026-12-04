@@ -197,19 +197,23 @@
       // an explicit glow halo (weapon tips, the Juggernaut's micro black hole): size = world diameter of the soft sprite
       halo(bone, p, col, size) { halos.push({ bone, p: p || [0, 0, 0], col, size }); return k; },
       bake() {
-        bones[0].updateMatrixWorld(true); const out = {};
+        bones[0].updateMatrixWorld(true); const out = {}, kept = {}, keep = k.keep ? new Set(k.keep) : null;
+        // one part -> skinned geometry in rest-pose world space (rigid to its bone); `copy` bakes a clone and leaves the part untouched
+        const bakePart = (pt, copy) => {
+          const g = copy ? pt.geo.clone() : pt.geo; g.applyMatrix4(pt.bone.matrixWorld); const n = g.attributes.position.count, col = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), bi = pt.bone.userData.i;
+          for (let i = 0; i < n; i++) { col[i * 3] = pt.col.r; col[i * 3 + 1] = pt.col.g; col[i * 3 + 2] = pt.col.b; si[i * 4] = bi; sw[i * 4] = 1; }
+          g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(sw, 4)); return g;
+        };
+        const merged = geos => { const m = BGU.mergeBufferGeometries(geos, false); geos.forEach(g => g.dispose()); m.computeBoundingSphere(); m.boundingSphere.radius *= 1.6; m.computeBoundingBox(); return m; };
         ['b', 'g'].forEach(mk => {
           const list = parts[mk]; if (!list.length) return;
-          const geos = list.map(pt => {
-            const g = pt.geo; g.applyMatrix4(pt.bone.matrixWorld); const n = g.attributes.position.count, col = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), bi = pt.bone.userData.i;
-            for (let i = 0; i < n; i++) { col[i * 3] = pt.col.r; col[i * 3 + 1] = pt.col.g; col[i * 3 + 2] = pt.col.b; si[i * 4] = bi; sw[i * 4] = 1; }
-            g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(sw, 4)); return g;
-          });
-          const m = BGU.mergeBufferGeometries(geos, false); geos.forEach(g => g.dispose()); m.computeBoundingSphere(); m.boundingSphere.radius *= 1.6; m.computeBoundingBox(); out[mk] = m;
+          const kl = keep ? list.filter(pt => keep.has(pt.bone.name)) : [];      // bone-attached props the sculpt does not carry (a weapon): also baked on their own, so they survive when a GLB replaces the body
+          if (kl.length) kept[mk] = merged(kl.map(pt => bakePart(pt, true)));
+          out[mk] = merged(list.map(pt => bakePart(pt, false)));
         });
         hcand.sort((a, b) => b.size - a.size); const hl = halos.concat(hcand.slice(0, Math.max(0, 5 - halos.length)));
         const wp = bones.map(b => b.getWorldPosition(new T.Vector3()));
-        return { H, team, geo: out, wp, halos: hl.map(h => ({ bone: h.bone, p: h.p, col: new T.Color(h.col), size: h.size })), defs: bones.map(b => ({ n: b.name, parent: b.parent && b.parent.isBone ? b.parent.userData.i : -1, p: b.position.clone(), r: b.rotation.clone() })), refs, meta };
+        return { H, team, geo: out, kept, wp, halos: hl.map(h => ({ bone: h.bone, p: h.p, col: new T.Color(h.col), size: h.size })), defs: bones.map(b => ({ n: b.name, parent: b.parent && b.parent.isBone ? b.parent.userData.i : -1, p: b.position.clone(), r: b.rotation.clone() })), refs, meta };
       }
     };
     return k;
@@ -323,9 +327,13 @@
 
   /* ----- WHITE QUEEN · Nova Sovereign (sheet 1): star-forged valkyrie in ivory plate, winged helm with a cyan visor, mint hair, crystal shoulder wings, heeled sabatons,
           a collapsible solar-ribbon glaive (bronze haft, gold + cyan spiral ribbon, a long cyan leaf blade) ----- */
-  ARCH['white:queen'] = { H: 1.62, style: 'polearm', loco: 'glide', build(k) {
-    const u = k.u, P = k.P, o = { leg: .53, th: .24, sh: .225, hipW: .052, shW: .105, ua: .16, fa: .145, sp: .08, ch: .12, nk: .14, hd: .05 };
+  ARCH['white:queen'] = { H: 1.62, style: 'polearm', loco: 'glide', keep: ['wR'],                    // keep: the glaive stays procedural when the sculpt (which has no weapon) loads
+    // the sculpt holds her right forearm out in front, fist raised round the glaive's haft: that pose is the REST pose, so her idle arms are no delta at all and every move is a delta from it
+    poses: { idle: { uR: [0, 0, 0], fR: [0, 0, 0], wR: [0, 0, 0], uL: [0, 0, 0], fL: [-.04, 0, 0] } },
+    build(k) {
+    const u = k.u, P = k.P, o = { leg: .55, th: .221, sh: .216, hipW: .06, shW: .105, shY: .043, ua: .148, fa: .123, sp: .068, ch: .123, nk: .08, hd: .037 };       // joint heights fitted to the sculpt (knee .50, ankle .15, shoulder 1.27, elbow 1.03, wrist .83)
     humanoid(k, o);
+    k.by.fR.rotation.set(-PI / 2, 0, -.52);                          // forearm horizontal, pointing forward and a little outward (the fist sits at x -.30, 0.2 in front of the shoulder line)
     legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .052, tr1: .036, kr: .03, sr0: .034, sr1: .024, heel: true, footL: .1, footW: .042, kneeCol: P.suit });
     // pelvis + armoured hip skirt
     k.b('hips', G.lathe([[0, -.075 * k.H], [u(.05), u(-.07)], [u(.074), u(-.035)], [u(.07), u(.03)], [u(.056), u(.08)], [0, u(.09)]]), P.iv, 0, 0, [1, 1, .78]);
@@ -368,7 +376,7 @@
       k.b('h' + S, G.box(u(.034), u(.045), u(.022)), P.suitD, [0, -u(.02), 0]); k.b('h' + S, G.box(u(.012), u(.03), u(.014)), P.suitD, [s * u(.02), -u(.015), u(.012)], [0, 0, s * .4]);
     });
     // the solar-ribbon glaive
-    k.bone('wR', 'hR', 0, -u(.025), u(.005));
+    k.bone('wR', 'hR', 0, -u(.025), u(.005)); k.by.wR.quaternion.setFromEuler(k.by.fR.rotation).invert();       // the haft stays vertical whatever the forearm does at rest
     k.b('wR', G.cyl(u(.009), u(.009), u(1.12), 8), P.bronze, [0, u(.12), 0]);
     k.b('wR', G.helix(u(.013), u(.18), 3, u(.0035)), P.gold, [0, u(.46), 0]); k.g('wR', G.helix(u(.016), u(.2), 2.5, u(.004)), P.core, 2.2, [0, u(.44), 0]);
     k.b('wR', G.cyl(u(.018), u(.012), u(.035), 8), P.gold, [0, u(.66), 0]); k.g('wR', G.oct(u(.016)), P.core, 3, [0, u(.69), 0], 0, [1, 1.5, 1]);
@@ -707,7 +715,7 @@
   function template(type, team) {
     const key = team + ':' + type; if (TPL[key]) return TPL[key];
     DET = (mobile() ? .85 : 1.5) * (type === 'pawn' ? .78 : 1);   // pawns: eight a side, so they get the lightest build
-    const A = ARCH[key], k = Kit(A.H, team); A.build(k); const tp = k.bake(); tp.A = A; tp.key = key;
+    const A = ARCH[key], k = Kit(A.H, team); k.keep = A.keep; A.build(k); const tp = k.bake(); tp.A = A; tp.key = key;
     const nb = tp.defs.length, names = tp.defs.map(d => d.n), ix = n => names.indexOf(n), table = merge(STYLE[A.style] || STYLE.caster, A.poses);
     const buildP = tb => POSES.map(p => { const arr = new Float32Array(nb * 3), src = tb[p] || {}; Object.keys(src).forEach(b => { const i = ix(b); if (i >= 0) { arr[i * 3] = src[b][0]; arr[i * 3 + 1] = src[b][1]; arr[i * 3 + 2] = src[b][2]; } }); return arr; });
     tp.P = buildP(table);
@@ -717,7 +725,7 @@
     tp.chains = tp.meta.chains.map(c => Object.assign({}, c, { idx: c.names.map(ix) })); tp.spin = tp.meta.spin.map(s => ({ i: ix(s.name), axis: s.axis, speed: s.speed }));
     tp.mite = []; if (A.loco === 'skitter') ['1', '2', '3'].forEach((n, li) => ['L', 'R'].forEach((S, si) => tp.mite.push({ a: ix('lg' + n + S), b: ix('lk' + n + S), ph: (li + si) % 2 ? PI : 0, s: si ? -1 : 1 })));
     tp.kitHalos = tp.halos; tp.halos = TOTEM ? [] : tp.halos; if (TOTEM) tp.geo = totemGeo(tp);
-    if (GLB[key]) { let gg = null; try { gg = fromGLB(GLB[key], tp); } catch (e) { console.warn('[VG.CX] GLB unusable, procedural fallback for', key, e); } if (gg) { if (tp.geo.b) tp.geo.b.dispose(); if (tp.geo.g) tp.geo.g.dispose(); tp.geo = gg; tp.glb = true; tp.halos = tp.kitHalos; tp.anim = convertClips(ANIM[key], GLB[key], tp); if (A.glbPoses) tp.P = buildP(merge(table, A.glbPoses)); } }      // a sculpted model is already modelled in its stance: its own pose deltas replace the procedural rig's
+    if (GLB[key]) { let gg = null; try { gg = fromGLB(GLB[key], tp); } catch (e) { console.warn('[VG.CX] GLB unusable, procedural fallback for', key, e); } if (gg) { if (tp.geo.b) tp.geo.b.dispose(); if (tp.geo.g) tp.geo.g.dispose(); tp.geo = gg; tp.glb = true; tp.prop = tp.kept; tp.halos = tp.kitHalos; tp.anim = convertClips(ANIM[key], GLB[key], tp); if (A.glbPoses) tp.P = buildP(merge(table, A.glbPoses)); } }      // a sculpted model is already modelled in its stance: its own pose deltas replace the procedural rig's
     TPL[key] = tp; return tp;
   }
 
@@ -954,21 +962,27 @@
     const add = (geo, mat, o = {}) => { const m = new T.SkinnedMesh(geo, mat); m.bind(sk, IDM); m.castShadow = !!o.cast; m.receiveShadow = !!o.recv && !TOTEM; /* a totem is one smooth closed surface: receiving shadow would only add self-shadow acne */ if (o.ink) { m.userData.ink = true; m.renderOrder = -1; } root.add(m); meshes.push(m); return m; };
     if (!tp.geo.b.attributes.aKind) tp.geo.b.setAttribute('aKind', new T.BufferAttribute(new Float32Array(tp.geo.b.attributes.position.count), 1));
     const mask = tp.geo.mask || null; if (mask && !tp.maskMat) tp.maskMat = bodyMat(team, null, mask);       // a baked-mask model has its own body material (one per template, shared by its pieces)
-    const body = add(tp.geo.b, mask ? tp.maskMat : M.body, { cast: !!(VG.theme && VG.theme.shadows), recv: true }); const core = tp.geo.g ? add(tp.geo.g, glow) : null; const ink = inkOn() ? add(tp.geo.b, M.ink, { ink: true }) : null;
+    const body = add(tp.geo.b, mask ? tp.maskMat : M.body, { cast: !!(VG.theme && VG.theme.shadows), recv: true }); const core = tp.geo.g ? add(tp.geo.g, glow) : null;
+    // props the sculpt does not carry (the Queen's glaive) stay procedural: their own two meshes on the plain (mask-less) body / glow materials
+    if (tp.prop) { if (tp.prop.b && !tp.prop.b.attributes.aKind) tp.prop.b.setAttribute('aKind', new T.BufferAttribute(new Float32Array(tp.prop.b.attributes.position.count), 1)); }
+    const propB = tp.prop && tp.prop.b ? add(tp.prop.b, M.body, { cast: !!(VG.theme && VG.theme.shadows), recv: true }) : null, propG = tp.prop && tp.prop.g ? add(tp.prop.g, glow) : null;
+    const ink = inkOn() ? add(tp.geo.b, M.ink, { ink: true }) : null;
     const refs = {}; Object.keys(tp.refs).forEach(n => { const r = tp.refs[n], o = new T.Object3D(); o.position.set(...r.p); o.rotation.set(...r.r); if (r.len) o.scale.setScalar(r.len); bones[tp.defs.findIndex(d => d.n === r.bone)].add(o); refs[n] = o; });
     const I = tp.I, nb = bones.length, P = tp.P, rest = tp.rest, hipsY = bones[0].position.y, hover = A.loco === 'hover' || A.loco === 'glide';
-    let glowK = -1, diss = null, trailSet = false, mixer = null; const tracked = new Uint8Array(bones.length);
-    if (tp.anim) { mixer = new T.AnimationMixer(root); const clip = tp.anim.find(c => /idle/i.test(c.name)) || tp.anim[0]; mixer.clipAction(clip).play(); clip.tracks.forEach(t => { const i = tp.defs.findIndex(d => d.n === t.name.split('.')[0]); if (i >= 0) tracked[i] = 1; }); }
+    let glowK = -1, diss = null, trailSet = false, mixer = null; const constI = [], constQ = [], tracked = new Uint8Array(bones.length);
+    if (tp.anim) { mixer = new T.AnimationMixer(root); const clip = tp.anim.find(c => /idle/i.test(c.name)) || tp.anim[0]; mixer.clipAction(clip).play(); clip.tracks.forEach(t => { const i = tp.defs.findIndex(d => d.n === t.name.split('.')[0]); if (i < 0) return; tracked[i] = 1;
+      // a constant track is never rewritten by the mixer (it only writes values that changed), so deltas added to that bone would pile up frame after frame: re-assert the value ourselves each frame
+      const v = t.values; let c = v.length >= 4; for (let k = 4; k < v.length && c; k++) if (Math.abs(v[k] - v[k & 3]) > 1e-6) c = false; if (c) { constI.push(i); constQ.push([v[0], v[1], v[2], v[3]]); } }); }
     const hst = { k: 1, d: 0 }, hs = tp.halos.map(h => ({ root, st: hst, bone: bones[tp.defs.findIndex(d => d.n === h.bone)], p: new T.Vector3(h.p[0], h.p[1], h.p[2]), col: h.col, size: h.size })).filter(h => h.bone);
     for (let i = 0; i < hs.length; i++) HALO.list.push(hs[i]);
     const st = { ph: Math.random() * 10, chainV: 0 };
     const ch = {
-      group: root, hSq: H, type, team, key: tp.key, loco: A.loco, isSprite: false, cx: true, mask, bones, refs, meshes,
+      group: root, hSq: H, type, team, key: tp.key, loco: A.loco, isSprite: false, cx: true, mask, bones, refs, meshes, mixer,
       weapon: refs.blade ? { blade: refs.blade } : null,
       update(a, dt, t) {
         if (!a) return; if (!trailSet && a.trail) { trailSet = true; a.trail.glow.set(PAL[team].fx); }
         _w[0] = 1; for (let j = 1; j < 7; j++) _w[j] = a[CHN[j]] || 0;
-        if (mixer) mixer.update(dt);   // authored clip first; our pose deltas are then added on top of it (clip-driven joints) or of the rest pose (the others)
+        if (mixer) { mixer.update(dt); for (let c = 0; c < constI.length; c++) { const q = constQ[c]; bones[constI[c]].quaternion.set(q[0], q[1], q[2], q[3]); } }   // authored clip first; our pose deltas are then added on top of it (clip-driven joints) or of the rest pose (the others)
         for (let i = 0; i < nb; i++) { let x = 0, y = 0, z = 0; for (let j = 0; j < 7; j++) { const w = _w[j]; if (!w) continue; const p = P[j]; x += p[i * 3] * w; y += p[i * 3 + 1] * w; z += p[i * 3 + 2] * w; } if (tracked[i]) bones[i].rotation.set(bones[i].rotation.x + x, bones[i].rotation.y + y, bones[i].rotation.z + z); else bones[i].rotation.set(rest[i * 3] + x, rest[i * 3 + 1] + y, rest[i * 3 + 2] + z); }
         const sp = Math.min(1.2, a.speed || 0), g = a.gait || 0, br = Math.sin(t * 1.7 + st.ph), act = clamp(_w[1] + _w[2] + _w[3] + _w[4], 0, 1);
         // locomotion
@@ -1008,10 +1022,10 @@
       mouth() { return 0; },
       // noise dissolve: 0 = solid, 1 = gone. The first call swaps this piece onto its dissolve twins.
       dissolve(k, col) {
-        if (!diss) { const u = { uDiss: { value: 0 }, uDH: { value: H * 1.1 }, uDCol: { value: new T.Color(col || PAL[team].fx).multiplyScalar(1.4) } }; diss = { u, b: bodyMat(team, u, mask), g: glowMat(u), i: inkMat(u) }; diss.g.color.copy(glow.color); body.material = diss.b; if (core) core.material = diss.g; if (ink) ink.material = diss.i; body.castShadow = false; }
+        if (!diss) { const u = { uDiss: { value: 0 }, uDH: { value: H * 1.1 }, uDCol: { value: new T.Color(col || PAL[team].fx).multiplyScalar(1.4) } }; diss = { u, b: bodyMat(team, u, mask), g: glowMat(u), i: inkMat(u) }; diss.g.color.copy(glow.color); body.material = diss.b; if (core) core.material = diss.g; if (propB) { diss.pb = bodyMat(team, u, null); propB.material = diss.pb; propB.castShadow = false; } if (propG) propG.material = diss.g; if (ink) ink.material = diss.i; body.castShadow = false; }
         diss.u.uDiss.value = k; hst.d = k;
       },
-      dispose() { if (mixer) mixer.stopAllAction(); for (let i = 0; i < hs.length; i++) { const j = HALO.list.indexOf(hs[i]); if (j >= 0) HALO.list.splice(j, 1); } sk.dispose(); glow.dispose(); if (diss) { diss.b.dispose(); diss.g.dispose(); diss.i.dispose(); } }
+      dispose() { if (mixer) mixer.stopAllAction(); for (let i = 0; i < hs.length; i++) { const j = HALO.list.indexOf(hs[i]); if (j >= 0) HALO.list.splice(j, 1); } sk.dispose(); glow.dispose(); if (diss) { diss.b.dispose(); if (diss.pb) diss.pb.dispose(); diss.g.dispose(); diss.i.dispose(); } }
     };
     if (VG.ThemeRuntime) VG.ThemeRuntime.throttle(ch);
     return ch;

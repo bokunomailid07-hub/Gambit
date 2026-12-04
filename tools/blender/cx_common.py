@@ -18,13 +18,16 @@ class SRig(Rig):
 
     def __init__(s, path):
         d = json.load(open(path)); s.name, s.H = d['key'], d['H']; s.bones = {}; s.order = []; s.wseg = {}; s.chains = d['chains']
+        d['bones'] = [b for b in d['bones'] if b['n'] != 'wR']       # `wR` is the game's weapon mount (a prop the sculpt does not carry): the sculpt's fist weights to the hand bone
         heads = {b['n']: V(*b['head']) for b in d['bones']}; kids = {}
         for b in d['bones']:
             if b['parent']: kids.setdefault(b['parent'], []).append(b['n'])
         for b in d['bones']:
             n, p, h = b['n'], b['parent'], heads[b['n']]
             if n in kids: t = heads[kids[n][0]]
-            elif n.startswith('h') and len(n) == 2: t = h + V(0, -.09, 0)            # hands
+            elif n.startswith('h') and len(n) == 2:                                   # hands: continue the forearm (straight down for a hanging arm; a raised forearm points the hand along it)
+                d = h - heads[p]
+                t = h + (d.normalized() * .09 if d.length > 1e-4 and abs(d.x) + abs(d.z) > .2 * d.length else V(0, -.09, 0))
             elif n.startswith('a') and len(n) == 2: t = h + V(0, 0, .12)             # ankles point along the foot
             elif n == 'head': t = h + V(0, .14, 0)
             else:                                                                  # chain tips continue the last segment
