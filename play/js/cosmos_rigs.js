@@ -72,18 +72,18 @@
     + ' diffuseColor.rgb *= mix(vec3(1.0), uCxTint, cxA); diffuseColor.rgb = mix(diffuseColor.rgb, uCxSuit, cxM.r * cxA); diffuseColor.rgb *= 1.0 - cxM.b * 0.7 * cxA; diffuseColor.rgb *= 1.0 - cxM.g * 0.85;'
     + ' totalEmissiveRadiance += uCxGlow * cxM.g * 1.25; }';
   const MASKU = {};
-  const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(tex && tex.userData.suit || PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core) }, uCxTint: { value: team === 'white' ? new T.Color(.86, 1.0, 1.1) : new T.Color(.5, .46, .58) }, uCxGlint: { value: team === 'white' ? 1 : .35 } }); };
+  const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(tex && tex.userData.suit || PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core) }, uCxTint: { value: team === 'white' ? new T.Color(.86, 1.0, 1.1) : new T.Color(.5, .46, .58) }, uCxGlint: { value: team === 'white' ? 1 : .35 }, uCxRimS: { value: tex && tex.userData.rimS || 1 } }); };
   function bodyMat(team, diss, mask) {
     const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp(team), side: T.DoubleSide }); m.name = 'cx_body';   // double sided: a sculpted .glb has seams where a limb separates from the body (hand / thigh); the inside of the shell must not read as a hole
     m.onBeforeCompile = sh => {
       sh.uniforms.uRimCol = U.rim[team]; sh.uniforms.uRimK = U.rimK; sh.uniforms.uInkK = U.inkK;
-      let f = sh.fragmentShader.replace('#include <gradientmap_pars_fragment>', GRAD_F).replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimK; uniform float uInkK;' + (mask ? '\nvarying vec2 vCxUv; uniform sampler2D uCxMask; uniform vec3 uCxSuit; uniform vec3 uCxGlow; uniform vec3 uCxTint; uniform float uCxGlint;' : ''));
+      let f = sh.fragmentShader.replace('#include <gradientmap_pars_fragment>', GRAD_F).replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimK; uniform float uInkK;' + (mask ? '\nvarying vec2 vCxUv; uniform sampler2D uCxMask; uniform vec3 uCxSuit; uniform vec3 uCxGlow; uniform vec3 uCxTint; uniform float uCxGlint; uniform float uCxRimS;' : ''));
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aKind; varying float vCxK;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCxK = aKind;');
       if (mask) { Object.assign(sh.uniforms, maskUniforms(team, mask)); sh.vertexShader = sh.vertexShader.replace(...MASK_V).replace(...MASK_V2); f = f.replace('#include <color_fragment>', '#include <color_fragment>' + MASK_F); }
       if (diss) { Object.assign(sh.uniforms, diss); sh.vertexShader = sh.vertexShader.replace(...DISS_V).replace(...DISS_V2); f = f.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT); }
       // single-pass ink: the grazing-angle band of the silhouette is blended to a dark ink after lighting (no extra mesh, no extra draw call)
       f = f.replace('#include <output_fragment>', '#include <output_fragment>' + INK_F);
-      sh.fragmentShader = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + (mask ? RIM.replace('* 0.2;', '* 0.2 * uCxGlint;') : RIM) + (diss ? '\ntotalEmissiveRadiance += uDCol * cxE * 4.0;' : ''));
+      sh.fragmentShader = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + (mask ? RIM.replace('* 0.2;', '* 0.2 * uCxGlint;').replace('* uRimK * rimM;', '* uRimK * rimM * uCxRimS;') : RIM) + (diss ? '\ntotalEmissiveRadiance += uDCol * cxE * 4.0;' : ''));
     };
     m.customProgramCacheKey = () => (diss ? 'cxBodyDK' : 'cxBodyK') + (mask ? 'M' : '') + team; return m;
   }
@@ -694,8 +694,8 @@
   /* BLACK BISHOP · Entropy Weaver (sheet 3): a tall, hooded void-priest levitating in a tattered cross-draped mantle, horned mitre with a glowing eye slit, magenta edge lines.
      The sculpt's A-pose (arms about 36 degrees off the body) is the REST pose; every pose is a delta from it. Two separate void orbs (a black core in a photon ring, kept procedural) circle
      the body at chest height while it floats, gather in on the wind-up and, on a capture, fly out and converge on the victim (cosmos_moves.js STRIKE.orbs drives a.cOrb / a.orbReach / a.orbY). */
-  ARCH['black:bishop'] = { H: 1.7, style: 'caster', loco: 'hover', hoverH: .115, hoverAmp: .024, sway: .018, kcol: { 3: '#3a1a5e' }, keep: ['orbA', 'orbB'], orbs: { bones: ['orbA', 'orbB'], r: .27, y: .29, w: 1.05 }, build(k) {
-    const u = k.u, P = k.P, o = { leg: .462, th: .203, sh: .205, hipW: .045, shW: .11, shY: .07, ua: .152, fa: .118, sp: .1, ch: .136, nk: .146, hd: .05 };      // fitted to the sheet: hips .79 m, knee .41, ankle .06, shoulder (.18, 1.31), elbow (.30, 1.13), wrist (.38, 1.00)
+  ARCH['black:bishop'] = { H: 1.7, style: 'caster', loco: 'hover', rimS: .55, hoverH: .115, hoverAmp: .024, sway: .018, kcol: { 3: '#3a1a5e' }, keep: ['orbA', 'orbB'], orbs: { bones: ['orbA', 'orbB'], r: .27, y: .29, w: 1.05 }, build(k) {
+    const u = k.u, P = k.P, o = { leg: .462, th: .203, sh: .205, hipW: .045, shW: .11, shY: .07, ua: .152, fa: .118, sp: .1, ch: .136, nk: .146, hd: .05 };      // fitted to the sheet: hips .79 m, knee .41, ankle .06, shoulder (.18, 1.31), elbow (.34, 1.10), wrist (.47, .94)
     humanoid(k, o);
     ['L', 'R'].forEach(S => { const s = S === 'L' ? 1 : -1; k.by['u' + S].rotation.set(0, 0, s * .625); k.by['f' + S].rotation.set(0, 0, s * .08); k.by['h' + S].rotation.set(0, 0, s * .22); });
     ['L', 'R'].forEach(S => { limb(k, 't' + S, u(.203), u(.035), u(.028), P.iv); limb(k, 'k' + S, u(.19), u(.026), u(.018), P.iv); k.b('a' + S, G.cone(u(.018), u(.06), 5), P.iv, [0, -u(.02), 0], [PI, 0, 0]); });
@@ -976,7 +976,7 @@
     if (!out.b.length) { out.g.forEach(g => g.dispose()); return null; }
     const res = {}; ['b', 'g'].forEach(k => { if (!out[k].length) return; const m = BGU.mergeBufferGeometries(out[k], false); out[k].forEach(g => g.dispose()); m.computeBoundingSphere(); m.boundingSphere.radius *= 1.6; m.computeBoundingBox(); res[k] = m; });
     if (mask) {                                                  // the loader tags a base-colour map as sRGB; the mask is data: read it linearly, clamped, with mipmaps (the gutters in the file keep the mips clean)
-      mask.encoding = T.LinearEncoding; mask.wrapS = mask.wrapT = T.ClampToEdgeWrapping; mask.generateMipmaps = true; mask.minFilter = T.LinearMipmapLinearFilter; mask.magFilter = T.LinearFilter; mask.anisotropy = 4; mask.needsUpdate = true; res.mask = mask; if (tp.A.suitCol) mask.userData.suit = tp.A.suitCol;      // per-archetype under-suit colour (the Queen's lighter slate)
+      mask.encoding = T.LinearEncoding; mask.wrapS = mask.wrapT = T.ClampToEdgeWrapping; mask.generateMipmaps = true; mask.minFilter = T.LinearMipmapLinearFilter; mask.magFilter = T.LinearFilter; mask.anisotropy = 4; mask.needsUpdate = true; res.mask = mask; if (tp.A.suitCol) mask.userData.suit = tp.A.suitCol; if (tp.A.rimS) mask.userData.rimS = tp.A.rimS;      // per-archetype under-suit colour (the Queen's lighter slate)
     }
     return res;
   }

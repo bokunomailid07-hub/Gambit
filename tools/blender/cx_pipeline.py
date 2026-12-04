@@ -472,8 +472,8 @@ def fix_weights():
             x, z = abs(v.co.x), v.co.z; ws = {g.group: g.weight for g in v.groups}
             if not ws: continue
             BSH = ARCHETYPE == 'bishop'                                                   # the bishop: arms in an A-pose (hands end at z .80, x .38), a robe to the floor that no arm bone may own
-            ka = ssm((x - (.14 if BSH else .12)) / .06) if z > .85 else ssm((x - .20) / .05)                   # torso: the arm bones lose their influence; below the waist the robe keeps none, only the hands hanging out at x > .22 do
-            if z < (.80 if BSH else .74): ka = 0.0                                                          # the lower hands end at z .76: the tattered mantle strands hanging beside the legs are cloth, not hand
+            ka = ssm((x - (.14 if BSH else .12)) / .06) if z > .85 else ssm((x - (.30 if BSH else .20)) / .05)                   # torso: the arm bones lose their influence; below the waist the robe keeps none, only the hands hanging out at x > .22 do
+            if z < (.62 if BSH else .74): ka = 0.0                                                          # the lower hands end at z .76: the tattered mantle strands hanging beside the legs are cloth, not hand
             kh = 0.0 if (x >= .13 and z < 1.62) else 1.0
             if ka >= .999 and kh >= .999: continue
             new = {gi: w * (ka if gi in armg else kh if gi in hd_ else 1.0) for gi, w in ws.items()}; lost = sum(ws.values()) - sum(new.values())

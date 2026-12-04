@@ -205,8 +205,7 @@ def bishop(cen, nrm, part, P=None, mirrored=True):
     vein |= tor & (ax < W * .8) & (z > 1.00) & (z < 1.16) & front                                                            # sternum line
     vein |= tor & seg(.0, 1.26, .10, 1.36, W) & front; vein |= tor & seg(.0, 1.20, .12, 1.30, W * 1.2) & front              # scarf edges across the chest
     vein |= tor & seg(.0, .96, .06, 1.00, W) & front; vein |= tor & seg(.0, .90, .06, .94, W) & front                        # abdomen chevrons
-    vein |= is_('hips', 't', 'k', 'cape') & front & seg(.075, .78, .095, .12, W * 1.4)                                       # robe piping, front panel edge
-    vein |= is_('cape') & front & seg(.20, 1.10, .26, .35, W * 1.4)                                                          # cape edge piping
+    vein |= is_('hips', 't', 'k') & front & seg(.075, .78, .095, .12, W * 1.4)                                       # robe piping, front panel edge
     vein |= is_('f') & front & seg(.31, 1.12, .37, 1.02, W * 1.2); vein |= is_('u') & front & seg(.17, 1.33, .26, 1.27, W)    # vambrace and pauldron edge lines
     lab[vein & ~(head)] = EMI
     return mirror(cen, lab) if mirrored else lab
