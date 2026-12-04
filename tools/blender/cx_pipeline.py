@@ -1,6 +1,6 @@
 """Void Gambit - Theme 3 production pipeline: raw image-to-3D mesh (.glb / .obj / .ply) -> game-ready rigged character.
 
-    python tools/blender/cx_pipeline.py RAW.glb OUT.glb   (bpy wheel)   or   blender -b --python tools/blender/cx_pipeline.py -- RAW.glb OUT.glb   (installed Blender) [--skel data/cx_skel_white_knight.json] [--tris 10000] [--preview DIR] [--rx DEG] [--rz DEG] [--weights auto|heat|prox]
+    python tools/blender/cx_pipeline.py RAW.glb OUT.glb   (bpy wheel)   or   blender -b --python tools/blender/cx_pipeline.py -- RAW.glb OUT.glb   (installed Blender) [--skel data/cx_skel_white_knight.json] [--tris 10000] [--preview DIR] [--rx DEG] [--rz DEG] [--weights auto|heat|prox] [--views DIR]
 
 SCENE MODE (a character modelled in an open Blender, e.g. through the Blender MCP): `--scene` makes the first argument the NAME of the mesh object in the current scene instead of a file; the file import,
 stray / decimate passes and the texture classification are skipped (the mesh keeps its own Armor_Mat / Undersuit_Mat / Emissive_Energy_Mat slots), and the live scene is used, not a fresh one:
@@ -18,11 +18,11 @@ from mathutils import Vector, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]      # under `blender -b --python cx_pipeline.py -- RAW OUT ...` the script's arguments come after --
 def opt(n, d=None): return argv[argv.index(n) + 1] if n in argv else d
-VAL = ('--skel', '--tris', '--preview', '--rx', '--rz', '--weights')                          # options that take a value; every other --flag is boolean
+VAL = ('--skel', '--tris', '--preview', '--rx', '--rz', '--weights', '--views')                          # options that take a value; every other --flag is boolean
 pos = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in VAL)]
 RAW, OUT = pos[0], pos[1]
 SKEL = opt('--skel', os.path.join(HERE, 'data', 'cx_skel_white_knight.json')); TRIS = int(opt('--tris', 10000)); PREV = opt('--preview'); WMODE = opt('--weights', 'auto')
-RX, RZ = float(opt('--rx', 0)), float(opt('--rz', 0)); SCENE = '--scene' in argv
+RX, RZ = float(opt('--rx', 0)), float(opt('--rz', 0)); SCENE = '--scene' in argv; VIEWS = opt('--views')   # --views DIR: front.png / left.png / back.png (RGBA cut-outs) to project colours from when the mesh has no texture (shape-only generators such as Hunyuan3D-2mv)
 
 
 def log(*a): print('[cx]', *a, flush=True)
@@ -144,7 +144,33 @@ else:
                 if n.type == 'TEX_IMAGE' and n.image: img = n.image; break
         if img: break
     nf = len(me.polygons); cls = np.zeros(nf, np.int8)
-    if img and me.uv_layers.active:
+    if VIEWS and not (img and me.uv_layers.active):
+        # Orthographic projection of the three turnaround views onto the normalised mesh (Blender: x = character's left, -y = front, z up, feet on 0, height H).
+        # Each view's figure bounding box is scaled to the mesh height and centred on the mesh bounding box; a face samples the view its normal points at (front / back / left; the
+        # character's right side reuses the left view mirrored). Faces whose view pixel is transparent fall back to the armour class.
+        from PIL import Image
+        V3 = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', V3); V3 = V3.reshape(-1, 3); vmin, vmax = V3.min(0), V3.max(0); ctr = (vmin + vmax) / 2
+        ims = {}
+        for nm in ('front', 'left', 'back'):
+            a = np.asarray(Image.open(os.path.join(VIEWS, nm + '.png')).convert('RGBA'), np.float32) / 255; al = a[..., 3] > .5
+            ys, xs = np.where(al); ims[nm] = (a, xs.min(), xs.max(), ys.min(), ys.max())
+        def sample(nm, u_m, z_m):             # u_m: horizontal metres from the mesh centre (image right = +), z_m: metres above the feet
+            a, x0, x1, y0, y1 = ims[nm]; sc = (y1 - y0) / (vmax[2] - vmin[2]); cu = (x0 + x1) / 2
+            px = np.clip((cu + u_m * sc).astype(int), 0, a.shape[1] - 1); py = np.clip((y1 - (z_m - vmin[2]) * sc).astype(int), 0, a.shape[0] - 1)
+            return a[py, px]
+        cen = np.empty((nf, 3)); nrm = np.empty((nf, 3))
+        for p in me.polygons: cen[p.index] = p.center; nrm[p.index] = p.normal
+        rgba = np.ones((nf, 4), np.float32); rgba[:, 3] = 0; use = {}
+        m_f = nrm[:, 1] < -.35; m_b = nrm[:, 1] > .35; m_s = (np.abs(nrm[:, 0]) > .35) & ~m_f & ~m_b
+        c0 = cen - ctr
+        for nm, m, uu in (('front', m_f, c0[:, 0]), ('back', m_b, -c0[:, 0]), ('left', m_s, c0[:, 1])):
+            if m.any(): rgba[m] = sample(nm, uu[m], cen[m, 2])
+        rest = rgba[:, 3] < .5                # faces facing up / down or off the silhouette: take the front, else back
+        for nm, uu in (('front', c0[:, 0]), ('back', -c0[:, 0])):
+            if rest.any(): rgba[rest] = sample(nm, uu[rest], cen[rest, 2]); rest = rgba[:, 3] < .5
+        cls = classify(rgba[:, :3]); cls[rgba[:, 3] < .5] = 0
+        log('projected colours from', VIEWS, '| armor / undersuit / emissive faces', [int((cls == i).sum()) for i in range(3)])
+    elif img and me.uv_layers.active:
         W, Hh = img.size; px = np.empty(W * Hh * 4, np.float32); img.pixels.foreach_get(px); px = px.reshape(Hh, W, 4)[..., :3]
         px = np.where(px <= .0031308, px * 12.92, 1.055 * np.power(np.clip(px, 1e-6, 1), 1 / 2.4) - .055) if img.colorspace_settings.name.lower().startswith('non') is False else px   # to sRGB for the thresholds
         uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
