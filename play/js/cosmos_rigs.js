@@ -626,7 +626,7 @@
     k.ref('blade', 'hR', [0, -u(.06), 0], [0, 0, -PI / 2], u(.08)); k.ref('tip', 'hR', [0, -u(.1), 0]);
   } };
   /* WHITE BISHOP · Mycelial Oracle: a levitating botanist in flowing robes, branching bioluminescent antlers, spore-prism orbs orbiting the hands */
-  ARCH['white:bishop'] = { H: 1.5, style: 'caster', loco: 'hover', build(k) {
+  ARCH['white:bishop'] = { H: 1.5, style: 'caster', loco: 'hover', hoverH: .115, hoverAmp: .024, sway: .018, keep: ['orb0', 'orb1', 'orb2', 'orb3'], orbs: { bones: ['orb0', 'orb1', 'orb2', 'orb3'], r: .3, y: .3, dy: .05, w: .9 }, build(k) {
     const u = k.u, P = k.P, o = { leg: .5, th: .22, sh: .22, hipW: .05, shW: .105, ua: .16, fa: .15, sp: .08, ch: .12, nk: .14, hd: .05 };
     humanoid(k, o);
     ['L', 'R'].forEach(S => { limb(k, 't' + S, u(.22), u(.045), u(.035), P.suit); limb(k, 'k' + S, u(.2), u(.033), u(.026), P.suit); k.b('a' + S, G.cone(u(.03), u(.06), 8), P.iv, [0, -u(.02), u(.02)], [PI / 2, 0, 0]); });
@@ -638,7 +638,8 @@
     k.b('head', G.sph(u(.05), 14, 12), P.skin, [0, u(.045), u(.004)], 0, [.85, 1, .92]); k.b('head', G.sph(u(.062), 14, 10, 0, TAU, 0, PI * .62), P.suit, [0, u(.045), -u(.01)]); k.g('head', G.box(u(.05), u(.008), u(.008)), P.core, 2.8, [0, u(.05), u(.045)]);
     [1, -1].forEach(s => { k.g('head', G.tube([[s * u(.04), u(.08), 0], [s * u(.07), u(.13), -u(.01)], [s * u(.08), u(.2), -u(.02)], [s * u(.11), u(.25), -u(.02)]], u(.007), 12, 5, .3), P.mint, 1.9); k.g('head', G.tube([[s * u(.07), u(.14), -u(.01)], [s * u(.11), u(.16), 0], [s * u(.14), u(.2), u(.01)]], u(.005), 8, 4, .3), P.mint, 1.9); k.g('head', G.tube([[s * u(.08), u(.2), -u(.02)], [s * u(.06), u(.24), -u(.02)], [s * u(.06), u(.28), -u(.03)]], u(.004), 8, 4, .3), P.core, 2.2); [[.11, .25], [.14, .2], [.06, .28]].forEach(([x, y]) => k.g('head', G.sph(u(.009), 6, 5), P.core, 3, [s * u(x), u(y), -u(.02)])); });
     ['L', 'R'].forEach((S, j) => { const s = j ? -1 : 1; k.b('u' + S, G.sph(u(.038), 10, 8), P.iv, [s * u(.01), 0, 0]); k.b('u' + S, G.cyl(u(.03), u(.05), u(.16), 10), P.iv, [0, -u(.08), 0]); k.b('f' + S, G.cyl(u(.04), u(.07), u(.13), 10, true), P.iv, [0, -u(.065), 0]); k.b('h' + S, G.sph(u(.02), 8, 6), P.skin, [0, -u(.01), 0]); });
-    k.bone('orbit', 'chest', 0, u(.02), u(.05)); [0, 1, 2].forEach(i => { const a = i / 3 * TAU; k.g('orbit', G.oct(u(.022)), i ? P.mint : P.core, 3, [Math.cos(a) * u(.2), Math.sin(a * 2) * u(.03), Math.sin(a) * u(.2)], [0, a, 0], [.7, 1.3, .7]); }); k.spin('orbit', 'y', 1.4);
+    // four spore-prism orbs (faceted pale-cyan crystals, the sheet's arc above the shoulders and hands), each on its own bone so they orbit, converge and whirl independently of the body
+    [0, 1, 2, 3].forEach(i => { const nm = 'orb' + i, a = i / 4 * TAU; k.bone(nm, 'hips', Math.cos(a) * u(.3), u(.3) + (i & 2 ? u(.05) : -u(.05)), Math.sin(a) * u(.3)); k.g(nm, G.ico(u(.045)), P.mint, 1.5, 0, [.5, .3, 0]); k.spin(nm, 'y', i % 2 ? 1.6 : -1.3); k.halo(nm, [0, 0, 0], P.core, u(.12)); });
     k.ref('blade', 'hR', [0, -u(.02), 0], [0, 0, -PI / 2], u(.06)); k.ref('tip', 'hR', [0, -u(.05), u(.03)]);
   } };
   /* WHITE KING · Chronos Regent: cyber-monastic vestments, a floating astrolabe halo, a cosmic staff crowned with a star */
@@ -753,7 +754,7 @@
     tp.lim = A.limits ? Object.keys(A.limits).map(n => ({ i: ix(n), r: A.limits[n] })).filter(l => l.i >= 0) : null;
     tp.I = {}; ['hips', 'spine', 'chest', 'neck', 'head', 'uL', 'uR', 'fL', 'fR', 'tL', 'tR', 'kL', 'kR', 'aL', 'aR'].forEach(n => { tp.I[n] = ix(n); });
     tp.chains = tp.meta.chains.map(c => Object.assign({}, c, { idx: c.names.map(ix) })); tp.spin = tp.meta.spin.map(s => ({ i: ix(s.name), axis: s.axis, speed: s.speed }));
-    tp.orb = A.orbs ? { i: A.orbs.bones.map(ix), r: A.orbs.r, y: A.orbs.y, w: A.orbs.w } : null;      // independent orbiting orbs (Black Bishop): positioned each frame by update()
+    tp.orb = A.orbs ? { i: A.orbs.bones.map(ix), r: A.orbs.r, y: A.orbs.y, w: A.orbs.w, dy: A.orbs.dy } : null;      // independent orbiting orbs (Black Bishop): positioned each frame by update()
     tp.mite = []; if (A.loco === 'skitter') ['1', '2', '3'].forEach((n, li) => ['L', 'R'].forEach((S, si) => tp.mite.push({ a: ix('lg' + n + S), b: ix('lk' + n + S), ph: (li + si) % 2 ? PI : 0, s: si ? -1 : 1 })));
     tp.kitHalos = tp.halos; tp.halos = TOTEM ? [] : tp.halos; if (TOTEM) tp.geo = totemGeo(tp);
     if (GLB[key]) { let gg = null; try { gg = fromGLB(GLB[key], tp); } catch (e) { console.warn('[VG.CX] GLB unusable, procedural fallback for', key, e); } if (gg) { if (tp.geo.b) tp.geo.b.dispose(); if (tp.geo.g) tp.geo.g.dispose(); tp.geo = gg; tp.glb = true; tp.prop = tp.kept; tp.halos = tp.kitHalos; tp.anim = convertClips(ANIM[key], GLB[key], tp); if (A.glbPoses) tp.P = buildP(merge(table, A.glbPoses)); } }      // a sculpted model is already modelled in its stance: its own pose deltas replace the procedural rig's
@@ -1037,19 +1038,22 @@
         const vz = a.vz || 0, vx = a.vx || 0;
         for (let c = 0; c < tp.chains.length; c++) { const C = tp.chains[c], n = C.idx.length; for (let i = 0; i < n; i++) { const b = bones[C.idx[i]], f = (i + 1) / n; b.rotation.x += (vz * C.drag + sp * C.drag * .6) * f * (C.rx > 1.5 ? -1 : 1) + Math.sin(t * C.freq - i * .9 + st.ph) * C.amp * f * .5 + (_w[3] * .25 - _w[2] * .15) * f; b.rotation.z += (-vx * C.drag * .6 + (C.sway ? Math.sin(t * C.freq * .7 - i * .7 + st.ph) * C.sway * f : 0)) * (C.side || 1); } }
         for (let s = 0; s < tp.spin.length; s++) { const S = tp.spin[s]; bones[S.i].rotation[S.axis] += t * S.speed * (1 + act * 1.5); }
-        // the orbs: two bodies on a tilted ring round the chest. cWind pulls them in and speeds them up; cOrb (0..1, tweened by the strike) flies them out along the facing axis to a.orbReach / a.orbY,
-        // swinging wide on the way so they converge on the victim from both sides. Hips space: +z is forward, y up (hips sit at root.y + hips.y).
+        // the orbs (2 on the Black Bishop, 4 on the White): bodies on a tilted ring round the chest. cWind pulls them in and speeds them up; cOrb (0..1, tweened by the strike) flies them out along the facing axis to
+        // a.orbReach / a.orbY, swinging wide on the way so they converge from every side. a.orbSwirl (0..1) turns the convergence into a tight fast whirl about that point (the White Bishop's singularity).
+        // Hips space: +z is forward, y up (hips sit at root.y + hips.y).
         if (tp.orb) {
-          const O = tp.orb, ck = a.cOrb || 0, wd = _w[2], ww = O.w * (1 + 2.2 * wd), rr = O.r * H * (1 - .4 * wd), hy = root.position.y + bones[0].position.y;
-          for (let n = 0; n < 2; n++) {
-            const ang = (st.orbA = (st.orbA || 0) + (n ? 0 : dt * ww)) + n * PI, sd = n ? -1 : 1;
-            let x = Math.cos(ang) * rr, y = O.y * H + Math.sin(t * 1.3 + n * 2.1 + st.ph) * .025 * H + Math.sin(ang) * .06 * H, z = Math.sin(ang) * rr * .85;
-            if (ck > 0) { const ty = (a.orbY || H * .55) - hy, arc = Math.sin(ck * PI) * .32 * H; x = x + (sd * .05 * H - x) * ck + sd * arc; y += (ty - y) * ck; z += ((a.orbReach || 2) - z) * ck; }
+          const O = tp.orb, no = O.i.length, ck = a.cOrb || 0, sw = a.orbSwirl || 0, wd = _w[2], ww = O.w * (1 + 2.2 * wd), rr = O.r * H * (1 - .4 * wd), hy = root.position.y + bones[0].position.y;
+          st.orbA = (st.orbA || 0) + dt * ww; st.orbS = (st.orbS || 0) + dt * (7 + 9 * sw);
+          for (let n = 0; n < no; n++) {
+            const ang = st.orbA + n * TAU / no, sd = n % 2 ? -1 : 1, hi = no > 2 ? (n & 2 ? 1 : -1) : 0;
+            let x = Math.cos(ang) * rr, y = O.y * H + Math.sin(t * 1.3 + n * 2.1 + st.ph) * .025 * H + Math.sin(ang) * .06 * H + hi * (O.dy || 0) * H, z = Math.sin(ang) * rr * .85;
+            if (ck > 0) {
+              const ty = (a.orbY || H * .55) - hy, arc = Math.sin(ck * PI) * .32 * H, sa = st.orbS + n * TAU / no, rs = .07 * H * sw;
+              x += (sd * .05 * H * (1 - sw) + Math.cos(sa) * rs - x) * ck + sd * arc; y += (ty + Math.sin(sa) * rs - y) * ck + hi * arc * .5; z += ((a.orbReach || 2) + Math.sin(sa) * rs * .8 - z) * ck;
+            }
             bones[O.i[n]].position.set(x, y, z);
           }
         }
-        // the core flare: idle shimmer + whatever the choreography pushes through a.glowK
-        if (core) { const k = 1 + (a.glowK || 0) * 1.6 + .08 * Math.sin(t * 3.1 + st.ph); if (Math.abs(k - glowK) > .01) { glowK = k; glow.color.setScalar(k); } hst.k = k; }
       },
       anchor(name) {
         const v = new T.Vector3(); root.updateMatrixWorld(true);

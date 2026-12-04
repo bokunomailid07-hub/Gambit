@@ -19,7 +19,7 @@
   const BEATS = {
     'white:pawn':   { travel: 'walk',    kind: 'bolt',        reach: 2.4, antic: .5,  dash: .22, hs: 70,  diss: .95, call: ['Spore-locked.', 'Pulse delivered.', 'Seeded.'] },
     'white:knight': { travel: 'leap',    kind: 'twin',        reach: .9,  antic: .45, dash: .26, hs: 95,  diss: 1.0, call: ['Phase cut.', 'Already behind you.', 'Too slow.'] },
-    'white:bishop': { travel: 'hover',   kind: 'beam',        reach: 3.2, antic: .65, dash: .42, hs: 80,  diss: 1.2, call: ['Return to the mycelium.', 'Rooted.', 'The spores remember.'] },
+    'white:bishop': { travel: 'hover',   kind: 'vortex',      reach: 3.4, antic: .65, dash: .42, hs: 90,  diss: 1.3, call: ['Return to the mycelium.', 'Rooted.', 'The spores remember.'] },
     'white:rook':   { travel: 'stomp',   kind: 'slam',        reach: 1.0, antic: .7,  dash: .3,  hs: 110, diss: 1.0, call: ['Gravity wins.', 'Hold the line.', 'Crushed to stardust.'] },
     'white:queen':  { travel: 'glide',   kind: 'glaive',      reach: 1.05, antic: .6, dash: .3,  hs: 100, diss: 1.15, call: ['By the light of a new star.', 'Supernova.', 'Kneel to the dawn.'] },
     'white:king':   { travel: 'walk',    kind: 'chrono',      reach: 2.6, antic: .7,  dash: .4,  hs: 110, diss: 1.2, call: ['Your time is spent.', 'Rewound to nothing.', 'The clock stops.'] },
@@ -53,7 +53,7 @@
   const colFx = (c, fn) => { const o = S.fxCol; S.fxCol = c; try { return fn(); } finally { S.fxCol = o; } };
   const body = (V, f = .56) => V.pos.clone().add(v3(0, V.ch.hSq * f, 0));
   const adj = (A, P, back) => { const d = P.clone().sub(A.pos).setY(0), L = d.length(); return L < 1e-4 ? A.pos.clone() : A.pos.clone().addScaledVector(d.normalize(), Math.max(0, L - back)); };
-  const CH = ['cReady', 'cWind', 'cStrike', 'cCast', 'cHit', 'cAlt', 'glowK', 'hover', 'cOrb'];
+  const CH = ['cReady', 'cWind', 'cStrike', 'cCast', 'cHit', 'cAlt', 'glowK', 'hover', 'cOrb', 'orbSwirl'];
   const reset = A => { CH.forEach(k => { A[k] = 0; }); A.zx = 0; if (A.ch && A.ch.group) A.ch.group.rotation.set(0, 0, 0); };
   // tween several actor channels from their current values to targets (keys resolved once, nothing allocated per frame)
   function chan(A, tgt, dur, e) { const ks = Object.keys(tgt), f = ks.map(k => A[k] || 0), to = ks.map(k => tgt[k]); return tween(dur, p => { for (let i = 0; i < ks.length; i++) A[ks[i]] = f[i] + (to[i] - f[i]) * p; }, e || ease.io); }
@@ -137,6 +137,19 @@
       await chan(A, { cOrb: 1 }, .34, ease.i);
       colFx(COL[A.team][0], () => { X.arcs(A.ch.anchor('chest'), q, A.team, .35); X.scorch(V.pos, A.team, .7, 1.0); });
       chan(A, { cOrb: 0 }, .9, ease.io);
+    },
+    // the White Bishop's four spore-prisms break orbit, converge in mid-air into one whirling singularity and pull the victim in on a tightening spiral (Uzumaki); the strike resolves when it reaches the core
+    async vortex(A, V) {
+      const dx = V.pos.x - A.pos.x, dz = V.pos.z - A.pos.z, d = Math.hypot(dx, dz) || 1, gz = Math.max(.9, d * .6), gx = A.pos.x + dx / d * gz, gzz = A.pos.z + dz / d * gz, q = body(V, .55), team = A.team;
+      A.orbReach = gz; A.orbY = q.y; snd('charge', .7); await chan(A, { cWind: 0, cCast: 1 }, .16, ease.i);
+      await chan(A, { cOrb: 1 }, .42, ease.io); snd('chrono', .9); _c.set(gx, q.y, gzz);
+      colFx(COL[team][1], () => { X.flash(_c, team, 1.1, .3); X.ring(_c, team, 1.4, .1, .6, .08); });
+      const sw = chan(A, { orbSwirl: 1 }, .3, ease.o), r0 = Math.hypot(V.pos.x - gx, V.pos.z - gzz), th0 = Math.atan2(V.pos.z - gzz, V.pos.x - gx), y0 = V.yaw || 0; let lastR = -1;
+      await tween(.95, (p, raw) => {
+        const e = ease.io(p), r = r0 * (1 - .96 * e), th = th0 + e * PI * 3.6; V.pos.x = gx + Math.cos(th) * r; V.pos.z = gzz + Math.sin(th) * r; V.zx = .28 * e; V.yaw = y0 + e * PI * 7; V.yawT = V.yaw; if (V.ch.group) V.ch.group.scale.setScalar(1 - .45 * e);
+        const k = Math.floor(raw * 6); if (k !== lastR) { lastR = k; colFx(COL[team][k % 2], () => X.ring(_c, team, 1.1 - .8 * e, .05, .32, .05)); if (pool()) { pool().emit(_c, EMO[team]); } }
+      }, ease.lin); await sw;
+      V.zx = .28; chan(A, { cOrb: 0, orbSwirl: 0 }, 1.0, ease.io);
     },
     async chrono(A, V) { await chan(A, { cWind: 0, cStrike: 1, cCast: .5 }, .16, ease.i); snd('chrono', 1); const q = body(V, .5); colFx(COL[A.team][1], () => { X.ring(V.pos, A.team, 1.4, .2, .45, .08); X.ring(V.pos, A.team, 1.8, .3, .5, .05, true); }); await wait(.2); colFx(COL[A.team][0], () => X.beam(tipOf(A), q, A.team, .35, .1)); },
     async singularity(A, V) { snd('heavy', .6); const q = body(V, .5), p0 = V.pos.clone(), c = A.ch.anchor('tip'); colFx(COL[A.team][1], () => X.arcs(c, q, A.team, .4)); await Promise.all([chan(A, { cWind: 0, cStrike: 1 }, .2, ease.i), tween(.2, p => { V.pos.x = lerp(p0.x, (p0.x + A.pos.x) / 2, p * .25); V.pos.z = lerp(p0.z, (p0.z + A.pos.z) / 2, p * .25); })]); snd('heavy', 1); colFx(COL[A.team][0], () => X.ring(V.pos, A.team, .2, 2.0, .6, .12)); },
