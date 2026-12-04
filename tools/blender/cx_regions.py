@@ -211,6 +211,37 @@ def bishop(cen, nrm, part, P=None, mirrored=True):
     return mirror(cen, lab) if mirrored else lab
 
 
+def oracle(cen, nrm, part, P=None, mirrored=True):
+    """Mycelial Oracle (white bishop) zones. Same frame as strider(); body H = 1.68, 1.8 with the antlers. Alabaster plate (ARM) on pauldrons, bodice and belt; CLOTH (soft, pale mint-ivory) for the hood, sleeves and robe; SUIT
+    (pale grey-teal skin, set by suitCol) on the neck, the forearms and the hands; EMI, kept thin and dim, for the almond eyes, the three gems (brow, chest, belt) and a few pale-cyan vein lines on the bodice, the robe's front panel
+    and the hood. Measured on the front view: 1 px = 2.1 mm."""
+    p = dict(EYE_Z=1.546, EYE_AXC=.034, EYE_L=.032, EYE_T=.009, EYE_SL=.5, VEIN_W=.0042)
+    if P: p.update(P)
+    z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]; nu = nrm[:, 2]
+    lab = np.full(len(cen), ARM, np.int8)
+    is_ = (lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])) if np.asarray(part).dtype.kind in 'iu' else (lambda *ns: np.isin(part, ns))
+    lab[is_('cape')] = CLOTH
+    lab[is_('hips', 't', 'k', 'a') & (z < .90)] = CLOTH                                                                    # the robe skirt
+    lab[is_('u') & (z < 1.30) & (ax < .27)] = CLOTH                                                                         # the wide sleeves hanging from the shoulders
+    lab[is_('neck')] = SUIT; lab[is_('f', 'h') & (z > 1.12)] = SUIT                                                         # bare neck, forearms and hands (above the elbow line; the sleeve and tendrils hang below it)
+    lab[is_('u', 'f', 'h') & (z < 1.12) & (ax > .17)] = CLOTH                                                               # sleeves and trailing tendrils
+    head = is_('head'); lab[head & (z < 1.60) & (nf > -.2)] = CLOTH                                                         # the hood (the face stays plate-coloured: the mask reads as carved bone)
+    u = ax - p['EYE_AXC']; half = p['EYE_T'] * np.sqrt(np.clip(1 - (u / p['EYE_L']) ** 2, 0, 1)) + .001
+    lab[head & (nf > .25) & (np.abs(u) < p['EYE_L']) & (np.abs(z - (p['EYE_Z'] + p['EYE_SL'] * u)) < half)] = EMI           # almond eyes, the outer end raised
+    for gx, gz, rx, rz in ORACLE_GEMS: lab[(((ax - gx) / rx) ** 2 + ((z - gz) / rz) ** 2 < 1) & (nf > .1)] = EMI
+    seg = lambda x0, z0, x1, z1, w: (lambda dx, dz, L2: np.hypot(ax - (x0 + dx * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1)), z - (z0 + dz * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1))) < w)(x1 - x0, z1 - z0, (x1 - x0) ** 2 + (z1 - z0) ** 2)
+    vein = np.zeros(len(cen), bool); W = p['VEIN_W']; front = nf > .2; tor = is_('chest', 'spine', 'hips')
+    vein |= tor & seg(.035, 1.10, .045, 1.22, W) & front; vein |= tor & seg(.07, 1.08, .085, 1.20, W) & front              # bodice filigree
+    vein |= is_('hips', 't', 'k', 'cape') & front & seg(.05, .86, .06, .40, W * 1.2); vein |= is_('hips', 't', 'k', 'cape') & front & seg(.085, .80, .105, .32, W * 1.2)      # robe panel lines
+    vein |= head & front & seg(.03, 1.50, .045, 1.40, W)                                                                    # hood trim beside the face
+    lab[vein & ~(head & (z > 1.56))] = EMI
+    return mirror(cen, lab) if mirrored else lab
+
+
+# Mycelial Oracle gems (|x|, z, half width, half height): brow, chest, belt
+ORACLE_GEMS = ((0.0, 1.600, .011, .016), (0.0, 1.280, .016, .022), (0.0, .968, .016, .020))
+
+
 def queen_grooves(cen, nrm, part, W=.0016):
     """Subtle panel-line seams (the bake's B channel) as clean symmetric lines: coverage 0..1 per point, lines 2 W wide (about 3 mm). Hand-placed on the chest, pauldrons, hips and leg armour."""
     z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]

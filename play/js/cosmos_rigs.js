@@ -626,9 +626,10 @@
     k.ref('blade', 'hR', [0, -u(.06), 0], [0, 0, -PI / 2], u(.08)); k.ref('tip', 'hR', [0, -u(.1), 0]);
   } };
   /* WHITE BISHOP · Mycelial Oracle: a levitating botanist in flowing robes, branching bioluminescent antlers, spore-prism orbs orbiting the hands */
-  ARCH['white:bishop'] = { H: 1.5, style: 'caster', loco: 'hover', hoverH: .115, hoverAmp: .024, sway: .018, keep: ['orb0', 'orb1', 'orb2', 'orb3'], orbs: { bones: ['orb0', 'orb1', 'orb2', 'orb3'], r: .3, y: .3, dy: .05, w: .9 }, build(k) {
-    const u = k.u, P = k.P, o = { leg: .5, th: .22, sh: .22, hipW: .05, shW: .105, ua: .16, fa: .15, sp: .08, ch: .12, nk: .14, hd: .05 };
+  ARCH['white:bishop'] = { H: 1.68, style: 'caster', loco: 'hover', rimS: .6, suitCol: '#a9c3c0', kcol: { 2: '#c4d3cd' }, hoverH: .115, hoverAmp: .024, sway: .018, keep: ['orb0', 'orb1', 'orb2', 'orb3'], orbs: { bones: ['orb0', 'orb1', 'orb2', 'orb3'], r: .2, y: .37, dy: .05, w: .8, zk: .6 }, build(k) {
+    const u = k.u, P = k.P, o = { leg: .536, th: .24, sh: .24, hipW: .05, shW: .118, shY: .093, ua: .127, fa: .095, sp: .08, ch: .087, nk: .131, hd: .06 };      // fitted to the sheet (full height 1.8 with the antlers): hips .90 m, shoulder (.20, 1.34), elbow (.22, 1.12), wrist (.34, 1.23)
     humanoid(k, o);
+    ['L', 'R'].forEach(S => { const s = S === 'L' ? 1 : -1; k.by['u' + S].rotation.set(0, 0, s * .11); k.by['f' + S].rotation.set(0, 0, s * 2.18); k.by['h' + S].rotation.set(0, 0, s * .47); });      // the sculpt's raised-hand stance is the REST pose: sleeves hang from the elbows, forearms rise, hands open beside the head
     ['L', 'R'].forEach(S => { limb(k, 't' + S, u(.22), u(.045), u(.035), P.suit); limb(k, 'k' + S, u(.2), u(.033), u(.026), P.suit); k.b('a' + S, G.cone(u(.03), u(.06), 8), P.iv, [0, -u(.02), u(.02)], [PI / 2, 0, 0]); });
     k.b('hips', G.lathe([[u(.07), u(.05)], [u(.1), u(-.1)], [u(.15), u(-.3)], [u(.19), u(-.45)], [u(.16), u(-.47)]], 20), P.iv, 0, 0, [1, 1, .85]);
     k.g('hips', G.tor(u(.185), u(.006), 4, 32), P.mint, 2, [0, -u(.44), 0], [PI / 2, 0, 0], [1, .85, 1]); k.b('hips', G.lathe([[u(.06), u(.05)], [u(.09), u(-.1)], [u(.13), u(-.3)], [u(.165), u(-.43)]], 20), P.suit, [0, 0, u(.015)], 0, [1.02, 1, .9]);
@@ -637,10 +638,19 @@
     k.g('chest', G.sph(u(.015), 10, 8), P.core, 3, [0, u(.08), u(.06)]); k.b('chest', G.tor(u(.09), u(.02), 6, 20), P.suit, [0, u(.13), 0], [PI / 2, 0, 0], [1, .85, 1]);
     k.b('head', G.sph(u(.05), 14, 12), P.skin, [0, u(.045), u(.004)], 0, [.85, 1, .92]); k.b('head', G.sph(u(.062), 14, 10, 0, TAU, 0, PI * .62), P.suit, [0, u(.045), -u(.01)]); k.g('head', G.box(u(.05), u(.008), u(.008)), P.core, 2.8, [0, u(.05), u(.045)]);
     [1, -1].forEach(s => { k.g('head', G.tube([[s * u(.04), u(.08), 0], [s * u(.07), u(.13), -u(.01)], [s * u(.08), u(.2), -u(.02)], [s * u(.11), u(.25), -u(.02)]], u(.007), 12, 5, .3), P.mint, 1.9); k.g('head', G.tube([[s * u(.07), u(.14), -u(.01)], [s * u(.11), u(.16), 0], [s * u(.14), u(.2), u(.01)]], u(.005), 8, 4, .3), P.mint, 1.9); k.g('head', G.tube([[s * u(.08), u(.2), -u(.02)], [s * u(.06), u(.24), -u(.02)], [s * u(.06), u(.28), -u(.03)]], u(.004), 8, 4, .3), P.core, 2.2); [[.11, .25], [.14, .2], [.06, .28]].forEach(([x, y]) => k.g('head', G.sph(u(.009), 6, 5), P.core, 3, [s * u(x), u(y), -u(.02)])); });
-    ['L', 'R'].forEach((S, j) => { const s = j ? -1 : 1; k.b('u' + S, G.sph(u(.038), 10, 8), P.iv, [s * u(.01), 0, 0]); k.b('u' + S, G.cyl(u(.03), u(.05), u(.16), 10), P.iv, [0, -u(.08), 0]); k.b('f' + S, G.cyl(u(.04), u(.07), u(.13), 10, true), P.iv, [0, -u(.065), 0]); k.b('h' + S, G.sph(u(.02), 8, 6), P.skin, [0, -u(.01), 0]); });
+    ['L', 'R'].forEach((S, j) => { const s = j ? -1 : 1; k.b('u' + S, G.sph(u(.038), 10, 8), P.iv, [s * u(.01), 0, 0]); k.b('u' + S, G.cyl(u(.03), u(.05), u(.127), 10), P.iv, [0, -u(.064), 0]); k.b('f' + S, G.cyl(u(.03), u(.05), u(.095), 10, true), P.iv, [0, -u(.048), 0]); k.b('h' + S, G.sph(u(.02), 8, 6), P.skin, [0, -u(.01), 0]); });
+    clothChain(k, 'cape', 'chest', 4, [0, u(.13), -u(.05)], u(.14), (nm, i) => { k.b(nm, G.panel(u(.2 + i * .035), u(.15), u(.01), .55 + i * .1), P.iv, [0, -u(.07), 0]); if (i === 3) for (let j = 0; j < 4; j++) k.b(nm, G.cone(u(.03), u(.12), 3), P.iv, [u(-.08 + j * .055), -u(.17), 0], [PI, 0, 0], [1, 1, .15]); }, { amp: .15, drag: .45, rx: .08, bend: .05 });      // the robe's trailing hem (also takes the sculpt's sleeve and skirt weights)
     // four spore-prism orbs (faceted pale-cyan crystals, the sheet's arc above the shoulders and hands), each on its own bone so they orbit, converge and whirl independently of the body
-    [0, 1, 2, 3].forEach(i => { const nm = 'orb' + i, a = i / 4 * TAU; k.bone(nm, 'hips', Math.cos(a) * u(.3), u(.3) + (i & 2 ? u(.05) : -u(.05)), Math.sin(a) * u(.3)); k.g(nm, G.ico(u(.045)), P.mint, 1.5, 0, [.5, .3, 0]); k.spin(nm, 'y', i % 2 ? 1.6 : -1.3); k.halo(nm, [0, 0, 0], P.core, u(.12)); });
+    [0, 1, 2, 3].forEach(i => { const nm = 'orb' + i, a = i / 4 * TAU; k.bone(nm, 'hips', Math.cos(a) * u(.21), u(.37) + (i & 2 ? u(.05) : -u(.05)), Math.sin(a) * u(.21)); k.g(nm, G.ico(u(.03)), P.mint, 1.0, 0, [.5, .3, 0]); k.spin(nm, 'y', i % 2 ? 1.6 : -1.3); k.halo(nm, [0, 0, 0], P.core, u(.07)); });
     k.ref('blade', 'hR', [0, -u(.02), 0], [0, 0, -PI / 2], u(.06)); k.ref('tip', 'hR', [0, -u(.05), u(.03)]);
+  }, poses: {
+    idle: {},
+    ready: { uL: [-.2, 0, .05], uR: [-.2, 0, -.05], fL: [-.15, 0, -.1], fR: [-.15, 0, .1], chest: [-.04, 0, 0], head: [-.08, 0, 0] },
+    wind: { uL: [-.45, 0, .45], uR: [-.45, 0, -.45], fL: [0, 0, -.25], fR: [0, 0, .25], chest: [-.18, 0, 0], spine: [-.06, 0, 0], head: [-.25, 0, 0] },
+    strike: { uL: [-.9, 0, -.1], uR: [-.9, 0, .1], fL: [-.3, 0, -.9], fR: [-.3, 0, .9], chest: [.2, 0, 0], spine: [.08, 0, 0], head: [.05, 0, 0] },
+    cast: { uL: [-.65, 0, .3], uR: [-.65, 0, -.3], fL: [-.4, 0, -.3], fR: [-.4, 0, .3], head: [-.25, 0, 0], chest: [-.08, 0, 0] },
+    alt: { uL: [-.4, 0, .15], uR: [-.4, 0, -.15] },
+    hit: { spine: [-.18, 0, 0], chest: [-.32, 0, .08], neck: [-.12, 0, 0], head: [-.32, .2, 0], uL: [-.3, 0, .3], uR: [-.3, 0, -.3], fL: [-.5, 0, 0], fR: [-.5, 0, 0] }
   } };
   /* WHITE KING · Chronos Regent: cyber-monastic vestments, a floating astrolabe halo, a cosmic staff crowned with a star */
   ARCH['white:king'] = { H: 1.72, style: 'polearm', loco: 'walk', build(k) {
@@ -754,7 +764,7 @@
     tp.lim = A.limits ? Object.keys(A.limits).map(n => ({ i: ix(n), r: A.limits[n] })).filter(l => l.i >= 0) : null;
     tp.I = {}; ['hips', 'spine', 'chest', 'neck', 'head', 'uL', 'uR', 'fL', 'fR', 'tL', 'tR', 'kL', 'kR', 'aL', 'aR'].forEach(n => { tp.I[n] = ix(n); });
     tp.chains = tp.meta.chains.map(c => Object.assign({}, c, { idx: c.names.map(ix) })); tp.spin = tp.meta.spin.map(s => ({ i: ix(s.name), axis: s.axis, speed: s.speed }));
-    tp.orb = A.orbs ? { i: A.orbs.bones.map(ix), r: A.orbs.r, y: A.orbs.y, w: A.orbs.w, dy: A.orbs.dy } : null;      // independent orbiting orbs (Black Bishop): positioned each frame by update()
+    tp.orb = A.orbs ? { i: A.orbs.bones.map(ix), r: A.orbs.r, y: A.orbs.y, w: A.orbs.w, dy: A.orbs.dy, zk: A.orbs.zk } : null;      // independent orbiting orbs (Black Bishop): positioned each frame by update()
     tp.mite = []; if (A.loco === 'skitter') ['1', '2', '3'].forEach((n, li) => ['L', 'R'].forEach((S, si) => tp.mite.push({ a: ix('lg' + n + S), b: ix('lk' + n + S), ph: (li + si) % 2 ? PI : 0, s: si ? -1 : 1 })));
     tp.kitHalos = tp.halos; tp.halos = TOTEM ? [] : tp.halos; if (TOTEM) tp.geo = totemGeo(tp);
     if (GLB[key]) { let gg = null; try { gg = fromGLB(GLB[key], tp); } catch (e) { console.warn('[VG.CX] GLB unusable, procedural fallback for', key, e); } if (gg) { if (tp.geo.b) tp.geo.b.dispose(); if (tp.geo.g) tp.geo.g.dispose(); tp.geo = gg; tp.glb = true; tp.prop = tp.kept; tp.halos = tp.kitHalos; tp.anim = convertClips(ANIM[key], GLB[key], tp); if (A.glbPoses) tp.P = buildP(merge(table, A.glbPoses)); } }      // a sculpted model is already modelled in its stance: its own pose deltas replace the procedural rig's
@@ -1046,7 +1056,7 @@
           st.orbA = (st.orbA || 0) + dt * ww; st.orbS = (st.orbS || 0) + dt * (7 + 9 * sw);
           for (let n = 0; n < no; n++) {
             const ang = st.orbA + n * TAU / no, sd = n % 2 ? -1 : 1, hi = no > 2 ? (n & 2 ? 1 : -1) : 0;
-            let x = Math.cos(ang) * rr, y = O.y * H + Math.sin(t * 1.3 + n * 2.1 + st.ph) * .025 * H + Math.sin(ang) * .06 * H + hi * (O.dy || 0) * H, z = Math.sin(ang) * rr * .85;
+            let x = Math.cos(ang) * rr, y = O.y * H + Math.sin(t * 1.3 + n * 2.1 + st.ph) * .025 * H + Math.sin(ang) * .06 * H + hi * (O.dy || 0) * H, z = Math.sin(ang) * rr * (O.zk || .85);
             if (ck > 0) {
               const ty = (a.orbY || H * .55) - hy, arc = Math.sin(ck * PI) * .32 * H, sa = st.orbS + n * TAU / no, rs = .07 * H * sw;
               x += (sd * .05 * H * (1 - sw) + Math.cos(sa) * rs - x) * ck + sd * arc; y += (ty + Math.sin(sa) * rs - y) * ck + hi * arc * .5; z += ((a.orbReach || 2) + Math.sin(sa) * rs * .8 - z) * ck;
