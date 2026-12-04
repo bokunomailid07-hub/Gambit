@@ -72,7 +72,7 @@
     + ' diffuseColor.rgb *= mix(vec3(1.0), uCxTint, cxA); diffuseColor.rgb = mix(diffuseColor.rgb, uCxSuit, cxM.r * cxA); diffuseColor.rgb *= 1.0 - cxM.b * 0.7 * cxA; diffuseColor.rgb *= 1.0 - cxM.g * 0.85;'
     + ' totalEmissiveRadiance += uCxGlow * cxM.g * 1.25; }';
   const MASKU = {};
-  const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core) }, uCxTint: { value: team === 'white' ? new T.Color(.86, 1.0, 1.1) : new T.Color(.5, .46, .58) }, uCxGlint: { value: team === 'white' ? 1 : .35 } }); };
+  const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(tex && tex.userData.suit || PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core) }, uCxTint: { value: team === 'white' ? new T.Color(.86, 1.0, 1.1) : new T.Color(.5, .46, .58) }, uCxGlint: { value: team === 'white' ? 1 : .35 } }); };
   function bodyMat(team, diss, mask) {
     const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp(team), side: T.DoubleSide }); m.name = 'cx_body';   // double sided: a sculpted .glb has seams where a limb separates from the body (hand / thigh); the inside of the shell must not read as a hole
     m.onBeforeCompile = sh => {
@@ -327,7 +327,7 @@
 
   /* ----- WHITE QUEEN · Nova Sovereign (sheet 1): star-forged valkyrie in ivory plate, winged helm with a cyan visor, mint hair, crystal shoulder wings, heeled sabatons,
           a collapsible solar-ribbon glaive (bronze haft, gold + cyan spiral ribbon, a long cyan leaf blade) ----- */
-  ARCH['white:queen'] = { H: 1.62, style: 'polearm', loco: 'glide', keep: ['wR'],                    // keep: the glaive stays procedural when the sculpt (which has no weapon) loads
+  ARCH['white:queen'] = { H: 1.62, style: 'polearm', loco: 'glide', keep: ['wR'], kcol: { 2: '#9fe6d6' }, suitCol: '#3a5966',                    // kcol: the cloth kind (her hair) is icy mint, not the shared white-mint. keep: the glaive stays procedural when the sculpt (which has no weapon) loads
     // the sculpt holds her right forearm out in front, fist raised round the glaive's haft: that pose is the REST pose, so her idle arms are no delta at all and every move is a delta from it
     poses: { idle: { uR: [0, 0, 0], fR: [0, 0, 0], wR: [0, 0, 0], uL: [0, 0, 0], fL: [-.04, 0, 0] } },
     build(k) {
@@ -375,16 +375,19 @@
       limb(k, 'f' + S, u(.13), u(.024), u(.029), P.iv); strip(k, 'f' + S, u(.006), u(.08), P.core, 1.8, [s * u(.02), -u(.07), u(.012)]);
       k.b('h' + S, G.box(u(.034), u(.045), u(.022)), P.suitD, [0, -u(.02), 0]); k.b('h' + S, G.box(u(.012), u(.03), u(.014)), P.suitD, [s * u(.02), -u(.015), u(.012)], [0, 0, s * .4]);
     });
-    // the solar-ribbon glaive
+    // the solar-ribbon glaive: scaled to .83 and slid down its own axis so the grip sits ~42% up the shaft (tip about 2.17 m above the board, 1.95 m long overall); the glow keys are a notch lower
+    const gs = .83, gsh = .19, mv = p => p ? [p[0] * gs, p[1] * gs - gsh, p[2] * gs] : [0, -gsh, 0];
+    const Wb = (geo, col, p, r, sc) => { geo.scale(gs, gs, gs); return k.b('wR', geo, col, mv(p), r, sc); }, Wg = (geo, col, gk, p, r, sc) => { geo.scale(gs, gs, gs); return k.g('wR', geo, col, gk * .88, mv(p), r, sc); };
+    const Wr = (nm, p, r, len) => k.ref(nm, 'wR', mv(p), r, len ? len * gs : len), Wh = (p, col, size) => k.halo('wR', mv(p), col, size * gs);
     k.bone('wR', 'hR', 0, -u(.025), u(.005)); k.by.wR.quaternion.setFromEuler(k.by.fR.rotation).invert();       // the haft stays vertical whatever the forearm does at rest
-    k.b('wR', G.cyl(u(.009), u(.009), u(1.12), 8), P.bronze, [0, u(.12), 0]);
-    k.b('wR', G.helix(u(.013), u(.18), 3, u(.0035)), P.gold, [0, u(.46), 0]); k.g('wR', G.helix(u(.016), u(.2), 2.5, u(.004)), P.core, 2.2, [0, u(.44), 0]);
-    k.b('wR', G.cyl(u(.018), u(.012), u(.035), 8), P.gold, [0, u(.66), 0]); k.g('wR', G.oct(u(.016)), P.core, 3, [0, u(.69), 0], 0, [1, 1.5, 1]);
-    k.g('wR', G.blade([[0, 0], [u(.03), u(.06)], [u(.028), u(.17)], [u(.008), u(.3)], [-u(.012), u(.22)], [-u(.026), u(.1)], [-u(.014), u(.03)]], u(.008)), P.core, 2.4, [0, u(.69), 0]);
-    k.g('wR', G.blade([[0, 0], [u(.012), u(.05)], [u(.008), u(.15)], [-u(.004), u(.24)], [-u(.01), u(.1)]], u(.01)), P.mint, 3.2, [0, u(.71), u(.001)]);
-    k.g('wR', G.tube([[u(.02), u(.62), 0], [u(.05), u(.72), u(.01)], [u(.02), u(.84), 0], [u(.04), u(.92), 0]], u(.004), 12, 4, .4), P.gold, 1.6);
-    k.b('wR', G.cone(u(.01), u(.06), 6), P.gold, [0, -u(.47), 0], [PI, 0, 0]); k.g('wR', G.oct(u(.008)), P.core, 2.6, [0, -u(.44), 0], 0, [1, 1.6, 1]);
-    k.ref('blade', 'wR', [0, u(.69), 0], [0, 0, PI / 2], u(.3)); k.ref('tip', 'wR', [0, u(.98), 0]); k.halo('wR', [0, u(.98), 0], P.core, u(.16));
+    Wb(G.cyl(u(.009), u(.009), u(1.12), 8), P.bronze, [0, u(.12), 0]);
+    Wb(G.helix(u(.013), u(.18), 3, u(.0035)), P.gold, [0, u(.46), 0]); Wg(G.helix(u(.016), u(.2), 2.5, u(.004)), P.core, 2.2, [0, u(.44), 0]);
+    Wb(G.cyl(u(.018), u(.012), u(.035), 8), P.gold, [0, u(.66), 0]); Wg(G.oct(u(.016)), P.core, 3, [0, u(.69), 0], 0, [1, 1.5, 1]);
+    Wg(G.blade([[0, 0], [u(.03), u(.06)], [u(.028), u(.17)], [u(.008), u(.3)], [-u(.012), u(.22)], [-u(.026), u(.1)], [-u(.014), u(.03)]], u(.008)), P.core, 2.4, [0, u(.69), 0]);
+    Wg(G.blade([[0, 0], [u(.012), u(.05)], [u(.008), u(.15)], [-u(.004), u(.24)], [-u(.01), u(.1)]], u(.01)), P.mint, 3.2, [0, u(.71), u(.001)]);
+    Wg(G.tube([[u(.02), u(.62), 0], [u(.05), u(.72), u(.01)], [u(.02), u(.84), 0], [u(.04), u(.92), 0]], u(.004), 12, 4, .4), P.gold, 1.6);
+    Wb(G.cone(u(.01), u(.06), 6), P.gold, [0, -u(.47), 0], [PI, 0, 0]); Wg(G.oct(u(.008)), P.core, 2.6, [0, -u(.44), 0], 0, [1, 1.6, 1]);
+    Wr('blade', [0, u(.69), 0], [0, 0, PI / 2], u(.3)); Wr('tip', [0, u(.98), 0]); Wh([0, u(.98), 0], P.core, u(.16));
   } };
 
   /* ----- BLACK QUEEN · Eclipse Empress (sheet 2): six-armed obsidian monarch, horned crown + halo ring, magenta-veined chitin, spiked pauldrons,
@@ -929,7 +932,7 @@
       const glowy = (mt.emissive && (mt.emissive.r + mt.emissive.g + mt.emissive.b) > .3) || /glow|core|emis/i.test((mt.name || '') + ' ' + (o.name || ''));
       const g = o.geometry.clone(); g.applyMatrix4(new T.Matrix4().multiplyMatrices(norm, o.matrixWorld));
       const n = g.attributes.position.count, col = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), vc = g.attributes.color;
-      const snm = (mt.name || '') + ' ' + (o.name || ''), kind = glowy ? 0 : slotKind(snm), base = slotColor(tm, mt, glowy, snm, kind);
+      const snm = (mt.name || '') + ' ' + (o.name || ''), kind = glowy ? 0 : slotKind(snm), base = kind > 0 && tp.A.kcol && tp.A.kcol[kind] ? new T.Color(tp.A.kcol[kind]) : slotColor(tm, mt, glowy, snm, kind);   // per-archetype kind colour (the Queen's mint hair; the shared cloth colour stays the Strider's)
       const skin = o.isSkinnedMesh && o.skeleton && g.attributes.skinIndex ? o.skeleton.bones.map(b => { let q = b; while (q) { const i = names.indexOf(canon(q.name)); if (i >= 0) return i; q = q.parent && q.parent.isBone ? q.parent : null; } return 0; }) : null;
       for (let v = 0; v < n; v++) {
         col[v * 3] = base.r * (vc ? vc.getX(v) : 1); col[v * 3 + 1] = base.g * (vc ? vc.getY(v) : 1); col[v * 3 + 2] = base.b * (vc ? vc.getZ(v) : 1);
@@ -945,7 +948,7 @@
     if (!out.b.length) { out.g.forEach(g => g.dispose()); return null; }
     const res = {}; ['b', 'g'].forEach(k => { if (!out[k].length) return; const m = BGU.mergeBufferGeometries(out[k], false); out[k].forEach(g => g.dispose()); m.computeBoundingSphere(); m.boundingSphere.radius *= 1.6; m.computeBoundingBox(); res[k] = m; });
     if (mask) {                                                  // the loader tags a base-colour map as sRGB; the mask is data: read it linearly, clamped, with mipmaps (the gutters in the file keep the mips clean)
-      mask.encoding = T.LinearEncoding; mask.wrapS = mask.wrapT = T.ClampToEdgeWrapping; mask.generateMipmaps = true; mask.minFilter = T.LinearMipmapLinearFilter; mask.magFilter = T.LinearFilter; mask.anisotropy = 4; mask.needsUpdate = true; res.mask = mask;
+      mask.encoding = T.LinearEncoding; mask.wrapS = mask.wrapT = T.ClampToEdgeWrapping; mask.generateMipmaps = true; mask.minFilter = T.LinearMipmapLinearFilter; mask.magFilter = T.LinearFilter; mask.anisotropy = 4; mask.needsUpdate = true; res.mask = mask; if (tp.A.suitCol) mask.userData.suit = tp.A.suitCol;      // per-archetype under-suit colour (the Queen's lighter slate)
     }
     return res;
   }

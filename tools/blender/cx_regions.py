@@ -122,18 +122,45 @@ def stalker(cen, nrm, part, P=None, mirrored=True):
 
 
 def queen(cen, nrm, part, P=None, mirrored=True):
-    """Nova Sovereign (white queen) zones. Same frame as strider(); H = 1.62. Ivory armour everywhere, SUIT for the neck, CLOTH for the hair chain (the front locks are added from the art's mint
-    colour in cx_pipeline), EMI for the visor band. The cyan gems and line-work are not placed here: the bake takes them from the turnaround art."""
-    p = dict(VIS_Z=1.447, VIS_H=.011, VIS_AX=.055)
+    """Nova Sovereign (white queen) zones. Same frame as strider(); H = 1.62. Ivory armour everywhere, with dark SUIT bands where the sheet shows the under-suit (neck, inner arms and elbows, midriff,
+    hip flex, inner thighs and knees), CLOTH for the hair chain (the front locks are added from the art's mint colour in cx_pipeline) and EMI for the visor band and hand-placed gems (GEMS).
+    Everything is a function of |x|, height, part and normal, so both sides match; the bake evaluates it per texel with mirrored=False (her right forearm is raised, so a mirrored copy of the left arm would not fit)."""
+    p = dict(VIS_Z=1.447, VIS_H=.011, VIS_AX=.055, ELBOW=(.17, 0.0, 1.03), ELBOW_R=.05)
     if P: p.update(P)
-    z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]
+    z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]; nb = nrm[:, 1]; sg = np.where(cen[:, 0] >= 0, 1, -1); ni = -nrm[:, 0] * sg
     lab = np.full(len(cen), ARM, np.int8)
     is_ = (lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])) if np.asarray(part).dtype.kind in 'iu' else (lambda *ns: np.isin(part, ns))
-    lab[is_('neck')] = SUIT; lab[is_('hair')] = CLOTH
+    lab[is_('neck')] = SUIT
+    lab[is_('u', 'f') & (ni > .5) & (z < 1.2)] = SUIT                                                                       # inner side of the arms
+    ex, ey, ez = p['ELBOW']; lab[is_('u', 'f') & ((ax - ex) ** 2 + (cen[:, 1] - ey) ** 2 + (z - ez) ** 2 < p['ELBOW_R'] ** 2)] = SUIT      # elbow joint
+    lab[is_('spine', 'chest', 'hips') & (z > 1.04) & (z < 1.10) & (ax < .12)] = SUIT                                           # midriff flex band
+    lab[is_('hips', 't') & (np.abs(z - .835) < .014) & (ax < .12)] = SUIT                                                      # hip flex band
+    lab[is_('t') & (ni > .5) & (z < .78)] = SUIT; lab[is_('k') & (ni > .5) & (z > .34)] = SUIT                                 # inner thigh, inner knee
+    lab[is_('t', 'k') & (nb > .45) & (np.abs(z - .50) < .035)] = SUIT                                                           # back of the knee
+    lab[is_('hair')] = CLOTH
     lab[is_('head') & (nf > .30) & (ax < p['VIS_AX']) & (np.abs(z - p['VIS_Z']) < p['VIS_H'])] = EMI
     for gx, gz, rx, rz, fmin in GEMS:                                                  # the sheet's cyan gems and strips, placed by hand (the sculpt is too soft for the art projection to land on them)
         lab[(((ax - gx) / rx) ** 2 + ((z - gz) / rz) ** 2 < 1) & (nf > fmin) & ~is_('hair')] = EMI
     return mirror(cen, lab) if mirrored else lab
+
+
+def queen_grooves(cen, nrm, part, W=.0016):
+    """Subtle panel-line seams (the bake's B channel) as clean symmetric lines: coverage 0..1 per point, lines 2 W wide (about 3 mm). Hand-placed on the chest, pauldrons, hips and leg armour."""
+    z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]
+    is_ = (lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])) if np.asarray(part).dtype.kind in 'iu' else (lambda *ns: np.isin(part, ns))
+    ring = lambda z0: np.abs(z - z0) < W; vline = lambda x0: np.abs(ax - x0) < W
+    torso = is_('chest', 'spine'); g = np.zeros(len(z), bool)
+    g |= torso & (ax < W * 1.2) & (nf > .35) & (z > 1.12) & (z < 1.30)                                                 # sternum
+    g |= torso & ring(1.185) & (ax < .11) & (nf > .3)                                                                  # under the bust
+    g |= torso & ring(1.33) & (ax < .10)                                                                               # collar
+    g |= is_('u') & (ring(1.21) | ring(1.14) | (vline(.2) & (z > 1.12)))                                               # pauldron plates
+    g |= is_('hips', 't') & ring(.78) & (ax > .05)                                                                      # hip plate
+    g |= is_('t') & vline(.097) & (nf > .3) & (z > .52) & (z < .78)                                                     # thigh plate
+    g |= is_('t', 'k') & (ring(.60) | ring(.42))                                                                        # knee guard
+    g |= is_('k') & ((vline(.095) & (nf > .3) & (z > .18) & (z < .40)) | ring(.30))                                   # shin plate
+    g |= is_('a', 'k') & ring(.19)                                                                                      # ankle
+    g |= is_('head') & (ax < W * 1.2) & (nf > .1) & (z > 1.47)                                                           # helm crest
+    return g.astype(np.float32) * .8
 
 
 # (|x|, z, half width, half height, minimum front-facing normal): measured on the front view of the sheet (z = 1.62 x height fraction, x from the figure's midline)

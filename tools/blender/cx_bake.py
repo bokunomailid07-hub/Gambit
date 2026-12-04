@@ -70,7 +70,7 @@ PROFILES = {      # per-archetype bake rules: zone function, hue window / thresh
     'strider': dict(zones=RG.strider, hue=(.39, .56), sat=.32, val=.55, vein_zmax=1.25, trim_parts=('chest', 'spine', 'hips', 't', 'k', 'a'), groove=True),
     'stalker': dict(zones=RG.stalker, hue=(.72, .90), sat=.30, val=.50, vein_zmax=9.0, trim_parts=(), groove=False),
     # Nova Sovereign: cyan gems / line-work are saturated (hue .45-.55); the mint hair has the same hue at a lower saturation, so it is cut out by an opening (the gem rims are thin) and gets no glow
-    'queen': dict(zones=RG.queen, hue=(.43, .56), sat=.25, val=.50, vein_zmax=9.0, trim_parts=(), groove=False, vein_arm_only=True, no_art_glow=True, close=9, hair=dict(hue=(.44, .56), sat=(.12, .62), val=.5, open=5))}
+    'queen': dict(zones=RG.queen, hue=(.43, .56), sat=.25, val=.50, vein_zmax=9.0, trim_parts=(), groove=False, groove_fn=RG.queen_grooves, vein_arm_only=True, no_art_glow=True, close=9, hair=dict(hue=(.44, .56), sat=(.12, .62), val=.5, open=5))}
 
 
 class Art:
@@ -203,6 +203,11 @@ def bake(ob, me, views_dir, out_png, size=1024, log=print, part_of_group=RG.part
     gg = np.zeros((S, S), np.float32); gg[py, px] = glow; G = gg.reshape(size, 2, size, 2).mean((1, 3))
     G = np.clip(np.maximum.reduce([G, veing * .9, trimg * TRIM_K]), 0, 1)
     R = Rg * armg; B = np.clip(lng * armg * (1 - Rg) * (1 - G), 0, 1) * (1.0 if prof['groove'] else 0.0)
+    if prof.get('groove_fn'):                                                                                  # analytic panel lines, supersampled like the glow
+        gv = np.empty(len(px), np.float32)
+        for i in range(0, len(px), 600000): gv[i:i + 600000] = prof['groove_fn'](Pt[i:i + 600000], Nt[i:i + 600000], part[i:i + 600000])
+        gb = np.zeros((S, S), np.float32); gb[py, px] = gv; Bs = gb.reshape(size, 2, size, 2).mean((1, 3)) * 2.0       # x2: a 1 texel line at 2x supersampling would otherwise halve
+        B = np.clip(np.maximum(B, Bs * armg * (1 - Rg) * (1 - G)), 0, 1)
     R = np.where(valid, R, 0); G = np.where(valid | (G > 0), G, 0); B = np.where(valid, B, 0); valid |= (G > 0)
     out = np.stack([R, G, B], -1).astype(np.float32)
     # ---- gutters: grow the islands outwards so mip-mapping and bilinear taps never reach black
