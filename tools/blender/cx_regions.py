@@ -149,7 +149,7 @@ def empress(cen, nrm, part, P=None, mirrored=True):
     """Eclipse Empress (black queen) zones. Same frame as strider(); the sculpt is symmetric (one half mirrored in cx_pipeline), so the labels are a function of |x|, height, part and normal. Obsidian armour
     everywhere, RUBBER (matte) for the mantle, SUIT (deep violet) on the neck, the waist, the joints and the underside of the six arms, EMI for the eye slits and hand-placed gems (GEMS_E). The magenta vein work along
     the plates is taken from the turnaround art by the bake. H = 1.66 body, 1.9 with the horns."""
-    p = dict(EYE_Z=1.592, EYE_AXC=.052, EYE_L=.03, EYE_T=.0075, EYE_SL=.45, ELBOWS=((.37, 1.33), (.31, 1.17), (.30, 1.00)), ELBOW_R=.04)
+    p = dict(EYE_Z=1.592, EYE_AXC=.052, EYE_L=.03, EYE_T=.0075, EYE_SL=.45, ELBOWS=((.37, 1.33), (.31, 1.17), (.30, 1.00)), ELBOW_R=.04, VEIN_W=.0028)
     if P: p.update(P)
     z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]; nu = nrm[:, 2]
     lab = np.full(len(cen), ARM, np.int8)
@@ -163,6 +163,20 @@ def empress(cen, nrm, part, P=None, mirrored=True):
     head = is_('head'); u = ax - p['EYE_AXC']                                                                              # almond eye slits, the inner end lower, pointed at both ends
     half = p['EYE_T'] * np.sqrt(np.clip(1 - (u / p['EYE_L']) ** 2, 0, 1)) + .001
     lab[head & (nf > .25) & (np.abs(u) < p['EYE_L']) & (np.abs(z - (p['EYE_Z'] + p['EYE_SL'] * u)) < half)] = EMI
+    seg = lambda x0, z0, x1, z1, w: (lambda dx, dz, L2: np.hypot(ax - (x0 + dx * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1)), z - (z0 + dz * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1))) < w)(x1 - x0, z1 - z0, (x1 - x0) ** 2 + (z1 - z0) ** 2 + 1e-9)     # points within w of the segment (|x|, z)
+    vein = np.zeros(len(cen), bool); W = p['VEIN_W']; front = nf > .2; tor = is_('chest', 'spine', 'hips')
+    vein |= tor & (ax < W * .8) & (z > 1.10) & (z < 1.26) & front                                                            # sternum
+    for z0 in (1.265, 1.215): vein |= tor & seg(.0, z0 - .045, .085, z0, W) & front                                          # bust chevrons
+    for z0 in (1.09, 1.03, .97): vein |= tor & seg(.0, z0 - .04, .075, z0, W) & front                                        # abdomen chevrons
+    vein |= tor & seg(.10, 1.07, .13, .90, W) & front; vein |= tor & seg(.085, 1.28, .13, 1.34, W) & front                    # flank line, collar line
+    vein |= is_('u') & (seg(.22, 1.37, .30, 1.46, W) | seg(.25, 1.30, .36, 1.40, W))                                          # pauldron spikes' edges
+    vein |= is_('f') & (ax > .355) & (ax < .385) & (z > 1.40) & (z < 1.56) & front                                           # main forearm
+    vein |= is_('um', 'fm') & (np.abs(z - 1.21) < W) & front; vein |= is_('ul', 'fl') & (np.abs(z - 1.0) < W) & front          # middle / lower arm lines
+    thigh = is_('t', 'k', 'hips') & front
+    for x0 in (.07, .12): vein |= thigh & (np.abs(ax - x0) < W) & (z > .45) & (z < .80)                                       # thigh streaks down the robe's front
+    vein |= is_('k', 'a') & front & ((np.abs(ax - .06) < W) & (z > .12) & (z < .40))                                          # shin streak
+    vein |= head & (z > 1.72) & (ax > .045) & (-nrm[:, 0] * np.where(cen[:, 0] >= 0, 1, -1) > .35)                           # inner edge of the horns
+    lab[vein & ~is_('cape')] = EMI
     for gx, gz, rx, rz, fmin in GEMS_E: lab[(((ax - gx) / rx) ** 2 + ((z - gz) / rz) ** 2 < 1) & (nf > fmin) & ~is_('cape')] = EMI
     return mirror(cen, lab) if mirrored else lab
 
