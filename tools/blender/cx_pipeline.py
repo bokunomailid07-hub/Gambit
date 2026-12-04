@@ -154,9 +154,26 @@ else:
         for nm in ('front', 'left', 'back'):
             a = np.asarray(Image.open(os.path.join(VIEWS, nm + '.png')).convert('RGBA'), np.float32) / 255; al = a[..., 3] > .5
             ys, xs = np.where(al); ims[nm] = (a, xs.min(), xs.max(), ys.min(), ys.max())
+        NB = 160; zb = lambda z: np.clip(((z - vmin[2]) / (vmax[2] - vmin[2]) * (NB - 1)).astype(int), 0, NB - 1)
+        def smooth_ext(lo, hi):                # per-row [lo, hi] -> median over +-3 rows; empty rows borrow the nearest filled row
+            ok = np.isfinite(lo); idx = np.where(ok)[0]
+            lo = np.interp(np.arange(len(lo)), idx, lo[idx]); hi = np.interp(np.arange(len(hi)), idx, hi[idx]); k = np.ones(7) / 7
+            return np.convolve(np.pad(lo, 3, mode='edge'), k, 'valid'), np.convolve(np.pad(hi, 3, mode='edge'), k, 'valid')
+        mext = {}                              # mesh silhouette per z row, in each view's own horizontal coordinate
+        for nm, uv_ in (('front', V3[:, 0] - ctr[0]), ('back', -(V3[:, 0] - ctr[0])), ('left', V3[:, 1] - ctr[1])):
+            lo = np.full(NB, np.inf); hi = np.full(NB, -np.inf); np.minimum.at(lo, zb(V3[:, 2]), uv_); np.maximum.at(hi, zb(V3[:, 2]), uv_)
+            lo[~np.isfinite(lo)] = np.nan; mext[nm] = smooth_ext(lo, hi)
+        iext = {}                              # image silhouette per image row, resampled to the same NB z rows
+        for nm in ims:
+            a, x0, x1, y0, y1 = ims[nm]; lo = np.full(NB, np.nan); hi = np.full(NB, np.nan)
+            for r in range(NB):
+                y = int(round(y1 - (r + .5) / NB * (y1 - y0))); xs_ = np.where(a[max(y - 1, 0):y + 2, :, 3].max(0) > .5)[0]
+                if len(xs_): lo[r], hi[r] = xs_.min(), xs_.max()
+            iext[nm] = smooth_ext(lo, hi)
         def sample(nm, u_m, z_m):             # u_m: horizontal metres from the mesh centre (image right = +), z_m: metres above the feet
-            a, x0, x1, y0, y1 = ims[nm]; sc = (y1 - y0) / (vmax[2] - vmin[2]); cu = (x0 + x1) / 2
-            px = np.clip((cu + u_m * sc).astype(int), 0, a.shape[1] - 1); py = np.clip((y1 - (z_m - vmin[2]) * sc).astype(int), 0, a.shape[0] - 1)
+            a, x0, x1, y0, y1 = ims[nm]; r = zb(z_m); ml, mr = mext[nm]; il, ir = iext[nm]
+            t = (u_m - ml[r]) / np.maximum(mr[r] - ml[r], 1e-3); px = np.clip((il[r] + t * (ir[r] - il[r])).astype(int), 0, a.shape[1] - 1)
+            py = np.clip((y1 - (z_m - vmin[2]) / (vmax[2] - vmin[2]) * (y1 - y0)).astype(int), 0, a.shape[0] - 1)
             return a[py, px]
         cen = np.empty((nf, 3)); nrm = np.empty((nf, 3))
         for p in me.polygons: cen[p.index] = p.center; nrm[p.index] = p.normal
@@ -189,7 +206,7 @@ else:
         for p in me.polygons: cls[p.index] = mcls[p.material_index] if p.material_index < len(mcls) else 0
         log('no texture: classified by material colour', mcls)
     bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
-    for _ in range(2):                                         # majority filter over face neighbours: no speckle on the plate / suit borders
+    for _ in range(9):                                         # majority filter over face neighbours: no speckle on the plate / suit borders
         new = cls.copy()
         for f in bm.faces:
             nb = [cls[b.index] for e in f.edges for b in e.link_faces if b is not f]
