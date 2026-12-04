@@ -122,7 +122,7 @@ tw = ygrad((.70, {'hips': 1}), (.78, {'hips': .55, 'spine': .45}), (.92, {'spine
 add(torso.mesh(seg=14), SUIT, tw)
 
 # --- neck + head base
-neck = Body([(1.17, 0, -.004, .050, .048), (1.24, 0, -.006, .040, .040), (1.292, 0, -.004, .038, .040)])
+neck = Body([(1.17, 0, -.004, .054, .050), (1.24, 0, -.006, .044, .044), (1.292, 0, -.004, .042, .044)])
 add(neck.mesh(seg=10), SUIT, ygrad((1.17, {'chest': .5, 'neck': .5}), (1.23, {'neck': 1}), (1.29, {'head': .5, 'neck': .5})))
 
 # --- limb weight functions (shared by the dark base and the plates sitting on it)
@@ -151,8 +151,8 @@ pr = lambda s, a, b: (s * D(a), s * D(b))          # angle range mirrored for th
 BODY = {}
 for s in (1, -1):
     X = s * HX
-    th = Body([(.70, X, 0, .068, .072), (.62, X, .004, .064, .070), (.50, X, .002, .052, .060), (.40, X, 0, .043, .050), (.372, X, 0, .040, .045)], 2.1)
-    sh = Body([(.372, X, -.002, .040, .045), (.30, X, .004, .045, .055), (.18, X, .005, .040, .048), (.10, X, .002, .031, .038), (.06, X, 0, .028, .032)], 2.1)
+    th = Body([(.72, X, 0, .072, .076), (.66, X, .002, .069, .076), (.58, X, .004, .060, .070), (.49, X, .002, .049, .058), (.40, X, 0, .041, .048), (.372, X, 0, .038, .043)], 2.0)
+    sh = Body([(.372, X, -.002, .038, .043), (.31, X, -.004, .043, .054), (.24, X, -.006, .041, .054), (.14, X, 0, .033, .040), (.08, X, .002, .028, .034), (.06, X, 0, .027, .031)], 2.0)
     add(th.mesh(seg=12), SUIT, W_thigh(s)); add(sh.mesh(seg=12), SUIT, W_shin(s))
     XA = s * SX
     ua = Body([(1.17, XA, 0, .040, .040), (1.10, XA, 0, .041, .043), (1.02, XA, 0, .036, .038), (.945, XA, 0, .032, .034)], 2.1)
@@ -163,7 +163,7 @@ for s in (1, -1):
 # ============================================================================ torso armour
 for s in (1, -1):
     # pectoral plates (two big bevelled shells with an inward chevron), sternum ridge, ab plates
-    add(panel(torso, 0, 0, 1.050, 1.168, d=.014, nu=8, nv=6, bev=.28, taper=lambda v, s=s: (s * D(2 + 6 * v), s * D(84 - 22 * v)), sharp=True), ARM, ygrad((1.0, {'spine': .5, 'chest': .5}), (1.1, {'chest': 1})))
+    add(panel(torso, 0, 0, 1.050, 1.168, d=.014, nu=8, nv=6, bev=.18, taper=lambda v, s=s: (s * D(2 + 6 * v), s * D(84 - 22 * v)), sharp=True), ARM, ygrad((1.0, {'spine': .5, 'chest': .5}), (1.1, {'chest': 1})))
     add(panel(torso, 0, 0, .965, 1.045, d=.011, nu=5, nv=4, bev=.3, taper=lambda v, s=s: (s * D(6), s * D(44 - 12 * v))), ARM, ygrad((.94, {'spine': 1}), (1.04, {'chest': .6, 'spine': .4})))
     add(panel(torso, 0, 0, 1.12, 1.19, d=.012, nu=6, nv=4, bev=.3, taper=lambda v, s=s: (s * D(88), s * D(168))), ARM, rigid('chest'))      # back yoke plate (rear half)
     # lateral waist guard and hip plate (white) with a dark seam between
@@ -195,7 +195,9 @@ belt = Body([(.79, 0, 0, .092, .070), (.815, 0, 0, .097, .074), (.84, 0, 0, .090
 add(belt.mesh(seg=14), LEATHER, ygrad((.78, {'hips': 1}), (.85, {'hips': .5, 'spine': .5})))
 add(box((0, .815, .077), (.040, .032, .010), smooth=False), METAL, rigid('hips')); add(box((0, .815, .083), (.022, .016, .006), smooth=False), EMI, rigid('hips'))
 for xx in (-.05, .05): add(box((xx, .815, .074), (.012, .036, .004)), METAL, rigid('hips'))
-add(panel(torso, -D(58), D(58), .668, .792, d=.018, nu=8, nv=6, bev=.25, taper=lambda v: (-D(34 + 22 * (1 - v)), D(34 + 22 * (1 - v))), sharp=True), ARM, rigid('hips'))
+add(panel(torso, -D(50), D(50), .655, .792, d=.018, nu=8, nv=8, bev=.16, taper=lambda v: (-D(10 + 40 * v ** .8), D(10 + 40 * v ** .8)), sharp=True), ARM, rigid('hips'))      # V-front pelvis plate
+for s_ in (1, -1):
+    add(panel(torso, 0, 0, .675, .79, d=.014, nu=6, nv=5, bev=.16, taper=lambda v, s_=s_: (s_ * D(52), s_ * D(128 - 10 * v)), sharp=True), ARM, rigid('hips'))             # iliac flare
 add(ellipsoid((0, .775, .082), (.022, .016, .010), 8, 4), EMI, rigid('hips'))
 # back: shoulder-blade plates, spine ridge, lumbar plate
 for s in (1, -1):
@@ -256,8 +258,9 @@ for s in (1, -1):
 for s in (1, -1):
     X = s * HX; T = 'tL' if s > 0 else 'tR'; K = 'kL' if s > 0 else 'kR'; A = 'aL' if s > 0 else 'aR'
     th, sh = BODY[s]['th'], BODY[s]['sh']
-    add(panel(th, 0, 0, .43, .70, d=.010, nu=8, nv=9, bev=.2, taper=lambda v, s=s: (s * D(-48 + 18 * v), s * D(128 - 10 * v)), sharp=True), ARM, W_thigh(s))   # outer + front shell
+    add(panel(th, 0, 0, .43, .72, d=.011, nu=8, nv=10, bev=.12, taper=lambda v, s=s: (s * D(-48 + 18 * v), s * D(128 - 10 * v)), sharp=True), ARM, W_thigh(s))   # outer + front shell
     add(panel(th, 0, 0, .46, .68, d=.010, nu=4, nv=6, bev=.3, taper=lambda v, s=s: (s * D(-148), s * D(-92))), ARM, W_thigh(s))                           # inner-back sliver
+    add(panel(th, 0, 0, .60, .75, d=.016, nu=6, nv=6, bev=.14, taper=lambda v, s=s: (s * D(-30 + 20 * v), s * D(90 - 20 * v)), sharp=True), ARM, W_thigh(s))
     add(trace(th, [(s * D(112), .66), (s * D(118), .56), (s * D(112), .46)], r=.0024, off=.012), EMI, W_thigh(s))
     add(trace(th, [(s * D(24), .64), (s * D(30), .56), (s * D(22), .48)], r=.0021, off=.012), EMI, W_thigh(s))
     add(ellipsoid((X + s * .046, .600, .020), (.007, .020, .014), 8, 4), EMI, W_thigh(s))
@@ -267,7 +270,7 @@ for s in (1, -1):
     ring = Body([(.345, X, 0, .050, .052), (.372, X, -.002, .054, .054), (.40, X, 0, .050, .052)]); add(ring.mesh(seg=12), RUBBER, rigid(K))
     for yy in (.340, .404): add(Body([(yy - .004, X, 0, .052, .054), (yy + .004, X, 0, .053, .055)]).mesh(seg=12), METAL, rigid(K))
     # greave: plate over the shin, flares toward the ankle, calf plate behind, ankle band
-    add(panel(sh, 0, 0, .10, .345, d=.011, nu=8, nv=9, bev=.2, taper=lambda v, s=s: (s * D(-52 + 14 * v), s * D(104)), sharp=True), ARM, W_shin(s))
+    add(panel(sh, 0, 0, .10, .345, d=.012, nu=8, nv=10, bev=.12, taper=lambda v, s=s: (s * D(-52 + 14 * v), s * D(104)), sharp=True), ARM, W_shin(s))
     add(panel(sh, D(180 - 62), D(180 + 62), .17, .33, d=.014, nu=7, nv=6, bev=.25), ARM, rigid(K))
     add(trace(sh, [(s * D(96), .32), (s * D(100), .22), (s * D(94), .13)], r=.0024, off=.014), EMI, W_shin(s))
     add(trace(sh, [(s * D(8), .30), (s * D(12), .21), (s * D(5), .14)], r=.0021, off=.014), EMI, W_shin(s))
@@ -289,6 +292,9 @@ for s in (1, -1):
 # ============================================================================ head: helmet, faceplate, visor, fins, ear discs, scarf collar
 helm = Body([(1.262, 0, .014, .038, .050, 2.4), (1.285, 0, .010, .054, .066, 2.5), (1.315, 0, .004, .064, .078, 2.5), (1.352, 0, 0, .064, .082, 2.5), (1.382, 0, -.008, .052, .068, 2.4), (1.399, 0, -.012, .028, .038, 2.2)])
 add(helm.mesh(seg=18), ARM, rigid('head'))
+add(ellipsoid((0, 1.272, .040), (.030, .014, .026), 10, 5), ARM, rigid('head'))                                                                              # chin guard
+add(panel(helm, D(180 - 55), D(180 + 55), 1.262, 1.31, d=.010, nu=7, nv=4, bev=.2, sharp=True), ARM, rigid('head'))                                          # nape guard
+add(Body([(1.262, 0, .002, .047, .056), (1.272, 0, .002, .048, .058)]).mesh(seg=14), METAL, rigid('head'))                                                 # jaw trim ring
 face = Body([(1.27, 0, .016, .038, .050, 2.4), (1.30, 0, .012, .056, .068, 2.5), (1.33, 0, .008, .066, .080, 2.5), (1.352, 0, .004, .066, .084, 2.5)])
 add(panel(helm, -D(44), D(44), 1.287, 1.352, d=.0045, nu=8, nv=5, bev=.25, taper=lambda v: (-D(30 + 14 * v), D(30 + 14 * v))), SUIT, rigid('head'))         # dark faceplate
 add(trace(helm, [(-D(40), 1.338), (-D(24), 1.327), (-D(8), 1.319), (D(8), 1.319), (D(24), 1.327), (D(40), 1.338)], r=.0042, off=.0075, seg=5), EMI, rigid('head'))   # visor slit (shallow V)
