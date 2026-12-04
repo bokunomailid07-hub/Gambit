@@ -1,0 +1,95 @@
+"""Void Gambit - Theme 3: symmetric zone-based material slots for a sculpted humanoid (used by cx_pipeline.py --regions).
+
+A generated mesh (Hunyuan3D, Tripo, ...) carries no panel lines, so the armour / undersuit / glow / cloth / metal / rubber / leather split cannot be read off the sculpt. It is *painted* here from
+  - the body part each face belongs to (dominant skin-weight bone, side letter dropped), which gives a clean limb / torso / head segmentation that respects the geometry,
+  - the face's height and its distance from the midline (|x|),
+  - its normal: `inner` is the normal component pointing at the body's midline, so one rule serves both arms and both legs,
+and finally mirrored: the +x half is authoritative and every -x face takes the label of its mirrored partner, so the two sides are identical face for face.
+
+Coordinates are the pipeline's normalised Blender frame: x = the character's left, -y = front, z up, feet on z = 0, height = the rig's H (1.4 for the Theme 3 humanoids).
+Landmarks (from the game skeleton): hips .728, waist .84, chest 1.022, neck 1.218, head 1.288, shoulder 1.162, elbow .938, wrist .728, knee .371, ankle .063.
+"""
+import numpy as np
+
+ARM, SUIT, EMI, METAL, CLOTH, RUBBER, LEATHER = range(7)
+SLOTS = (('Armor_Mat', '#eae7e1', .55, None), ('Undersuit_Mat', '#1b2830', .75, None), ('Emissive_Energy_Mat', '#00f5d4', .4, '#00f5d4'),
+         ('Metal_Mat', '#b7c4cc', .30, None), ('Cloth_Mat', '#cfeee6', .85, None), ('Rubber_Mat', '#243942', .90, None), ('Leather_Mat', '#6b8288', .65, None))
+
+
+def part_names(bone):
+    """Skin-weight bone name -> body part: uL -> u, scfR_0 -> scf, chest -> chest."""
+    if bone.startswith('scf'): return 'scf'
+    return bone[:-1] if len(bone) == 2 and bone[-1] in 'LR' else bone
+
+
+PARTS = ('head', 'neck', 'scf', 'chest', 'spine', 'hips', 'u', 'f', 'h', 't', 'k', 'a')
+
+
+def strider(cen, nrm, part, P=None, mirrored=True):
+    """Phase Strider zones. cen / nrm: (n,3) face centres and normals; part: (n,) body-part strings. Returns int labels (n,). P overrides the tunables."""
+    p = dict(HEAD_Z=1.262, FIN_Z=1.335, FIN_AX=.074, JAW_Z0=1.256, JAW_Z=1.276, VIS_ZC=1.302, VIS_H=.0085, VIS_AX=.062, VIS_V=.015, COL_Z0=1.19, COL_Z1=1.262, COL_FRONT_Z=1.222, COL_R=.115, TRIM_Z=1.246,
+             ELB=(.905, .985), SHOULDER_Z=1.10, IN_T=.012, BACK_T=.022, BLADE_AX=.238, EDGE_AX=.262, HILT_Z=.80, HAND_Z=.74, SOLE_Z=.032, KNEE=(.30, .45))
+    if P: p.update(P)
+    z = cen[:, 2]; ax = np.abs(cen[:, 0]); sg = np.where(cen[:, 0] >= 0, 1, -1); ni = -nrm[:, 0] * sg; nf = -nrm[:, 1]; nb = nrm[:, 1]; nu = nrm[:, 2]
+    r = np.sqrt(cen[:, 0] ** 2 + (cen[:, 1] + .01) ** 2)
+
+    def dev(sel, bin_=.03):
+        """Per-face offset from the limb's own centre line (median over z bins of the selected faces): inward (toward the midline) and backward, both in metres. Position based, so the zone edges
+        are smooth lines instead of following the noise in the face normals."""
+        zi = np.clip((z / bin_).astype(int), 0, int(1.45 / bin_)); n = zi.max() + 1; ax_c = np.full(n, np.nan); y_c = np.full(n, np.nan)
+        for b in np.unique(zi[sel]): m = sel & (zi == b); ax_c[b] = np.median(ax[m]); y_c[b] = np.median(cen[m, 1])
+        ok = np.isfinite(ax_c); ii = np.where(ok)[0]; ax_c = np.interp(np.arange(n), ii, ax_c[ii]); y_c = np.interp(np.arange(n), ii, y_c[ii])
+        return ax_c[zi] - ax, cen[:, 1] - y_c[zi]
+    lab = np.full(len(cen), ARM, np.int8); is_ = lambda *ns: np.isin(part, ns)
+
+    # ---- torso: dark flex bands at the waist with a light centre plate, dark groin, armour elsewhere
+    waist = is_('spine') & (z < .985); lab[waist] = SUIT; lab[waist & (ax < .045) & (nf > .30)] = ARM
+    hips = is_('hips'); lab[hips & (z < .765) & (ax < .08)] = SUIT; lab[hips & (z < .86) & (z > .70) & (nb > .35) & (ax < .05)] = SUIT
+    # ---- legs: inner thigh and the back of the knee are suit; the boot sole is rubber
+    leg = is_('t', 'k')
+    tin, tback = dev(leg); lab[is_('t') & (tin > p['IN_T'])] = SUIT
+    lab[leg & (z > p['KNEE'][0]) & (z < p['KNEE'][1]) & (tback > p['BACK_T'])] = SUIT
+    sole = is_('a') & ((z < p['SOLE_Z']) | (nu < -.45)); lab[sole] = RUBBER
+    # ---- arms: pauldron armour, suit on the inner side and at the elbow, blade on the outside of the forearm, gloves
+    arm = is_('u', 'f', 'h')
+    ain, _ = dev(is_('u', 'f') & (ax < p['BLADE_AX']))
+    lab[is_('u') & (z < p['SHOULDER_Z']) & (ain > p['IN_T'])] = SUIT
+    lab[is_('f') & (ain > p['IN_T'])] = SUIT
+    lab[arm & (z > p['ELB'][0]) & (z < p['ELB'][1])] = SUIT
+    blade = is_('f', 'h') & (ax > p['BLADE_AX']) & (z < .93)
+    lab[blade] = ARM; lab[blade & (ax > p['EDGE_AX'])] = EMI; lab[blade & (z > p['HILT_Z'])] = METAL
+    lab[is_('h') & (z < p['HAND_Z']) & ~blade] = LEATHER
+    # ---- neck: cloth scarf collar with an energy trim on its upper rim, suit recess at the nape
+    col = (z > p['COL_Z0']) & (z < np.where(nf > .15, p['COL_FRONT_Z'], p['COL_Z1'])) & (r < p['COL_R']) & ~is_('u')       # at the front the collar stops under the chin
+    lab[col] = CLOTH; lab[col & (z > p['TRIM_Z'] - (p['COL_Z1'] - p['COL_FRONT_Z']) * (nf > .15)) & (nu > .20)] = EMI; lab[col & (nb > .30) & (ax < .035)] = SUIT
+    lab[is_('neck') & (z < p['COL_Z0'])] = SUIT
+    # ---- helmet: armour shell, metal fins and jaw, glowing V visor
+    head = z >= p['HEAD_Z']
+    lab[head] = ARM; lab[head & (z > p['FIN_Z']) & (ax > p['FIN_AX'])] = METAL; lab[head & (z > p['JAW_Z0']) & (z < p['JAW_Z']) & (nf > .25)] = METAL
+    vis = head & (nf > .30) & (ax < p['VIS_AX']) & (np.abs(z - (p['VIS_ZC'] + p['VIS_V'] * ax / p['VIS_AX'])) < p['VIS_H'])        # thin V slit: lowest at the centre line
+    lab[vis] = EMI
+    return mirror(cen, lab) if mirrored else lab
+
+
+def smooth(lab, adj, iters=4, groups=((ARM, SUIT), (LEATHER, ARM), (CLOTH, ARM), (CLOTH, SUIT))):
+    """Remove ragged spurs along the zone borders: a face flips to a neighbouring class when at least 2/3 of its neighbours in the same pair of classes are that class. Glow, metal and rubber are small
+    by design (visor, fins, blade edge, soles) and are never touched. adj: list of neighbour index lists (shared-edge faces)."""
+    lab = lab.copy()
+    for _ in range(iters):
+        new = lab.copy()
+        for i, nb in enumerate(adj):
+            for pair in groups:
+                if lab[i] not in pair: continue
+                c = [lab[j] for j in nb if lab[j] in pair]; other = pair[0] if lab[i] == pair[1] else pair[1]
+                if len(c) >= 2 and sum(1 for k in c if k == other) * 3 >= len(c) * 2: new[i] = other; break
+        lab = new
+    return lab
+
+
+def mirror(cen, lab):
+    """+x half is authoritative: each -x face copies the label of the +x face nearest to its mirror image; faces on the midline keep their own."""
+    src = np.where(cen[:, 0] > .004)[0]; dst = np.where(cen[:, 0] < -.004)[0]; out = lab.copy()
+    A = cen[src]; B = cen[dst] * np.array([-1, 1, 1])
+    for i in range(0, len(dst), 512):
+        d = ((B[i:i + 512, None, :] - A[None, :, :]) ** 2).sum(-1); out[dst[i:i + 512]] = lab[src[d.argmin(1)]]
+    return out

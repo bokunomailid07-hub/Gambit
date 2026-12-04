@@ -65,7 +65,7 @@
   const DISS_CUT = '\nfloat cxN = cxH(floor(vCxP * 26.0)) * .6 + cxH(floor(vCxP * 7.0)) * .4; float cxTh = mix(cxN, 1.0 - clamp(vCxP.y / uDH, 0.0, 1.0), .42); if (cxTh < uDiss * 1.08) discard; float cxE = (1.0 - smoothstep(0.0, .075, cxTh - uDiss * 1.08)) * step(.001, uDiss);';
   const INK_F = '\n{ float cxF = dot(normal, normalize(vViewPosition)); float cxL = 1.0 - smoothstep(0.1, 0.23, cxF); gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.012, 0.008, 0.03), cxL * uInkK); }';
   function bodyMat(team, diss) {
-    const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp(team) }); m.name = 'cx_body';
+    const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp(team), side: T.DoubleSide }); m.name = 'cx_body';   // double sided: a sculpted .glb has seams where a limb separates from the body (hand / thigh); the inside of the shell must not read as a hole
     m.onBeforeCompile = sh => {
       sh.uniforms.uRimCol = U.rim[team]; sh.uniforms.uRimK = U.rimK; sh.uniforms.uInkK = U.inkK;
       let f = sh.fragmentShader.replace('#include <gradientmap_pars_fragment>', GRAD_F).replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimK; uniform float uInkK;');

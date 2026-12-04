@@ -1,6 +1,6 @@
 """Void Gambit - Theme 3 production pipeline: raw image-to-3D mesh (.glb / .obj / .ply) -> game-ready rigged character.
 
-    python tools/blender/cx_pipeline.py RAW.glb OUT.glb   (bpy wheel)   or   blender -b --python tools/blender/cx_pipeline.py -- RAW.glb OUT.glb   (installed Blender) [--skel data/cx_skel_white_knight.json] [--tris 10000] [--preview DIR] [--rx DEG] [--rz DEG] [--weights auto|heat|prox] [--views DIR]
+    python tools/blender/cx_pipeline.py RAW.glb OUT.glb   (bpy wheel)   or   blender -b --python tools/blender/cx_pipeline.py -- RAW.glb OUT.glb   (installed Blender) [--skel data/cx_skel_white_knight.json] [--tris 10000] [--preview DIR] [--rx DEG] [--rz DEG] [--weights auto|heat|prox] [--views DIR] [--regions [--zone-passes N]] [--center-legs] [--min-island FRAC]
 
 SCENE MODE (a character modelled in an open Blender, e.g. through the Blender MCP): `--scene` makes the first argument the NAME of the mesh object in the current scene instead of a file; the file import,
 stray / decimate passes and the texture classification are skipped (the mesh keeps its own Armor_Mat / Undersuit_Mat / Emissive_Energy_Mat slots), and the live scene is used, not a fresh one:
@@ -13,16 +13,17 @@ import bpy, bmesh, math, os, sys, json
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cx_common import SRig, key_clip, export, preview, lin, B, V, rot3, PI
+import cx_regions as RG
 from mathutils import Vector, Matrix
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]      # under `blender -b --python cx_pipeline.py -- RAW OUT ...` the script's arguments come after --
 def opt(n, d=None): return argv[argv.index(n) + 1] if n in argv else d
-VAL = ('--skel', '--tris', '--preview', '--rx', '--rz', '--weights', '--views')                          # options that take a value; every other --flag is boolean
+VAL = ('--skel', '--tris', '--preview', '--rx', '--rz', '--weights', '--views', '--min-island', '--zone-passes')                          # options that take a value; every other --flag is boolean
 pos = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in VAL)]
 RAW, OUT = pos[0], pos[1]
 SKEL = opt('--skel', os.path.join(HERE, 'data', 'cx_skel_white_knight.json')); TRIS = int(opt('--tris', 10000)); PREV = opt('--preview'); WMODE = opt('--weights', 'auto')
-RX, RZ = float(opt('--rx', 0)), float(opt('--rz', 0)); SCENE = '--scene' in argv; VIEWS = opt('--views')   # --views DIR: front.png / left.png / back.png (RGBA cut-outs) to project colours from when the mesh has no texture (shape-only generators such as Hunyuan3D-2mv)
+RX, RZ = float(opt('--rx', 0)), float(opt('--rz', 0)); SCENE = '--scene' in argv; VIEWS = opt('--views'); REGIONS = '--regions' in argv; CENTER_LEGS = '--center-legs' in argv; MIN_ISLAND = float(opt('--min-island', .0008)); REGIONS_PASSES = int(opt('--zone-passes', 1))   # --min-island FRAC: islands smaller than FRAC of all faces are stray (a floating ring or orb is legitimate: lower it); --center-legs: centre x on the leg midline instead of the bounding box (blades or a cape skew the box); --regions: symmetric zone slots (cx_regions.py) instead of colour projection; --views DIR: front.png / left.png / back.png (RGBA cut-outs) to project colours from when the mesh has no texture (shape-only generators such as Hunyuan3D-2mv)
 
 
 def log(*a): print('[cx]', *a, flush=True)
@@ -74,7 +75,10 @@ if RX or RZ:
     ob.rotation_euler = (math.radians(RX), 0, math.radians(RZ)); bpy.ops.object.transform_apply(rotation=True)
 v, lo, hi = bbox(); s = H / (hi[2] - lo[2])
 me.transform(Matrix.Scale(s, 4)); v, lo, hi = bbox()
-me.transform(Matrix.Translation(Vector((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2])))); v, lo, hi = bbox()
+cx0 = (lo[0] + hi[0]) / 2
+if CENTER_LEGS:                                                  # generators centre the sculpt on its bounding box: wide blades / capes then push the body off the skeleton's midline
+    leg = v[(v[:, 2] > .10 * H) & (v[:, 2] < .32 * H)]; cx0 = (leg[:, 0].min() + leg[:, 0].max()) / 2; log('centring x on the leg midline, shift %.3f' % (cx0 - (lo[0] + hi[0]) / 2))
+me.transform(Matrix.Translation(Vector((-cx0, -(lo[1] + hi[1]) / 2, -lo[2])))); v, lo, hi = bbox()
 log('normalised: scale %.4f, size %s' % (s, np.round(hi - lo, 3)))
 
 # ------------------------------------------------------------------------------------------------ 3. weld, strays, holes, decimate
@@ -94,7 +98,7 @@ if not SCENE:
                     if b.index not in seen: seen.add(b.index); st.append(b)
         islands.append(isl)
     bm.faces.ensure_lookup_table()
-    tot = len(bm.faces); drop = [f for isl in islands if len(isl) < max(24, .0008 * tot) for f in isl]
+    tot = len(bm.faces); drop = [f for isl in islands if len(isl) < max(24, MIN_ISLAND * tot) for f in isl]
     bmesh.ops.delete(bm, geom=drop, context='FACES'); bmesh.ops.delete(bm, geom=[x for x in bm.verts if not x.link_faces], context='VERTS')
     log('islands', len(islands), '-> dropped', len(drop), 'stray faces')
     bm.to_mesh(me); bm.free(); me.update()
@@ -113,6 +117,115 @@ if not SCENE:
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free(); me.update()
     bm = bmesh.new(); bm.from_mesh(me)
     nm = sum(1 for e in bm.edges if not e.is_manifold); log('after decimate: %d tris, %d non-manifold edges' % (sum(len(f.verts) - 2 for f in bm.faces), nm)); bm.free()
+
+def heat_skin(o, a):
+    """Bone-heat skin `o` to armature `a` (ARMATURE_AUTO). Returns True when it ran."""
+    for x in scn.objects: x.select_set(False)
+    o.select_set(True); a.select_set(True); bpy.context.view_layer.objects.active = a
+    try: bpy.ops.object.parent_set(type='ARMATURE_AUTO'); return True
+    except Exception as e: log('heat weights raised', e); return False
+
+
+def dominant_parts(o):
+    """Per-face body part index (cx_regions.PARTS) from the dominant skin-weight bone of each vertex."""
+    names = [g.name for g in o.vertex_groups]; pm = [RG.part_names(n) for n in names]; d = o.data
+    dom = np.array([max(v.groups, key=lambda g: g.weight).group if v.groups else 0 for v in d.vertices])
+    return np.array([RG.PARTS.index(pm[np.bincount(dom[list(q.vertices)]).argmax()]) if pm[np.bincount(dom[list(q.vertices)]).argmax()] in RG.PARTS else 0 for q in d.polygons])
+
+
+def face_arrays(bm_, partv):
+    cen = np.array([f.calc_center_median()[:] for f in bm_.faces]); nrm = np.array([f.normal[:] for f in bm_.faces]); return cen, nrm, np.array([RG.PARTS[i] for i in partv])
+
+
+if REGIONS and not SCENE:
+    # Zone slots need a body-part map and fine faces along the zone edges. 1) a throw-away heat skin gives each face its body part; 2) faces that straddle a zone edge are split once (the visor patch twice),
+    # children keep the parent's part in material_index; 3) cx_regions labels the finer mesh (step 4); 4) the real skin is made on the final mesh (step 5).
+    col = scn.collection; rig = SRig(SKEL); arm = rig.armature(col)
+    dup = ob.copy(); dup.data = me.copy(); col.objects.link(dup); dup.parent = None
+    if heat_skin(dup, arm): part_f = dominant_parts(dup)
+    else: part_f = np.zeros(len(me.polygons), int)
+    bpy.data.objects.remove(dup, do_unlink=True)
+    bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
+    adj0 = [[b.index for e in f.edges for b in e.link_faces if b is not f] for f in bm.faces]
+    for _ in range(4):                                         # majority filter: smooth body-part borders (a heat skin leaves ragged ones where limbs touch)
+        nw = part_f.copy()
+        for i, nb in enumerate(adj0):
+            if nb: nw[i] = np.bincount([part_f[j] for j in nb] + [part_f[i]], minlength=len(RG.PARTS)).argmax()
+        part_f = nw
+    for f, pi in zip(bm.faces, part_f): f.material_index = int(pi)
+    # The sculpt fuses the hands to the thighs / hips (arms hang flush). Any pose that lifts an arm would stretch that bridge into a web, so cut the contact seam and cap the openings: each limb stays a closed shell.
+    FAMILY = {'u': 'arm', 'f': 'arm', 'h': 'arm', 't': 'leg', 'k': 'leg', 'a': 'leg', 'hips': 'hips'}
+    famf = np.array([1 if FAMILY.get(RG.PARTS[f.material_index]) == 'arm' else 2 if FAMILY.get(RG.PARTS[f.material_index]) in ('leg', 'hips') else 0 for f in bm.faces])
+    vf = {}
+    for f, fm in zip(bm.faces, famf):
+        for v in f.verts: vf.setdefault(v.index, set()).add(fm)
+    pinch = {i for i, fs_ in vf.items() if 1 in fs_ and 2 in fs_}
+    if pinch:                                                  # arm faces get their own copy of every vertex they share with a leg / pelvis face; the sculpt's fused contact patch becomes two shells
+        bm.verts.ensure_lookup_table(); bm2 = bmesh.new(); nv = [bm2.verts.new(v.co) for v in bm.verts]; cp = {i: bm2.verts.new(bm.verts[i].co) for i in pinch}; mi = []
+        for f, fm in zip(bm.faces, famf):
+            vs = [cp[v.index] if (fm == 1 and v.index in pinch) else nv[v.index] for v in f.verts]
+            try: nf_ = bm2.faces.new(vs); nf_.material_index = f.material_index
+            except ValueError: pass
+        bm.free(); bm = bm2; bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+        fam_of = lambda f: 1 if FAMILY.get(RG.PARTS[f.material_index]) == 'arm' else 2 if FAMILY.get(RG.PARTS[f.material_index]) in ('leg', 'hips') else 0
+        bnd = [e for e in bm.edges if e.is_boundary]; comps = []
+        for grp in (1, 0):                                     # arm-side loops, then everything else: they share no vertex, so no loop can bridge the two
+            left = {e for e in bnd if (fam_of(e.link_faces[0]) == 1) == (grp == 1)}
+            bdeg = {}
+            for e in left:
+                for v in e.verts: bdeg[v] = bdeg.get(v, 0) + 1
+            while left:
+                st = [left.pop()]; comp = list(st)
+                while st:
+                    e = st.pop()
+                    for v in e.verts:
+                        if bdeg[v] != 2: continue                  # a pinch vertex (4 boundary edges) separates the lobes of a figure-eight loop: each lobe closes on itself through it
+                        for e2 in v.link_edges:
+                            if e2 in left: left.discard(e2); st.append(e2); comp.append(e2)
+                comps.append(comp)
+        made = 0
+        def ordered(comp):                                     # walk a closed edge loop into an ordered vertex list (None when it is not a simple loop)
+            nxt = {}
+            for e in comp:
+                for v in e.verts: nxt.setdefault(v, []).append(e)
+            if any(len(x) != 2 for x in nxt.values()): return None
+            e0 = comp[0]; v0 = e0.verts[0]; seq = [v0]; v = e0.verts[1]; e = e0
+            while v is not v0 and len(seq) <= len(comp):
+                seq.append(v); e = [x for x in nxt[v] if x is not e][0]; v = e.other_vert(v)
+            return seq if len(seq) == len(comp) else None
+        for comp in comps:
+            seq = ordered(comp) if len(comp) >= 3 else None
+            if not seq:
+                if len(comp) >= 3:
+                    dg = {}
+                    for e in comp:
+                        for v in e.verts: dg[v] = dg.get(v, 0) + 1
+                    log('cap loop not simple:', len(comp), 'edges, vertex degree histogram', {k: list(dg.values()).count(k) for k in set(dg.values())})
+                continue
+            try:
+                f = bm.faces.new(seq); f.material_index = int(np.bincount([x.material_index for e in comp for x in e.link_faces if x is not f]).argmax())
+                bmesh.ops.poke(bm, faces=[f], offset=0.0); made += len(seq)          # fan to the loop centre: works for non-planar loops where a triangulation of the n-gon would fold over
+            except ValueError as ex: log('seam cap skipped for a loop of', len(comp), 'edges:', ex)
+        bm.faces.ensure_lookup_table(); bm.edges.ensure_lookup_table()
+        log('open boundary edges left after capping:', sum(1 for e in bm.edges if e.is_boundary))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.faces.ensure_lookup_table()
+        log('hand / thigh contact: duplicated', len(pinch), 'vertices; capped', len(comps), 'loops, sizes', sorted(len(c) for c in comps), '->', made, 'cap faces')
+    def split(sel_faces, cuts):
+        eds = list({e for f in sel_faces for e in f.edges})
+        if eds: bmesh.ops.subdivide_edges(bm, edges=eds, cuts=cuts, use_grid_fill=True)
+        bmesh.ops.triangulate(bm, faces=bm.faces[:]); bm.faces.ensure_lookup_table()
+    def virtual(bm_):                                          # 4 sub-triangle centres per triangle, same normal and part: where their labels differ the zone edge crosses the face
+        cs, ns, ps = [], [], []
+        for f in bm_.faces:
+            a_, b_, c_ = [v.co.copy() for v in f.verts]; m = ((a_ + b_) / 2, (b_ + c_) / 2, (c_ + a_) / 2)
+            for t in ((a_, m[0], m[2]), (b_, m[1], m[0]), (c_, m[2], m[1]), (m[0], m[1], m[2])): cs.append(((t[0] + t[1] + t[2]) / 3)[:]); ns.append(f.normal[:]); ps.append(RG.PARTS[f.material_index])
+        return np.array(cs), np.array(ns), np.array(ps)
+    for rnd in range(1 + (REGIONS_PASSES - 1)):
+        cs, ns, ps = virtual(bm); lv = RG.strider(cs, ns, ps, mirrored=False).reshape(-1, 4); strad = [f for f, row in zip(bm.faces, lv) if len(set(row)) > 1]
+        log('zone edge faces split (pass %d):' % (rnd + 1), len(strad), 'of', len(bm.faces)); split(strad, 1)
+    hz = [f for f in bm.faces if 1.284 < f.calc_center_median().z < 1.322 and f.normal.y < -.25 and abs(f.calc_center_median().x) < .07]
+    log('visor patch faces:', len(hz)); split(hz, 3)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free(); me.update(); log('zone mesh:', sum(len(q.vertices) - 2 for q in me.polygons), 'tris')
 for p in me.polygons: p.use_smooth = True
 wn = ob.modifiers.new('wn', 'WEIGHTED_NORMAL'); wn.keep_sharp = True; wn.weight = 50
 bpy.ops.object.modifier_apply(modifier='wn')
@@ -135,7 +248,20 @@ def classify(c):
 
 
 HAVE_SLOTS = SCENE and all(any(k in (m.name if m else '') for m in me.materials) for k in ('Armor', 'Undersuit', 'Emissive'))
-if HAVE_SLOTS: log('scene mode: keeping the mesh\'s own slots', [m.name for m in me.materials])
+if REGIONS and not SCENE:
+    bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
+    cen_, nrm_, part_ = face_arrays(bm, np.array([f.material_index for f in bm.faces]))
+    lab = RG.strider(cen_, nrm_, part_); adj = [[b.index for e in f.edges for b in e.link_faces if b is not f] for f in bm.faces]; bm.free()
+    lab = RG.smooth(lab, adj, 2)
+    me.materials.clear()
+    for nm_, hx_, ro_, em_ in RG.SLOTS:
+        m = bpy.data.materials.new(nm_); m.use_nodes = True; b = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'); c = lin(hx_)
+        b.inputs['Base Color'].default_value = (c[0], c[1], c[2], 1); b.inputs['Roughness'].default_value = ro_; b.inputs['Metallic'].default_value = 1.0 if nm_ == 'Metal_Mat' else 0.0
+        if em_: e = lin(em_); b.inputs['Emission Color'].default_value = (e[0], e[1], e[2], 1); b.inputs['Emission Strength'].default_value = 4.0
+        m.diffuse_color = (c[0], c[1], c[2], 1); m['hex'] = hx_; me.materials.append(m)
+    me.polygons.foreach_set('material_index', lab.astype(np.int32)); me.update()
+    log('zone faces per slot', {n[0].replace('_Mat', ''): int((lab == i).sum()) for i, n in enumerate(RG.SLOTS)})
+elif HAVE_SLOTS: log('scene mode: keeping the mesh\'s own slots', [m.name for m in me.materials])
 else:
     img = None
     for m in me.materials:
@@ -224,7 +350,8 @@ else:
     log('faces per slot', {n: int((cls == i).sum()) for i, n in enumerate(('Armor', 'Undersuit', 'Emissive'))})
 
 # ------------------------------------------------------------------------------------------------ 5. armature + skin weights
-col = scn.collection; rig = SRig(SKEL); arm = rig.armature(col)
+col = scn.collection
+if not (REGIONS and not SCENE): rig = SRig(SKEL); arm = rig.armature(col)             # regions mode built it earlier (for the part map)
 for o in scn.objects: o.select_set(False)
 ob.select_set(True); arm.select_set(True); bpy.context.view_layer.objects.active = arm
 bones_with = lambda: {g.name for g in ob.vertex_groups}
@@ -237,7 +364,13 @@ def weight_report():
 none, ngr = weight_report() if ob.vertex_groups else (len(me.vertices), 0)
 need = [b for b in rig.order if not b.startswith('scf')]; missing = [b for b in need if b not in bones_with()]
 log('heat weights: %d unweighted verts, %d groups, missing %s' % (none, ngr, missing))
-if WMODE == 'prox' or (WMODE == 'auto' and (none > 0.004 * len(me.vertices) or len(missing) > 3)):
+if none and WMODE != 'prox' and none <= .05 * len(me.vertices) and len(missing) <= 3:      # a few loose vertices (stray fragments): copy the weights of the nearest weighted vertex, keep the heat weights everywhere else
+    Pv = np.array([v.co[:] for v in me.vertices]); has = np.array([any(g.weight > 1e-3 for g in v.groups) for v in me.vertices]); gi = {g.index: g for g in ob.vertex_groups}
+    for i in np.where(~has)[0]:
+        j = np.where(has)[0][((Pv[has] - Pv[i]) ** 2).sum(1).argmin()]
+        for g in me.vertices[j].groups: gi[g.group].add([int(i)], g.weight, 'REPLACE')
+    log('filled', none, 'unweighted vertices from their nearest weighted neighbour'); none = 0
+if WMODE == 'prox' or (WMODE == 'auto' and (none > 0.05 * len(me.vertices) or len(missing) > 3)):
     log('using proximity weights')
     ob.parent = None
     for m_ in list(ob.modifiers): ob.modifiers.remove(m_)
@@ -258,6 +391,41 @@ if WMODE == 'prox' or (WMODE == 'auto' and (none > 0.004 * len(me.vertices) or l
             if ws[k] > .01: gmap[names[idx[i, k]]].add([i], float(ws[k]), 'REPLACE')
     md = ob.modifiers.new('Armature', 'ARMATURE'); md.object = arm
     bpy.context.view_layer.objects.active = ob; bpy.ops.object.mode_set(mode='OBJECT')
+def fix_weights():
+    """The helmet is one rigid shell and the collar is part of the shoulders: a heat skin splits the helmet between the neck and head bones (the chin would lag a head turn) and hangs the collar on the
+    scarf-chain bones (it would flutter loose). Everything above the neck is weighted fully to `head`, blended in over the neck; scarf-chain weights are folded into `neck` and the groups dropped."""
+    G = {g.name: g for g in ob.vertex_groups}
+    fam = lambda n: ('arm' + n[-1]) if len(n) == 2 and n[0] in 'ufh' and n[-1] in 'LR' else ('leg' + n[-1]) if len(n) == 2 and n[0] in 'tka' and n[-1] in 'LR' else None
+    gf = {g.index: fam(g.name) for g in ob.vertex_groups}
+    for v in me.vertices:                                      # a vertex on a limb may not follow the other side's limb, nor an arm follow a leg (heat bleeds across touching hands and thighs)
+        fs = [(g.weight, gf[g.group]) for g in v.groups if gf[g.group]]
+        if not fs: continue
+        mine = max(fs)[1]; bad = [g.group for g in v.groups if gf[g.group] and gf[g.group] != mine]
+        for gi in bad: ob.vertex_groups[gi].remove([v.index])
+    if 'head' in G and 'neck' in G:
+        zs = H / 1.4; z0, z1 = 1.215 * zs, 1.270 * zs; hi_, ni_ = G['head'].index, G['neck'].index
+        for v in me.vertices:
+            z = v.co.z
+            if z <= z0: continue
+            if z >= z1:
+                for g in list(v.groups):
+                    if g.group != hi_: ob.vertex_groups[g.group].remove([v.index])
+                G['head'].add([v.index], 1.0, 'REPLACE'); continue
+            wh = sum(g.weight for g in v.groups if g.group == hi_); wn = sum(g.weight for g in v.groups if g.group == ni_); T = wh + wn
+            if T <= 0: continue
+            t = (z - z0) / (z1 - z0); t = t * t * (3 - 2 * t); G['head'].add([v.index], T * t, 'REPLACE'); G['neck'].add([v.index], T * (1 - t), 'REPLACE')
+    if 'neck' in G:
+        sc_ = [g for g in ob.vertex_groups if g.name.startswith('scf')]
+        for v in me.vertices:
+            ws = sum(g.weight for g in v.groups if ob.vertex_groups[g.group].name.startswith('scf'))
+            if ws > 0:
+                wn = sum(g.weight for g in v.groups if g.group == G['neck'].index)
+                for g in sc_: 
+                    try: g.remove([v.index])
+                    except RuntimeError: pass
+                G['neck'].add([v.index], wn + ws, 'REPLACE')
+        for g in sc_: ob.vertex_groups.remove(g)
+if ob.vertex_groups: fix_weights()
 log('skin ok; groups', len(ob.vertex_groups))
 
 # ------------------------------------------------------------------------------------------------ 6. posed stress test (never exported) + idle clip + export
@@ -271,6 +439,9 @@ def pose_test(tag):
             for ax, ang in sets[pb.name]: R = rot3(ax, ang) @ R
             rest = pb.bone.matrix_local.to_3x3(); pb.rotation_quaternion = (rest.inverted() @ R @ rest).to_quaternion()
     bpy.context.view_layer.update()
+    ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()); m_ = ev.to_mesh(); P1 = np.array([v.co[:] for v in m_.vertices]); ev.to_mesh_clear(); P0 = np.array([v.co[:] for v in me.vertices])
+    E_ = np.array([e.vertices[:] for e in me.edges]); l0 = np.linalg.norm(P0[E_[:, 0]] - P0[E_[:, 1]], axis=1); r_ = np.where(l0 > .002, np.linalg.norm(P1[E_[:, 0]] - P1[E_[:, 1]], axis=1) / np.maximum(l0, 1e-5), 1.0)
+    wi = int(r_.argmax()); log('stress pose edge stretch: max x%.2f, p99.9 x%.2f, edges over x1.5: %d of %d, worst at z=%.2f x=%.2f' % (r_.max(), np.percentile(r_, 99.9), int((r_ > 1.5).sum()), len(r_), P0[E_[wi, 0], 2], P0[E_[wi, 0], 0]))
     preview(os.path.join(PREV, tag + '.png'), az=35, el=8, dist=4.4, res=(520, 760), samples=16)
     for pb in arm.pose.bones: pb.rotation_quaternion = (1, 0, 0, 0)
     bpy.ops.object.mode_set(mode='OBJECT')
