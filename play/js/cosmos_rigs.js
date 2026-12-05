@@ -703,20 +703,22 @@
     k.ref('blade', 'wR', [0, u(.6), 0], [0, 0, PI / 2], u(.15)); k.ref('tip', 'wR', [0, u(.72), 0]); k.halo('wR', [0, u(.72), 0], P.core, u(.16));
   } };
   /* BLACK PAWN · Void Mite: a four-eyed chitinous skitterer with plasma mandibles on six segmented legs */
-  ARCH['black:pawn'] = { H: .72, style: 'mite', loco: 'skitter', build(k) {
+  ARCH['black:pawn'] = { H: .78, style: 'mite', loco: 'skitter', build(k) {
     const u = k.u, P = k.P;
-    k.bone('hips', null, 0, u(.34), 0); k.bone('chest', 'hips', 0, u(.02), u(.12)); k.bone('head', 'chest', 0, u(.02), u(.12)); k.bone('jawL', 'head', u(.05), -u(.03), u(.08)); k.bone('jawR', 'head', -u(.05), -u(.03), u(.08));
+    // skeleton fitted to the sculpt (metres, +z forward, full height .78 with the dorsal spikes): abdomen / thorax / head along the spine, three leg pairs of three bones (root, knee, foot)
+    k.bone('hips', null, 0, .46, -.14); k.bone('chest', 'hips', 0, .03, .26); k.bone('head', 'chest', 0, -.06, .24); k.bone('jawL', 'head', .04, -.10, .14); k.bone('jawR', 'head', -.04, -.10, .14);
     k.b('hips', G.sph(u(.17), 14, 10), P.iv, [0, u(.02), -u(.06)], 0, [1, .75, 1.3]); for (let i = 0; i < 4; i++) k.b('hips', G.tor(u(.16 - i * .025), u(.02), 5, 16, PI), P.ivS, [0, u(.03), -u(.12 + i * .05)], [0, PI / 2, 0], [1, 1, .9]);
     for (let i = 0; i < 4; i++) k.g('hips', G.box(u(.12 - i * .02), u(.006), u(.006)), P.core, 2.2, [0, u(.135 - i * .01), -u(.08 - i * .06)]);
     k.b('chest', G.sph(u(.11), 12, 8), P.iv, [0, 0, 0], 0, [1, .8, 1]); k.g('chest', G.sph(u(.025), 8, 6), P.mint, 2.8, [0, u(.08), 0]);
     k.b('head', G.sph(u(.1), 12, 10), P.iv, [0, 0, u(.02)], 0, [1.05, .8, 1]); [[.04, .04], [-.04, .04], [.065, .0], [-.065, .0]].forEach(([x, y], i) => k.g('head', G.sph(u(i < 2 ? .022 : .016), 8, 6), P.core, 3.4, [u(x), u(y), u(.09)]));
     k.b('head', G.cone(u(.03), u(.08), 4), P.iv, [0, u(.07), -u(.01)], [-.5, 0, 0], [1.4, 1, .5]);
     [1, -1].forEach(s => { const S = s > 0 ? 'L' : 'R'; k.b('jaw' + S, G.tube([[0, 0, 0], [s * u(.03), -u(.02), u(.06)], [-s * u(.01), -u(.03), u(.12)]], u(.016), 8, 5, .2), P.iv); k.g('jaw' + S, G.tube([[0, -u(.005), u(.04)], [s * u(.024), -u(.02), u(.07)], [-s * u(.008), -u(.03), u(.11)]], u(.007), 8, 4, .3), P.core, 3); });
-    const LEG = [['1', 'chest', .05], ['2', 'hips', .02], ['3', 'hips', -.12]];
-    LEG.forEach(([n, par, z]) => [1, -1].forEach(s => { const S = s > 0 ? 'L' : 'R', a = 'lg' + n + S, b = 'lk' + n + S, c = 'lf' + n + S;
-      k.bone(a, par, s * u(.1), 0, u(z), 0, 0, s * 1.0); k.bone(b, a, 0, -u(.17), 0, 0, 0, -s * 1.9); k.bone(c, b, 0, -u(.22), 0);
+    const WP = { chest: [0, .49, .12], hips: [0, .46, -.14] };      // world positions of the leg parents
+    const LEG = [['1', 'chest', [.23, .40, .17], [.31, .29, .17], [.16, .02, .46]], ['2', 'chest', [.32, .39, -.04], [.31, .27, -.03], [.39, .02, .03]], ['3', 'hips', [.23, .38, -.17], [.23, .17, -.245], [.34, .02, -.24]]];
+    LEG.forEach(([n, par, r, kn, ft]) => [1, -1].forEach(s => { const S = s > 0 ? 'L' : 'R', a = 'lg' + n + S, b = 'lk' + n + S, c = 'lf' + n + S, pw = WP[par], d = (p, q) => [s * (p[0] - q[0]), p[1] - q[1], p[2] - q[2]];
+      k.bone(a, par, s * r[0] - 0, r[1] - pw[1], r[2] - pw[2]); k.bone(b, a, ...d(kn, r).map((v, i) => i === 0 ? v : v)); k.bone(c, b, ...d(ft, kn));
       k.b(a, G.cyl(u(.02), u(.028), u(.17), 6), P.iv, [0, -u(.085), 0]); joint(k, b, u(.026), P.ivS); k.g(b, G.sph(u(.01), 6, 4), P.core, 2.6, [0, 0, u(.02)]); k.b(b, G.cone(u(.022), u(.24), 6), P.iv, [0, -u(.11), 0], [PI, 0, 0]); }));
-    k.ref('blade', 'jawR', [0, -u(.02), u(.06)], [0, -PI / 2, 0], u(.07)); k.ref('tip', 'head', [0, -u(.02), u(.2)]);
+    k.ref('blade', 'jawR', [0, -u(.02), u(.06)], [0, -PI / 2, 0], u(.07)); k.ref('tip', 'head', [0, -.09, .2]);
   },
   poses: {
     idle: {}, ready: { chest: [.15, 0, 0], head: [.1, 0, 0], jawL: [0, .4, 0], jawR: [0, -.4, 0] }, wind: { chest: [-.35, 0, 0], head: [-.3, 0, 0], jawL: [0, .7, 0], jawR: [0, -.7, 0], lg1L: [0, 0, -.6], lg1R: [0, 0, .6] },

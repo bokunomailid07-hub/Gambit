@@ -22,10 +22,12 @@ def part_names(bone):
     if bone.startswith('tail'): return 'tail'
     if bone.startswith('hair'): return 'hair'
     if bone.startswith('cape'): return 'cape'
+    if bone[:2] in ('lg', 'lk', 'lf') and len(bone) == 4: return bone[:3]                       # Void Mite legs: lg1L -> lg1 (root), lk1L (knee), lf1L (foot)
+    if bone.startswith('jaw'): return 'jaw'
     return bone[:-1] if len(bone) in (2, 3) and bone[-1] in 'LR' else bone
 
 
-PARTS = ('head', 'neck', 'scf', 'chest', 'spine', 'hips', 'u', 'f', 'h', 't', 'k', 'a', 'm', 'sy', 'sz', 'sw', 'tail', 'hair', 'cape', 'um', 'fm', 'hm', 'ul', 'fl', 'hl')      # Eclipse Empress adds the mantle (cape) and the middle (um fm hm) and lower (ul fl hl) arm pairs; Rift Stalker adds the metatarsal (m), the scythe arm (sy upper arm, sz forearm, sw blade) and the tail; Nova Sovereign the hair chain
+PARTS = ('head', 'neck', 'scf', 'chest', 'spine', 'hips', 'u', 'f', 'h', 't', 'k', 'a', 'm', 'sy', 'sz', 'sw', 'tail', 'hair', 'cape', 'um', 'fm', 'hm', 'ul', 'fl', 'hl', 'lg1', 'lg2', 'lg3', 'lk1', 'lk2', 'lk3', 'lf1', 'lf2', 'lf3', 'jaw')      # the Void Mite adds three leg pairs (root lg, knee lk, foot lf) and the jaws; Eclipse Empress adds the mantle (cape) and the middle (um fm hm) and lower (ul fl hl) arm pairs; Rift Stalker adds the metatarsal (m), the scythe arm (sy upper arm, sz forearm, sw blade) and the tail; Nova Sovereign the hair chain
 
 
 def strider(cen, nrm, part, P=None, mirrored=True):
@@ -361,6 +363,32 @@ def regent(cen, nrm, part, P=None, mirrored=True):
 
 # Chronos Regent gems (|x|, z, half width, half height): brow, chest core, shoulder gems, belt gem
 REGENT_GEMS = ((0.0, 1.80, .011, .019), (0.0, 1.44, .034, .034), (.12, 1.49, .017, .017), (0.0, 1.11, .022, .030))
+
+
+def mite(cen, nrm, part, P=None, mirrored=True):
+    """Void Mite (black pawn) zones. Frame as strider() but the creature faces -y and is .78 m tall (dorsal spikes included), about .95 m long. Obsidian chitin (ARM) everywhere; SUIT (void chitin, a shade lighter)
+    on the underside of the body; EMI (kept thin: the bake gain does the rest) for four eyes, a ring round every knee, the abdomen's dorsal bands and two flank cracks on the thorax. The sculpt's head is an
+    unreadable spiky mass, so the eyes are placed by hand on its front face. Coordinates are the normalised frame (x = the creature's left, -y = front, z up)."""
+    p = dict(W=.0045, RING=.024)
+    if P: p.update(P)
+    ax = np.abs(cen[:, 0]); y = cen[:, 1]; z = cen[:, 2]; nf = -nrm[:, 1]; nu = nrm[:, 2]
+    lab = np.full(len(cen), ARM, np.int8)
+    is_ = (lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])) if np.asarray(part).dtype.kind in 'iu' else (lambda *ns: np.isin(part, ns))
+    lab[(nu < -.55) & is_('hips', 'chest', 'head', 'jaw')] = SUIT                                                         # the underside of the body
+    head = is_('head', 'jaw')
+    for ex, ez, r in MITE_EYES: lab[(((ax - ex) ** 2 + (z - ez) ** 2) < r ** 2) & (nf > .2) & (y < -.30)] = EMI           # the four eyes on the front face
+    for kx, ky, kz in MITE_KNEES:                                                                                       # a glowing ring round every knee joint
+        d = np.sqrt((ax - kx) ** 2 + (y - ky) ** 2 + (z - kz) ** 2); lab[(d < p['RING']) & is_('lg1', 'lg2', 'lg3', 'lk1', 'lk2', 'lk3')] = EMI
+    ab = is_('hips') & (y > .18)
+    for yb in (.26, .36, .46, .56, .66): lab[ab & (np.abs(y - yb) < p['W']) & (ax < .10) & (nu > .25)] = EMI              # dorsal bands on the abdomen
+    ch = is_('chest')
+    lab[ch & (ax > .10) & (ax < .115) & (y > -.20) & (y < .12) & (z > .30)] = EMI                                       # flank cracks on the thorax
+    return mirror(cen, lab) if mirrored else lab
+
+
+# Void Mite eyes (|x|, z, radius) on the front face, knee joints (|x|, y, z) in the normalised frame (-y front)
+MITE_EYES = ((.050, .445, .022), (.090, .405, .026), (.020, .40, .012), (.120, .46, .014))
+MITE_KNEES = ((.31, -.17, .29), (.31, .03, .27), (.23, .24, .17))
 
 
 # Oblivion Monarch gems (|x|, z, half width, half height): brow, chest star, belt
