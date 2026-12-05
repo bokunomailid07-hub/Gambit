@@ -302,6 +302,39 @@ def juggernaut(cen, nrm, part, P=None, mirrored=True):
     return mirror(cen, lab) if mirrored else lab
 
 
+def monarch(cen, nrm, part, P=None, mirrored=True):
+    """Oblivion Monarch (black king) zones. Same frame as strider(); full height 1.98 (crown spikes included, the rig's body H is 1.76). Obsidian plate (ARM) everywhere; RUBBER (matte deep violet) for the star-field
+    cape and the hanging tabard; SUIT at the neck and the back of the knee; RUBBER soles; EMI (kept thin: the bake gain does the rest) for the visor eyes, the brow gem, the chest star, the belt gem and a few
+    hairline magenta cracks on the pauldrons, the sternum, the gauntlets and the thighs. The sculpt's own scepter is not part of the mesh (erased from the views): the scepter is a kept prop bone. Measured on the sheet:
+    1 px = 2.26 mm, ground at y 950."""
+    p = dict(EYE_Z=1.69, EYE_AXC=.034, EYE_L=.028, EYE_T=.006, EYE_SL=.3, VEIN_W=.0048)
+    if P: p.update(P)
+    z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]; nb = nrm[:, 1]; nu = nrm[:, 2]
+    lab = np.full(len(cen), ARM, np.int8)
+    is_ = (lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])) if np.asarray(part).dtype.kind in 'iu' else (lambda *ns: np.isin(part, ns))
+    lab[is_('neck')] = SUIT
+    lab[is_('cape')] = RUBBER
+    lab[is_('hips', 't') & (z < .98) & (z > .30) & (nf > .35) & (ax < .09)] = RUBBER                                             # the tabard hanging between the thighs
+    lab[is_('k') & (z > .42) & (z < .50) & (nb > .45)] = SUIT
+    lab[is_('a') & (z < .05)] = RUBBER
+    head = is_('head'); u = ax - p['EYE_AXC']; half = p['EYE_T'] * np.sqrt(np.clip(1 - (u / p['EYE_L']) ** 2, 0, 1)) + .001
+    lab[head & (nf > .25) & (np.abs(u) < p['EYE_L']) & (np.abs(z - (p['EYE_Z'] + p['EYE_SL'] * u)) < half)] = EMI                 # visor eyes
+    for gx, gz, rx, rz in MONARCH_GEMS: lab[(((ax - gx) / rx) ** 2 + ((z - gz) / rz) ** 2 < 1) & (nf > .1)] = EMI
+    seg = lambda x0, z0, x1, z1, w: (lambda dx, dz, L2: np.hypot(ax - (x0 + dx * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1)), z - (z0 + dz * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1))) < w)(x1 - x0, z1 - z0, (x1 - x0) ** 2 + (z1 - z0) ** 2)
+    vein = np.zeros(len(cen), bool); W = p['VEIN_W']; front = nf > .2; tor = is_('chest', 'spine', 'hips')
+    vein |= is_('u', 'chest') & front & seg(.20, 1.50, .31, 1.42, W)                                                              # pauldron crack
+    vein |= tor & front & seg(.03, 1.34, .08, 1.26, W) ; vein |= tor & front & seg(.08, 1.26, .07, 1.14, W)                      # sternum cracks off the star
+    vein |= tor & front & seg(.03, 1.44, .12, 1.50, W)                                                                            # collar crack
+    vein |= is_('f') & front & seg(.37, 1.04, .38, .90, W * 1.2)                                                                  # gauntlet crackwork
+    vein |= is_('t') & front & seg(.17, .84, .20, .66, W * 1.3)                                                                   # thigh crack
+    lab[vein & ~head] = EMI
+    return mirror(cen, lab) if mirrored else lab
+
+
+# Oblivion Monarch gems (|x|, z, half width, half height): brow, chest star, belt
+MONARCH_GEMS = ((0.0, 1.81, .010, .017), (0.0, 1.38, .022, .034), (0.0, 1.05, .016, .022))
+
+
 # Mycelial Oracle gems (|x|, z, half width, half height): brow, chest, belt
 ORACLE_GEMS = ((0.0, 1.600, .011, .016), (0.0, 1.280, .016, .022), (0.0, .968, .016, .020))
 

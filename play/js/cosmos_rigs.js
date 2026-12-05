@@ -760,18 +760,29 @@
     hit: { spine: [-.18, 0, 0], chest: [-.32, 0, .08], neck: [-.12, 0, 0], head: [-.32, .2, 0], uL: [-.3, 0, .3], uR: [-.3, 0, -.3], fL: [-.5, 0, 0], fR: [-.5, 0, 0] }
   } };
   /* BLACK KING · Oblivion Monarch: a crowned void entity, a nebula cape, an abyssal scepter with a magenta singularity */
-  ARCH['black:king'] = { H: 1.76, style: 'polearm', loco: 'hover', hoverH: .13, hoverAmp: .022, sway: .012, poses: KING_PO, keep: ['wR'], build(k) {
-    const u = k.u, P = k.P, o = { leg: .5, th: .22, sh: .22, hipW: .055, shW: .12, ua: .16, fa: .15, sp: .08, ch: .13, nk: .15, hd: .05 };
-    humanoid(k, o); legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .056, tr1: .042, kr: .034, sr0: .038, sr1: .028, footL: .11, footW: .05, kneeCol: P.suit });
+  // The two Kings are posed from their sculpts: the sculpt's stance is the REST pose (right forearm forward, fist round the scepter; left arm hanging), idle is therefore zero and every other pose is the old
+  // absolute arm pose (STYLE.polearm idle + KING_PO delta) minus that rest. Bone angles are Euler x (negative = forward), y, z (outward = +z on L, -z on R).
+  const kingStyle = rest => {
+    const T0 = merge(STYLE.polearm, KING_PO), idle = T0.idle, arm = Object.keys(rest), out = {};
+    Object.keys(T0).forEach(p => { out[p] = Object.assign({}, T0[p]); if (p === 'idle') { arm.forEach(b => { out[p][b] = [0, 0, 0]; }); return; }
+      arm.forEach(b => { const a = idle[b] || [0, 0, 0], d = T0[p][b] || [0, 0, 0]; out[p][b] = [a[0] + d[0] - rest[b][0], a[1] + d[1] - rest[b][1], a[2] + d[2] - rest[b][2]]; }); });
+    return out;
+  };
+  const BK_REST = { uR: [-.34, 0, -.08], fR: [-1.33, 0, 0], wR: [1.67, 0, 0], uL: [0, 0, .22], fL: [-.15, 0, -.4] };
+  STYLE.kingB = kingStyle(BK_REST);
+  ARCH['black:king'] = { H: 1.76, style: 'kingB', loco: 'hover', hoverH: .13, hoverAmp: .022, sway: .012, keep: ['wR'], build(k) {
+    const u = k.u, P = k.P, o = { leg: .545, th: .25, sh: .227, hipW: .075, shW: .15, shY: .10, ua: .176, fa: .136, sp: .068, ch: .097, nk: .142, hd: .045 };      // fitted to the sculpt (full height 1.98): hips .96, knee .50, ankle .10, chest .. shoulder 1.43, elbow 1.12
+    humanoid(k, o); Object.keys(BK_REST).forEach(n => { if (k.by[n]) k.by[n].rotation.set(...BK_REST[n]); });
+    legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .056, tr1: .042, kr: .034, sr0: .038, sr1: .028, footL: .11, footW: .05, kneeCol: P.suit });
     k.b('hips', G.lathe([[u(.07), u(.06)], [u(.09), u(-.05)], [u(.12), u(-.22)], [u(.14), u(-.36)]], 18), P.iv, 0, 0, [1, 1, .8]); for (let i = 0; i < 6; i++) { const a = (i / 6 - .5) * 2.4; k.b('hips', G.cone(u(.03), u(.12), 3), P.iv, [Math.sin(a) * u(.13), -u(.4), Math.cos(a) * u(.1)], [PI, a, 0], [1, 1, .25]); }
     k.b('spine', G.lathe([[u(.065), 0], [u(.058), u(.06)], [u(.072), u(.13)]]), P.suitD, 0, 0, [1, 1, .8]);
     k.b('chest', G.lathe([[u(.07), 0], [u(.088), u(.06)], [u(.095), u(.11)], [u(.05), u(.155)], [0, u(.16)]]), P.iv, 0, 0, [1, 1, .76]); k.g('chest', G.oct(u(.022)), P.core, 3.2, [0, u(.09), u(.075)], 0, [1, 1.5, .6]); [1, -1].forEach(s => { strip(k, 'chest', u(.005), u(.1), P.mint, 2.2, [s * u(.04), u(.07), u(.065)], [0, 0, s * .5]); for (let i = 0; i < 3; i++) k.b('chest', G.cone(u(.02), u(.08 - i * .015), 4), P.iv, [s * u(.12 + i * .015), u(.16 - i * .01), (i - 1) * u(.03)], [0, 0, -s * (.4 + i * .3)]); });
     k.b('head', G.sph(u(.055), 14, 12), P.iv, [0, u(.045), 0], 0, [.9, 1.05, .95]); [1, -1].forEach(s => k.g('head', G.box(u(.022), u(.008), u(.006)), P.core, 3.4, [s * u(.02), u(.05), u(.05)], [0, s * .3, -s * .2]));
     for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU; k.b('head', G.cone(u(.012), u(.07 + (i === 0 ? .06 : (i % 2) * .02)), 4), P.iv, [Math.sin(a) * u(.05), u(.1), Math.cos(a) * u(.05)], [Math.cos(a) * .25, 0, -Math.sin(a) * .25]); if (i % 2 === 0) k.g('head', G.oct(u(.008)), P.core, 3, [Math.sin(a) * u(.06), u(.15 + (i === 0 ? .05 : 0)), Math.cos(a) * u(.06)]); }
     k.b('head', G.tor(u(.055), u(.01), 6, 24), P.iv, [0, u(.09), 0], [PI / 2, 0, 0]);
-    clothChain(k, 'cape', 'chest', 4, [0, u(.14), -u(.065)], u(.15), (nm, i) => { k.b(nm, G.panel(u(.26 + i * .04), u(.16), u(.012), .55 + i * .1), i % 2 ? P.suit : P.suitD, [0, -u(.075), 0]); for (let j = 0; j < 5; j++) k.g(nm, G.oct(u(.004 + (j % 3) * .002)), j % 2 ? '#ffffff' : (j % 3 ? P.mint : P.core), 2.4, [u(((j * 29 + i * 17) % 22 - 11) * .012), -u(.02 + (j * 7 % 12) * .011), (j % 2 ? 1 : -1) * u(.007)]); if (i === 3) for (let j = 0; j < 5; j++) k.b(nm, G.cone(u(.035), u(.1), 3), P.suitD, [u(-.12 + j * .06), -u(.18), 0], [PI, 0, 0], [1, 1, .15]); }, { amp: .12, drag: .4, rx: .1, bend: .05 });
+    clothChain(k, 'cape', 'chest', 4, [0, u(.12), -u(.10)], u(.178), (nm, i) => { k.b(nm, G.panel(u(.26 + i * .04), u(.16), u(.012), .55 + i * .1), i % 2 ? P.suit : P.suitD, [0, -u(.075), 0]); for (let j = 0; j < 5; j++) k.g(nm, G.oct(u(.004 + (j % 3) * .002)), j % 2 ? '#ffffff' : (j % 3 ? P.mint : P.core), 2.4, [u(((j * 29 + i * 17) % 22 - 11) * .012), -u(.02 + (j * 7 % 12) * .011), (j % 2 ? 1 : -1) * u(.007)]); if (i === 3) for (let j = 0; j < 5; j++) k.b(nm, G.cone(u(.035), u(.1), 3), P.suitD, [u(-.12 + j * .06), -u(.18), 0], [PI, 0, 0], [1, 1, .15]); }, { amp: .12, drag: .4, rx: .1, bend: .05 });
     ['L', 'R'].forEach((S, j) => { const s = j ? -1 : 1; k.b('u' + S, G.sph(u(.048), 12, 8, 0, TAU, 0, PI * .6), P.iv, [s * u(.01), u(.01), 0], [0, 0, s * .3]); limb(k, 'u' + S, u(.16), u(.03), u(.026), P.iv); joint(k, 'f' + S, u(.026), P.suit); limb(k, 'f' + S, u(.14), u(.028), u(.032), P.iv); strip(k, 'f' + S, u(.005), u(.08), P.core, 2.2, [s * u(.024), -u(.07), u(.012)]); claws(k, 'h' + S, u(.035), P.iv, P.core, 4); });
-    k.bone('wR', 'hR', 0, -u(.04), u(.005)); k.b('wR', G.cyl(u(.012), u(.012), u(1.1), 8), P.ivS, [0, u(.12), 0]); k.b('wR', G.tube([[0, u(.62), 0], [u(.06), u(.7), 0], [u(.03), u(.8), 0], [-u(.04), u(.76), 0], [-u(.05), u(.66), 0]], u(.01), 14, 5, .4), P.iv);
+    k.bone('wR', 'hR', 0, -u(.04), u(.005)); k.by.wR.rotation.set(...BK_REST.wR); k.b('wR', G.cyl(u(.012), u(.012), u(1.1), 8), P.ivS, [0, u(.12), 0]); k.b('wR', G.tube([[0, u(.62), 0], [u(.06), u(.7), 0], [u(.03), u(.8), 0], [-u(.04), u(.76), 0], [-u(.05), u(.66), 0]], u(.01), 14, 5, .4), P.iv);
     k.b('wR', G.sph(u(.035), 12, 10), '#000000', [0, u(.72), 0]); k.g('wR', G.tor(u(.05), u(.005), 4, 28), P.core, 3, [0, u(.72), 0], [PI / 2 + .3, 0, 0]); k.g('wR', G.tor(u(.06), u(.003), 4, 28), P.mint, 2.8, [0, u(.72), 0], [PI / 2 - .4, .3, 0]); k.b('wR', G.cone(u(.014), u(.06), 6), P.iv, [0, -u(.45), 0], [PI, 0, 0]);
     k.ref('blade', 'wR', [0, u(.6), 0], [0, 0, PI / 2], u(.15)); k.ref('tip', 'wR', [0, u(.72), 0]); k.halo('wR', [0, u(.72), 0], P.core, u(.16));
   } };

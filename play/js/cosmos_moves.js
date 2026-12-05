@@ -59,8 +59,8 @@
   function chan(A, tgt, dur, e) { const ks = Object.keys(tgt), f = ks.map(k => A[k] || 0), to = ks.map(k => tgt[k]); return tween(dur, p => { for (let i = 0; i < ks.length; i++) A[ks[i]] = f[i] + (to[i] - f[i]) * p; }, e || ease.io); }
   function go(A, B, dur, e, tick) { const x0 = A.pos.x, z0 = A.pos.z, x1 = B.x, z1 = B.z; return tween(dur, (p, raw) => { A.pos.x = x0 + (x1 - x0) * p; A.pos.z = z0 + (z1 - z0) * p; if (tick) tick(p, raw); }, e || ease.io); }
   const squares = (A, B) => Math.max(1, Math.max(Math.abs(B.x - A.pos.x), Math.abs(B.z - A.pos.z)));
-  function camPush(A, V, k) {
-    const o = { r: orb.rT, x: orb.txT, z: orb.tzT, el: orb.elT }; orb.txT = lerp(A.pos.x, V.pos.x, .55); orb.tzT = lerp(A.pos.z, V.pos.z, .55); orb.rT = Math.max(3.4, o.r * k); orb.elT = Math.max(.42, o.el - .14);
+  function camPush(A, V, k, high) {      // high: the victim is lifted well above the board (the Kings' crush), so keep the elevation and stay wider to hold the whole lift in frame
+    const o = { r: orb.rT, x: orb.txT, z: orb.tzT, el: orb.elT }; orb.txT = lerp(A.pos.x, V.pos.x, .55); orb.tzT = lerp(A.pos.z, V.pos.z, .55); orb.rT = high ? Math.max(4.6, o.r * 1.2) : Math.max(3.4, o.r * k); orb.elT = high ? Math.max(.62, o.el) : Math.max(.42, o.el - .14);
     let done = false; return () => { if (done) return; done = true; orb.txT = o.x; orb.tzT = o.z; orb.rT = o.r; orb.elT = o.el; };
   }
   // pooled particles (one Points object for the whole theme): preallocated option objects per team, so emitting allocates nothing
@@ -208,7 +208,7 @@
   async function playCap(A, V, B) {
     const D = beat(A), team = A.team, col = COL[team][0];
     // ANTICIPATION
-    phase(0); face(A, V.pos); face(V, A.pos); const back = camPush(A, V, D.kind === 'rocket' || D.kind === 'crush' ? .95 : .62); snd('charge', .9);
+    phase(0); face(A, V.pos); face(V, A.pos); const back = camPush(A, V, D.kind === 'rocket' || D.kind === 'crush' ? .95 : .62, D.kind === 'crush'); snd('charge', .9);
     colFx(col, () => X.lock(V.pos, team, D.antic + D.dash + .2));
     await chan(A, { cReady: 1, glowK: .7 }, D.antic * .45, EZ.anticip);
     await Promise.all([chan(A, { cWind: 1, glowK: 1.3 }, D.antic * .55, ease.io), chan(V, { cReady: .5 }, D.antic * .5)]);
