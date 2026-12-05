@@ -20,13 +20,13 @@
     'white:pawn':   { travel: 'walk',    kind: 'bolt',        reach: 2.4, antic: .5,  dash: .22, hs: 70,  diss: .95, call: ['Spore-locked.', 'Pulse delivered.', 'Seeded.'] },
     'white:knight': { travel: 'leap',    kind: 'twin',        reach: .9,  antic: .45, dash: .26, hs: 95,  diss: 1.0, call: ['Phase cut.', 'Already behind you.', 'Too slow.'] },
     'white:bishop': { travel: 'hover',   kind: 'vortex',      reach: 3.4, antic: .65, dash: .42, hs: 90,  diss: 1.3, call: ['Return to the mycelium.', 'Rooted.', 'The spores remember.'] },
-    'white:rook':   { travel: 'stomp',   kind: 'slam',        reach: 1.0, antic: .7,  dash: .3,  hs: 110, diss: 1.0, call: ['Gravity wins.', 'Hold the line.', 'Crushed to stardust.'] },
+    'white:rook':   { travel: 'stomp',   kind: 'rocket',      reach: 9,   antic: .7,  dash: .3,  hs: 110, diss: 1.0, call: ['Gravity wins.', 'Hold the line.', 'Crushed to stardust.'] },
     'white:queen':  { travel: 'glide',   kind: 'glaive',      reach: 1.05, antic: .6, dash: .3,  hs: 100, diss: 1.15, call: ['By the light of a new star.', 'Supernova.', 'Kneel to the dawn.'] },
     'white:king':   { travel: 'walk',    kind: 'chrono',      reach: 2.6, antic: .7,  dash: .4,  hs: 110, diss: 1.2, call: ['Your time is spent.', 'Rewound to nothing.', 'The clock stops.'] },
     'black:pawn':   { travel: 'skitter', kind: 'bite',        reach: .72, antic: .4,  dash: .2,  hs: 70,  diss: .9,  call: ['Skrrrk!', 'Consumed.', 'Feed.'] },
     'black:knight': { travel: 'prowl',   kind: 'pounce',      reach: .9,  antic: .45, dash: .3,  hs: 95,  diss: 1.0, call: ['Torn through the rift.', 'Prey.', 'No shadow is safe.'] },
     'black:bishop': { travel: 'hover',   kind: 'orbs',        reach: 3.0, antic: .65, dash: .45, hs: 85,  diss: 1.2, call: ['Unravel.', 'Entropy always wins.', 'Come apart.'] },
-    'black:rook':   { travel: 'stomp',   kind: 'singularity', reach: 1.0, antic: .7,  dash: .32, hs: 110, diss: 1.1, call: ['Collapse.', 'Event horizon.', 'Nothing escapes.'] },
+    'black:rook':   { travel: 'stomp',   kind: 'rocket',      reach: 9,   antic: .7,  dash: .32, hs: 110, diss: 1.1, call: ['Collapse.', 'Event horizon.', 'Nothing escapes.'] },
     'black:queen':  { travel: 'glide',   kind: 'rings',       reach: 2.8, antic: .6,  dash: .36, hs: 100, diss: 1.15, call: ['Eclipsed.', 'Bow to the dark.', 'Six hands, one end.'] },
     'black:king':   { travel: 'walk',    kind: 'void',        reach: 2.4, antic: .7,  dash: .38, hs: 110, diss: 1.2, call: ['Oblivion takes you.', 'Fade.', 'Unmade.'] }
   };
@@ -53,8 +53,8 @@
   const colFx = (c, fn) => { const o = S.fxCol; S.fxCol = c; try { return fn(); } finally { S.fxCol = o; } };
   const body = (V, f = .56) => V.pos.clone().add(v3(0, V.ch.hSq * f, 0));
   const adj = (A, P, back) => { const d = P.clone().sub(A.pos).setY(0), L = d.length(); return L < 1e-4 ? A.pos.clone() : A.pos.clone().addScaledVector(d.normalize(), Math.max(0, L - back)); };
-  const CH = ['cReady', 'cWind', 'cStrike', 'cCast', 'cHit', 'cAlt', 'glowK', 'hover', 'cOrb', 'orbSwirl'];
-  const reset = A => { CH.forEach(k => { A[k] = 0; }); A.zx = 0; if (A.ch && A.ch.group) A.ch.group.rotation.set(0, 0, 0); };
+  const CH = ['cReady', 'cWind', 'cStrike', 'cCast', 'cHit', 'cAlt', 'glowK', 'hover', 'cOrb', 'orbSwirl', 'cThr'];
+  const reset = A => { CH.forEach(k => { A[k] = 0; }); A.zx = 0; if (A.ch && A.ch.group) { A.ch.group.rotation.order = 'XYZ'; A.ch.group.rotation.set(0, 0, 0); } };
   // tween several actor channels from their current values to targets (keys resolved once, nothing allocated per frame)
   function chan(A, tgt, dur, e) { const ks = Object.keys(tgt), f = ks.map(k => A[k] || 0), to = ks.map(k => tgt[k]); return tween(dur, p => { for (let i = 0; i < ks.length; i++) A[ks[i]] = f[i] + (to[i] - f[i]) * p; }, e || ease.io); }
   function go(A, B, dur, e, tick) { const x0 = A.pos.x, z0 = A.pos.z, x1 = B.x, z1 = B.z; return tween(dur, (p, raw) => { A.pos.x = x0 + (x1 - x0) * p; A.pos.z = z0 + (z1 - z0) * p; if (tick) tick(p, raw); }, e || ease.io); }
@@ -151,6 +151,24 @@
       }, ease.lin); await sw;
       V.zx = .28; chan(A, { cOrb: 0, orbSwirl: 0 }, 1.0, ease.io);
     },
+    // Rooks, "Iron Man" kill: boots and back vents ignite and lift the body, it pitches forward and flies at the target along an angled line with both open palms thrust ahead, then both palms fire
+    // faction-coloured heat rays into the victim (the impact / dissolve that follows scatters it as dust). playCap then calls rocketLand() to bring the attacker down on the victim's square.
+    async rocket(A, V) {
+      const team = A.team, g = A.ch.group, sx = A.pos.x, sz = A.pos.z, dx = V.pos.x - sx, dz = V.pos.z - sz, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, fly = Math.max(0, d - 2.1), q = body(V, .6);
+      g.rotation.order = 'YXZ'; snd('charge', .9);
+      colFx(COL[team][1], () => { X.ring(A.pos, team, .15, 1.2, .45, .08); X.flash(A.pos, team, 1.2, .25); });
+      await Promise.all([chan(A, { cWind: 0, cThr: 1, cReady: .2 }, .3, ease.o), tween(.34, p => { A.zx = .4 * ease.o(p); })]);      // ignition + lift-off
+      S.shake = Math.max(S.shake, .22); snd('dash', 1); VG.SFX.dust(A.pos.clone().setY(.05), { n: 7, size: .45, life: .7, spread: .45, up: .2 });
+      const cast = chan(A, { cCast: 1, cReady: 0 }, .3, ease.o), T = .3 + fly * .12; let last = -1;
+      await tween(T, (p, raw) => {      // angled flight: pitched forward about the feet, climbing a little, trailing a flame wash
+        const e = ease.io(p); A.pos.x = sx + ux * fly * e; A.pos.z = sz + uz * fly * e; A.zx = .4 + .22 * Math.sin(Math.min(1, p * 1.4) * PI * .5); g.rotation.x = .85 * ease.o(Math.min(1, raw * 2.5));
+        const k = Math.floor(raw * 14); if (k !== last && pool()) { last = k; _a.set(A.pos.x - ux * .5, A.zx + .15, A.pos.z - uz * .5); pool().emit(_a, EMO[team]); }
+      }, ease.lin); await cast;
+      face(A, V.pos); snd('beam', 1.1); S.shake = Math.max(S.shake, .3);
+      const pL = A.ch.anchor('palmL'), pR = A.ch.anchor('palmR'), qL = q.clone().add(v3(-.07, .04, 0)), qR = q.clone().add(v3(.07, -.04, 0));
+      colFx(COL[team][0], () => { X.beam(pL, qL, team, .55, .13); X.beam(pR, qR, team, .55, .13); X.arcs(pL, qL, team, .35); X.arcs(pR, qR, team, .35); X.flash(pL, team, .7, .18); X.flash(pR, team, .7, .18); });
+      await wait(.2);
+    },
     async chrono(A, V) { await chan(A, { cWind: 0, cStrike: 1, cCast: .5 }, .16, ease.i); snd('chrono', 1); const q = body(V, .5); colFx(COL[A.team][1], () => { X.ring(V.pos, A.team, 1.4, .2, .45, .08); X.ring(V.pos, A.team, 1.8, .3, .5, .05, true); }); await wait(.2); colFx(COL[A.team][0], () => X.beam(tipOf(A), q, A.team, .35, .1)); },
     async singularity(A, V) { snd('heavy', .6); const q = body(V, .5), p0 = V.pos.clone(), c = A.ch.anchor('tip'); colFx(COL[A.team][1], () => X.arcs(c, q, A.team, .4)); await Promise.all([chan(A, { cWind: 0, cStrike: 1 }, .2, ease.i), tween(.2, p => { V.pos.x = lerp(p0.x, (p0.x + A.pos.x) / 2, p * .25); V.pos.z = lerp(p0.z, (p0.z + A.pos.z) / 2, p * .25); })]); snd('heavy', 1); colFx(COL[A.team][0], () => X.ring(V.pos, A.team, .2, 2.0, .6, .12)); },
     async rings(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .12, ease.i); const q = body(V, .55), p = tipOf(A); snd('bolt', .8); const a = bolt(p, q, A.team, .2, .06); await wait(.06); snd('bolt', .7); bolt(A.ch.anchor('hand'), q, A.team, .18, .05); await wait(.05); snd('bolt', .7); bolt(A.ch.anchor('head'), q, A.team, .16, .05); await a; },
@@ -161,7 +179,7 @@
   async function playCap(A, V, B) {
     const D = beat(A), team = A.team, col = COL[team][0];
     // ANTICIPATION
-    phase(0); face(A, V.pos); face(V, A.pos); const back = camPush(A, V, .62); snd('charge', .9);
+    phase(0); face(A, V.pos); face(V, A.pos); const back = camPush(A, V, D.kind === 'rocket' ? .95 : .62); snd('charge', .9);
     colFx(col, () => X.lock(V.pos, team, D.antic + D.dash + .2));
     await chan(A, { cReady: 1, glowK: .7 }, D.antic * .45, EZ.anticip);
     await Promise.all([chan(A, { cWind: 1, glowK: 1.3 }, D.antic * .55, ease.io), chan(V, { cReady: .5 }, D.antic * .5)]);
@@ -181,19 +199,27 @@
     phase(3);
     const fall = finisher(V, A, D.diss);
     await Promise.all([chan(A, { cStrike: 0, cAlt: 0, cWind: 0, cCast: 0, cReady: .4, glowK: .3 }, .45), wait(.3)]);
-    back(); await travel(A, B, D.travel === 'leap' || D.travel === 'prowl' ? 'walk' : D.travel);
+    back(); if (D.kind === 'rocket') await rocketLand(A, B); else await travel(A, B, D.travel === 'leap' || D.travel === 'prowl' ? 'walk' : D.travel);
     await chan(A, { cReady: 0, glowK: 0 }, .25); await fall; reset(A);
+  }
+  async function rocketLand(A, B) {      // the Rook comes down on the victim's square: a heavy touchdown, then the thrusters cut
+    const g = A.ch.group, z0 = A.zx || 0, r0 = g.rotation.x, team = A.team; snd('dash', .8);
+    await Promise.all([go(A, B, .55, EZ.travel, p => { A.zx = z0 * (1 - p * p); g.rotation.x = r0 * (1 - ease.io(p)); }), chan(A, { cCast: 0, cReady: .3, cThr: .6 }, .5, ease.io)]);
+    A.zx = 0; g.rotation.x = 0; snd('land', 1); snd('stomp', .8); S.shake = Math.max(S.shake, .4);
+    colFx(COL[team][0], () => { X.ring(A.pos, team, .2, 2.0, .55, .09); X.crack(A.pos, team, 1.1, 1.0); }); VG.SFX.dust(A.pos.clone().setY(.05), { n: 9, size: .55, life: .9, spread: .55, up: .25 });
+    await chan(A, { cThr: 0, cReady: 0 }, .3); g.rotation.order = 'XYZ';
   }
   function fadeSmear(A, from) { const m = FXO.smear; if (!m) return; const o0 = m.material.opacity; tween(.18, p => { m.material.opacity = o0 * (1 - p); }).then(() => { m.visible = false; }); }
 
   // the victim: snaps back (cHit), slides, tilts, then dissolves in noise with motes rising; removed when gone
+  const DUST = { white: { n: 9, cols: ['#ffffff', COL.white[0], COL.white[1]], spread: 2.4, up: .9, life: 1.4, size: .075, g: -.25, r: .3 }, black: { n: 9, cols: ['#ffffff', COL.black[0], COL.black[1]], spread: 2.4, up: .9, life: 1.4, size: .075, g: -.25, r: .3 } };
   async function finisher(V, A, dur) {
-    if (!V || V.dead) return; const d = _b.copy(V.pos).sub(A.pos).setY(0); if (d.lengthSq() < 1e-6) d.set(0, 0, 1); d.normalize(); const dx = d.x, dz = d.z, p0x = V.pos.x, p0z = V.pos.z, team = V.team, H = V.ch.hSq, rid = S.runId;
+    if (!V || V.dead) return; const heavy = beat(A).kind === 'rocket'; const d = _b.copy(V.pos).sub(A.pos).setY(0); if (d.lengthSq() < 1e-6) d.set(0, 0, 1); d.normalize(); const dx = d.x, dz = d.z, p0x = V.pos.x, p0z = V.pos.z, team = V.team, H = V.ch.hSq, rid = S.runId;
     snd('dissolve', .9, .05); let last = -1;
-    await tween(.25, p => { V.cHit = p; V.cReady = 0; V.pos.x = p0x + dx * .25 * p; V.pos.z = p0z + dz * .25 * p; if (V.ch.group) V.ch.group.rotation.x = -.35 * p; }, ease.o);
+    await tween(.25, p => { V.cHit = p; V.cReady = 0; V.pos.x = p0x + dx * (heavy ? .6 : .25) * p; V.pos.z = p0z + dz * (heavy ? .6 : .25) * p; if (V.ch.group) V.ch.group.rotation.x = -.35 * p; }, ease.o);
     await tween(dur, (p, raw) => {
       if (V.ch.dissolve) V.ch.dissolve(Math.min(1, p * 1.05), COL[A.team][0]); if (V.ch.group) V.ch.group.rotation.x = -.35 - .25 * p;
-      const k = Math.floor(p * dur * 24); if (pool() && k !== last) { last = k; _c.set(V.pos.x + (Math.random() - .5) * .35, H * (1 - p) * (.3 + Math.random() * .7), V.pos.z + (Math.random() - .5) * .35); pool().emit(_c, EMO[A.team]); }
+      const k = Math.floor(p * dur * 24); if (pool() && k !== last) { last = k; _c.set(V.pos.x + (Math.random() - .5) * .35, H * (1 - p) * (.3 + Math.random() * .7), V.pos.z + (Math.random() - .5) * .35); pool().emit(_c, EMO[A.team]); if (heavy) { _c.y += .1; pool().emit(_c, DUST[A.team]); } }
     }, ease.lin);
     if (rid === S.runId && !V.dead) X.removeActor(V);
   }

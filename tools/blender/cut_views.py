@@ -6,7 +6,7 @@ placed on a shared baseline, so the three views stay consistent. The generator r
 import sys, os, numpy as np
 from PIL import Image, ImageFilter
 from scipy import ndimage as ndi
-raw = sys.argv[1:]; ER = [a for a in raw if ':' in a and a[0].isalpha()]; BR = [int(a.split('=')[1]) for a in raw if a.startswith('--bright=')]; OP = [int(a.split('=')[1]) for a in raw if a.startswith('--open=')]; pa = [a for a in raw if a not in ER and a != '--erase' and not a.startswith('--bright=') and not a.startswith('--open=')]
+raw = sys.argv[1:]; ER = [a for a in raw if ':' in a and a[0].isalpha()]; BR = [int(a.split('=')[1]) for a in raw if a.startswith('--bright=')]; OP = [int(a.split('=')[1]) for a in raw if a.startswith('--open=')]; IK = [int(v) for a in raw if a.startswith('--ink=') for v in a.split('=')[1].split(',')]; pa = [a for a in raw if a not in ER and a != '--erase' and not a.startswith('--bright=') and not a.startswith('--open=') and not a.startswith('--ink=')]
 src, out = pa[0], pa[1]; im = np.asarray(Image.open(src).convert('RGB'), np.float32); H, W, _ = im.shape
 xs = [0, int(pa[2]) if len(pa) > 2 else W // 3, int(pa[3]) if len(pa) > 3 else 2 * W // 3, int(pa[4]) if len(pa) > 4 else W]
 # ground model: quadratic fit to pixels that are not figure (iterated)
@@ -17,7 +17,13 @@ for _ in range(4):
     for c in range(3): coef = np.linalg.lstsq(A[use][::7], im.reshape(-1, 3)[use][::7, c], rcond=None)[0]; bg[:, c] = A @ coef
     d = np.abs(im.reshape(-1, 3) - bg).max(1); use = d < 14
 d = np.abs(im - bg.reshape(H, W, 3)).max(2); mask = d > 22
-if BR:                                                                                    # --bright=TOL: figure = whatever the ground cannot reach: flood the pixels within TOL of the ground model from the sheet edge and the erased boxes (the figures carry a dark ink outline, so the flood stops at it; leg gaps stay open to the ground, enclosed hollows stay figure)
+if IK:                                                                                    # --ink=LUM: for a DARK figure on a mid-grey ground: the ink outline, dark armour and saturated glow are barriers (lum < LUM or channel spread > 28), the ground is flooded from the sheet edge / erased boxes, everything the flood cannot reach is figure
+    lum = im.mean(2); spread = im.max(2) - im.min(2); near = (lum >= IK[0]) & (spread <= 28); near = ndi.binary_erosion(ndi.binary_opening(near, iterations=1), iterations=IK[1] if len(IK) > 1 else 3)   # erosion seals ink gaps up to 2x its width, the flooded ground is grown back afterwards
+    for e in ER: _, b = e.split(':'); x0, x1, y0, y1 = [int(v) for v in b.split(',')]; near[y0:y1, x0:x1] = True
+    gl, gn = ndi.label(near); edge = set(np.unique(np.concatenate([gl[0], gl[-1], gl[:, 0], gl[:, -1]]))) - {0}
+    for e in ER: _, b = e.split(':'); x0, x1, y0, y1 = [int(v) for v in b.split(',')]; edge |= set(np.unique(gl[y0:y1, x0:x1])) - {0}
+    gnd = ndi.binary_dilation(np.isin(gl, list(edge)), iterations=IK[1] if len(IK) > 1 else 3); mask = ~gnd; mask = ndi.binary_fill_holes(ndi.binary_opening(mask, iterations=1))
+elif BR:                                                                                    # --bright=TOL: figure = whatever the ground cannot reach: flood the pixels within TOL of the ground model from the sheet edge and the erased boxes (the figures carry a dark ink outline, so the flood stops at it; leg gaps stay open to the ground, enclosed hollows stay figure)
     near = ndi.binary_closing(d <= BR[0], iterations=1)                                    # the sheet's 1-2 px grid lines would otherwise wall off the gaps between the legs
     for e in ER: _, b = e.split(':'); x0, x1, y0, y1 = [int(v) for v in b.split(',')]; near[y0:y1, x0:x1] = True
     gl, gn = ndi.label(near); edge = set(np.unique(np.concatenate([gl[0], gl[-1], gl[:, 0], gl[:, -1]]))) - {0}
