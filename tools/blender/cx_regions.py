@@ -271,6 +271,37 @@ def golem(cen, nrm, part, P=None, mirrored=True):
     return mirror(cen, lab) if mirrored else lab
 
 
+def juggernaut(cen, nrm, part, P=None, mirrored=True):
+    """Singularity Juggernaut (black rook) zones. Same frame as strider(); body H = 1.5 (dorsal vents included). Obsidian plate (ARM) everywhere; SUIT (void chitin, a shade lighter) at the neck, abdomen band, groin,
+    elbows, back of the knee and ankle; RUBBER soles; EMI (kept thin: the bake gain does the rest) for the visor slit, the cracked-energy network on the shoulders and gauntlets, thigh slits, knee dots, the violet shin
+    lenses and the two big back thruster lenses. (The chest micro-black-hole is a kept prop bone, not a zone.) Measured on the sheet: 1 px = 3.5 mm, ground at y 807."""
+    p = dict(EYE_Z=1.395, EYE_AXC=.034, EYE_L=.03, EYE_T=.006, EYE_SL=.3, VEIN_W=.0052, ELBOW=(.34, 1.0), ELBOW_R=.06)
+    if P: p.update(P)
+    z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]; nb = nrm[:, 1]; nu = nrm[:, 2]
+    lab = np.full(len(cen), ARM, np.int8)
+    is_ = (lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])) if np.asarray(part).dtype.kind in 'iu' else (lambda *ns: np.isin(part, ns))
+    lab[is_('neck')] = SUIT
+    waist = is_('spine') & (z < .93); lab[waist] = SUIT; lab[waist & (ax < .06) & (nf > .30)] = ARM
+    lab[is_('hips') & (z < .70) & (ax < .09) & (nf > -.2)] = SUIT
+    ex, ez = p['ELBOW']; lab[is_('u', 'f') & ((ax - ex) ** 2 + (z - ez) ** 2 < p['ELBOW_R'] ** 2)] = SUIT
+    lab[is_('k') & (z > .34) & (z < .45) & (nb > .35)] = SUIT
+    lab[is_('a') & (z > .10) & (z < .16)] = SUIT
+    lab[is_('a') & (z < .05)] = RUBBER
+    head = is_('head'); u = ax - p['EYE_AXC']; half = p['EYE_T'] * np.sqrt(np.clip(1 - (u / p['EYE_L']) ** 2, 0, 1)) + .001
+    lab[head & (nf > .25) & (np.abs(u) < p['EYE_L']) & (np.abs(z - (p['EYE_Z'] + p['EYE_SL'] * u)) < half)] = EMI                 # visor slits
+    seg = lambda x0, z0, x1, z1, w: (lambda dx, dz, L2: np.hypot(ax - (x0 + dx * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1)), z - (z0 + dz * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1))) < w)(x1 - x0, z1 - z0, (x1 - x0) ** 2 + (z1 - z0) ** 2)
+    vein = np.zeros(len(cen), bool); W = p['VEIN_W']; front = nf > .2; back = nb > .2; tor = is_('chest', 'spine', 'hips')
+    vein |= is_('u', 'chest') & front & seg(.20, 1.30, .30, 1.20, W); vein |= is_('u', 'chest') & front & seg(.26, 1.28, .22, 1.18, W * .8)   # shoulder cracks
+    vein |= tor & front & seg(.06, 1.08, .17, 1.02, W) ; vein |= tor & front & seg(.06, 1.18, .16, 1.24, W)                      # chest cracks off the core
+    vein |= is_('f') & front & seg(.37, .93, .39, .78, W * 1.2); vein |= is_('f') & front & seg(.34, .88, .43, .83, W); vein |= is_('f') & front & seg(.40, .96, .36, .84, W)   # gauntlet crack network
+    vein |= is_('t') & front & seg(.19, .66, .23, .52, W * 1.3)                                                                  # thigh slit
+    vein |= is_('k') & front & ((ax - .17) ** 2 + (z - .43) ** 2 < .012 ** 2)                                                    # knee dots
+    vein |= is_('k', 'a') & back & ((ax - .17) ** 2 + (z - .23) ** 2 < .03 ** 2)                                                 # violet shin lenses (back of the shin)
+    vein |= is_('chest', 'spine', 'u') & back & ((ax - .14) ** 2 + (z - 1.14) ** 2 < .05 ** 2)                                   # the two back thruster lenses
+    lab[vein & ~head] = EMI
+    return mirror(cen, lab) if mirrored else lab
+
+
 # Mycelial Oracle gems (|x|, z, half width, half height): brow, chest, belt
 ORACLE_GEMS = ((0.0, 1.600, .011, .016), (0.0, 1.280, .016, .022), (0.0, .968, .016, .020))
 
