@@ -627,6 +627,14 @@
     cast: { uR: [-1.2, 0, -.12], fR: [-.2, 0, 0], wR: [2.4, 0, 0], uL: [-.85, 0, .4], fL: [-.45, 0, 0], chest: [-.1, 0, 0], head: [-.12, 0, 0] },
     strike: { uR: [-1.05, 0, -.05], fR: [-.5, 0, 0], wR: [2.2, 0, 0], uL: [-1.0, 0, -.1], fL: [-.95, 0, 0], chest: [.3, 0, 0], spine: [.14, 0, 0], head: [.22, 0, 0] }
   };
+  // The two Kings are posed from their sculpts: the sculpt's stance is the REST pose (right forearm forward, fist round the scepter; left arm hanging), idle is therefore zero and every other pose is the old
+  // absolute arm pose (STYLE.polearm idle + KING_PO delta) minus that rest. Bone angles are Euler x (negative = forward), y, z (outward = +z on L, -z on R).
+  const kingStyle = rest => {
+    const T0 = merge(STYLE.polearm, KING_PO), idle = T0.idle, arm = Object.keys(rest), out = {};
+    Object.keys(T0).forEach(p => { out[p] = Object.assign({}, T0[p]); if (p === 'idle') { arm.forEach(b => { out[p][b] = [0, 0, 0]; }); return; }
+      arm.forEach(b => { const a = idle[b] || [0, 0, 0], d = T0[p][b] || [0, 0, 0]; out[p][b] = [a[0] + d[0] - rest[b][0], a[1] + d[1] - rest[b][1], a[2] + d[2] - rest[b][2]]; }); });
+    return out;
+  };
   ARCH['white:rook'] = { H: 1.45, style: 'brawler', loco: 'stomp', rimS: .45, specS: 0, inkS: 1, tint: [.82, .95, .9], suitCol: '#33505a', poses: ROOK_FLY, flames: ['flmBL', 'flmBR', 'flmDL', 'flmDR'], keep: ['flmBL', 'flmBR', 'flmDL', 'flmDR', 'ringS0', 'ringS1', 'ringW', 'ringF0', 'ringF1', 'ringK0', 'ringK1'], build(k) {
     const u = k.u, P = k.P, o = { leg: .5235, th: .2414, sh: .2103, hipW: .138, shW: .141, shY: .145, ua: .152, fa: .2, sp: .083, ch: .083, nk: .186, hd: .03 };      // fitted to the sheet (H 1.45 with the head spikes): hip joint .73, knee .38, ankle .075, chest 1.0, shoulder (.205, 1.21), elbow .99, wrist .70
     humanoid(k, o);
@@ -675,9 +683,12 @@
     hit: { spine: [-.18, 0, 0], chest: [-.32, 0, .08], neck: [-.12, 0, 0], head: [-.32, .2, 0], uL: [-.3, 0, .3], uR: [-.3, 0, -.3], fL: [-.5, 0, 0], fR: [-.5, 0, 0] }
   } };
   /* WHITE KING · Chronos Regent: cyber-monastic vestments, a floating astrolabe halo, a cosmic staff crowned with a star */
-  ARCH['white:king'] = { H: 1.72, style: 'polearm', loco: 'hover', hoverH: .13, hoverAmp: .022, sway: .012, poses: KING_PO, keep: ['wR', 'astro'], build(k) {
-    const u = k.u, P = k.P, o = { leg: .5, th: .22, sh: .22, hipW: .055, shW: .115, ua: .16, fa: .15, sp: .08, ch: .13, nk: .15, hd: .05 };
-    humanoid(k, o); legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .055, tr1: .04, kr: .032, sr0: .036, sr1: .028, footL: .11, footW: .05, kneeCol: P.suit });
+  const WK_REST = { uR: [-.05, 0, -.15], fR: [-.12, 0, .23], wR: [.17, 0, 0], uL: [0, 0, .15], fL: [-.1, 0, -.23] };      // the sculpt's arms hang (side and back views of the sheet); the right hand holds the staff upright
+  STYLE.kingW = kingStyle(WK_REST);
+  ARCH['white:king'] = { H: 1.72, style: 'kingW', loco: 'hover', hoverH: .13, hoverAmp: .022, sway: .012, kcol: { 4: '#9fe6d6' }, rimS: .4, specS: 0, inkS: .55, tint: [.86, 1.08, .94], tintAll: true, suitCol: '#a9c3c0', keep: ['wR', 'astro'], build(k) {
+    const u = k.u, P = k.P, o = { leg: .57, th: .256, sh: .244, hipW: .064, shW: .145, shY: .093, ua: .19, fa: .15, sp: .07, ch: .10, nk: .163, hd: .04 };      // fitted to the sculpt (full height 1.92): hips .98, knee .52, ankle .10, shoulder 1.43, elbow 1.10, wrist .84
+    humanoid(k, o); Object.keys(WK_REST).forEach(n => { if (k.by[n]) k.by[n].rotation.set(...WK_REST[n]); });
+    legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .055, tr1: .04, kr: .032, sr0: .036, sr1: .028, footL: .11, footW: .05, kneeCol: P.suit });
     k.b('hips', G.lathe([[u(.07), u(.06)], [u(.09), u(-.05)], [u(.13), u(-.25)], [u(.155), u(-.4)], [u(.14), u(-.42)]], 20), P.iv, 0, 0, [1, 1, .8]); k.b('hips', G.box(u(.06), u(.42), u(.02)), P.suit, [0, -u(.16), u(.11)], [-.2, 0, 0]);
     k.g('hips', G.box(u(.008), u(.36), u(.004)), P.core, 2, [0, -u(.16), u(.122)], [-.2, 0, 0]); k.b('hips', G.tor(u(.08), u(.014), 6, 24), P.gold, [0, u(.05), 0], [PI / 2, 0, 0], [1, .8, 1]);
     k.b('spine', G.lathe([[u(.065), 0], [u(.06), u(.06)], [u(.072), u(.13)]]), P.iv, 0, 0, [1, 1, .8]);
@@ -685,10 +696,10 @@
     [1, -1].forEach(s => { k.b('chest', G.box(u(.09), u(.035), u(.13)), P.iv, [s * u(.09), u(.15), 0], [0, 0, s * .3]); k.b('chest', G.box(u(.09), u(.012), u(.13)), P.gold, [s * u(.1), u(.13), 0], [0, 0, s * .3]); });
     k.b('head', G.sph(u(.05), 14, 12), P.skin, [0, u(.045), u(.004)], 0, [.85, 1, .92]); k.b('head', G.sph(u(.062), 16, 12, 0, TAU, 0, PI * .6), P.iv, [0, u(.045), -u(.012)]); k.g('head', G.box(u(.06), u(.01), u(.008)), P.core, 2.8, [0, u(.052), u(.046)]);
     k.b('head', G.cyl(u(.045), u(.055), u(.03), 8), P.gold, [0, u(.1), 0]); for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; k.g('head', G.cone(u(.008), u(.03), 4), P.core, 2.6, [Math.sin(a) * u(.048), u(.125), Math.cos(a) * u(.048)]); }
-    clothChain(k, 'cape', 'chest', 3, [0, u(.14), -u(.06)], u(.16), (nm, i) => k.b(nm, G.panel(u(.22 + i * .04), u(.17), u(.012), .55 + i * .1), i ? P.iv : P.ivS, [0, -u(.08), 0]), { amp: .12, drag: .4, rx: .12, bend: .05 });
+    clothChain(k, 'cape', 'chest', 4, [0, u(.12), -u(.10)], u(.19), (nm, i) => k.b(nm, G.panel(u(.22 + i * .04), u(.17), u(.012), .55 + i * .1), i ? P.iv : P.ivS, [0, -u(.08), 0]), { amp: .12, drag: .4, rx: .12, bend: .05 });
     k.bone('astro', 'head', 0, u(.05), -u(.1)); k.g('astro', G.tor(u(.15), u(.006), 4, 48), P.gold, 2, 0, [0, 0, 0]); k.g('astro', G.tor(u(.12), u(.005), 4, 40), P.core, 2.6, 0, [0, PI / 2, 0]); k.g('astro', G.tor(u(.1), u(.004), 4, 40), P.mint, 2.4, 0, [PI / 2, .5, 0]); k.g('astro', G.sph(u(.02), 8, 6), P.core, 3.2); k.spin('astro', 'z', .35);
     ['L', 'R'].forEach((S, j) => { const s = j ? -1 : 1; limb(k, 'u' + S, u(.16), u(.03), u(.026), P.iv); k.b('u' + S, G.sph(u(.04), 10, 8), P.gold, [s * u(.01), u(.01), 0]); joint(k, 'f' + S, u(.025), P.suit); k.b('f' + S, G.cyl(u(.03), u(.055), u(.14), 10, true), P.iv, [0, -u(.07), 0]); k.b('h' + S, G.box(u(.035), u(.045), u(.022)), P.suitD, [0, -u(.02), 0]); });
-    k.bone('wR', 'hR', 0, -u(.025), u(.005)); k.b('wR', G.cyl(u(.011), u(.011), u(1.15), 8), P.gold, [0, u(.12), 0]); k.b('wR', G.tor(u(.04), u(.006), 6, 24), P.gold, [0, u(.72), 0]); k.g('wR', G.tor(u(.055), u(.004), 4, 24), P.core, 2.4, [0, u(.72), 0], [PI / 2, 0, 0]); k.g('wR', G.oct(u(.03)), P.core, 3.2, [0, u(.72), 0], 0, [1, 1.4, 1]); k.b('wR', G.cone(u(.012), u(.05), 6), P.gold, [0, -u(.46), 0], [PI, 0, 0]);
+    k.bone('wR', 'hR', 0, -u(.025), u(.005)); k.by.wR.rotation.set(...WK_REST.wR); k.b('wR', G.cyl(u(.011), u(.011), u(1.15), 8), P.gold, [0, u(.12), 0]); k.b('wR', G.tor(u(.04), u(.006), 6, 24), P.gold, [0, u(.72), 0]); k.g('wR', G.tor(u(.055), u(.004), 4, 24), P.core, 2.4, [0, u(.72), 0], [PI / 2, 0, 0]); k.g('wR', G.oct(u(.03)), P.core, 3.2, [0, u(.72), 0], 0, [1, 1.4, 1]); k.b('wR', G.cone(u(.012), u(.05), 6), P.gold, [0, -u(.46), 0], [PI, 0, 0]);
     k.ref('blade', 'wR', [0, u(.6), 0], [0, 0, PI / 2], u(.15)); k.ref('tip', 'wR', [0, u(.72), 0]); k.halo('wR', [0, u(.72), 0], P.core, u(.16));
   } };
   /* BLACK PAWN · Void Mite: a four-eyed chitinous skitterer with plasma mandibles on six segmented legs */
@@ -760,14 +771,6 @@
     hit: { spine: [-.18, 0, 0], chest: [-.32, 0, .08], neck: [-.12, 0, 0], head: [-.32, .2, 0], uL: [-.3, 0, .3], uR: [-.3, 0, -.3], fL: [-.5, 0, 0], fR: [-.5, 0, 0] }
   } };
   /* BLACK KING · Oblivion Monarch: a crowned void entity, a nebula cape, an abyssal scepter with a magenta singularity */
-  // The two Kings are posed from their sculpts: the sculpt's stance is the REST pose (right forearm forward, fist round the scepter; left arm hanging), idle is therefore zero and every other pose is the old
-  // absolute arm pose (STYLE.polearm idle + KING_PO delta) minus that rest. Bone angles are Euler x (negative = forward), y, z (outward = +z on L, -z on R).
-  const kingStyle = rest => {
-    const T0 = merge(STYLE.polearm, KING_PO), idle = T0.idle, arm = Object.keys(rest), out = {};
-    Object.keys(T0).forEach(p => { out[p] = Object.assign({}, T0[p]); if (p === 'idle') { arm.forEach(b => { out[p][b] = [0, 0, 0]; }); return; }
-      arm.forEach(b => { const a = idle[b] || [0, 0, 0], d = T0[p][b] || [0, 0, 0]; out[p][b] = [a[0] + d[0] - rest[b][0], a[1] + d[1] - rest[b][1], a[2] + d[2] - rest[b][2]]; }); });
-    return out;
-  };
   const BK_REST = { uR: [-.34, 0, -.08], fR: [-1.33, 0, 0], wR: [1.67, 0, 0], uL: [0, 0, .22], fL: [-.15, 0, -.4] };
   STYLE.kingB = kingStyle(BK_REST);
   ARCH['black:king'] = { H: 1.76, style: 'kingB', loco: 'hover', hoverH: .13, hoverAmp: .022, sway: .012, keep: ['wR'], build(k) {

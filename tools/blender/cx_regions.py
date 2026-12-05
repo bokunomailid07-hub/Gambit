@@ -331,6 +331,38 @@ def monarch(cen, nrm, part, P=None, mirrored=True):
     return mirror(cen, lab) if mirrored else lab
 
 
+def regent(cen, nrm, part, P=None, mirrored=True):
+    """Chronos Regent (white king) zones. Same frame as strider(); full height about 1.92 (crown included, the rig's body H is 1.72). Alabaster plate (ARM) everywhere; CLOTH (soft pale mint-ivory) for the star-field cape; LEATHER recoloured mint for the long hair;
+    SUIT (pale grey-teal skin, set by suitCol) on the neck; EMI (kept thin and dim) for the visor band, the brow gem, the chest core, the two shoulder gems, the belt
+    gem and a few pale-cyan glyph lines on the tabard, knees and boots. The astrolabe halo and the staff are not part of the mesh (erased from the views): they are kept prop bones. Measured on the sheet: 1 px = 2.2 mm,
+    ground at y 948."""
+    p = dict(VIS_Z=1.69, VIS_W=.075, VIS_T=.010, VEIN_W=.0042)
+    if P: p.update(P)
+    z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]; nb = nrm[:, 1]; nu = nrm[:, 2]
+    lab = np.full(len(cen), ARM, np.int8)
+    is_ = (lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])) if np.asarray(part).dtype.kind in 'iu' else (lambda *ns: np.isin(part, ns))
+    lab[is_('cape')] = CLOTH
+    lab[is_('neck')] = SUIT
+    head = is_('head'); lab[(head | is_('neck')) & (z < 1.70) & (z > 1.40) & ((ax > .065) | (nb > .35))] = LEATHER                    # the long hair (LEATHER: recoloured mint by kcol, so the cape's CLOTH stays pale), falling behind and beside the face
+    lab[head & (z < 1.62) & (nf > .2) & (ax < .05)] = SUIT                                                                      # the face below the visor
+    lab[head & (nf > .25) & (ax < p['VIS_W']) & (np.abs(z - p['VIS_Z']) < p['VIS_T'])] = EMI                                    # visor band
+    for gx, gz, rx, rz in REGENT_GEMS: lab[(((ax - gx) / rx) ** 2 + ((z - gz) / rz) ** 2 < 1) & (nf > .1)] = EMI
+    seg = lambda x0, z0, x1, z1, w: (lambda dx, dz, L2: np.hypot(ax - (x0 + dx * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1)), z - (z0 + dz * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1))) < w)(x1 - x0, z1 - z0, (x1 - x0) ** 2 + (z1 - z0) ** 2)
+    vein = np.zeros(len(cen), bool); W = p['VEIN_W']; front = nf > .2; tor = is_('chest', 'spine', 'hips')
+    vein |= tor & front & seg(.0, 1.33, .0, 1.16, W * .9)                                                                         # sternum line below the core
+    vein |= tor & front & seg(.0, 1.38, .09, 1.30, W) ; vein |= tor & front & seg(.09, 1.30, .08, 1.18, W)                        # chest filigree
+    vein |= is_('hips', 't', 'k') & front & seg(.0, .98, .0, .46, W * .9)                                                          # tabard glyph spine
+    vein |= is_('hips', 't', 'k') & front & seg(.035, .85, .035, .62, W) ; vein |= is_('hips', 't', 'k') & front & seg(.0, .66, .045, .66, W)   # tabard glyph branches
+    vein |= is_('k') & front & (np.abs(np.hypot(ax - .13, z - .56) - .022) < W)                                                    # knee glyph ring
+    vein |= is_('a', 'k') & front & seg(.15, .30, .15, .20, W * 1.4)                                                              # boot trim
+    lab[vein & ~head] = EMI
+    return mirror(cen, lab) if mirrored else lab
+
+
+# Chronos Regent gems (|x|, z, half width, half height): brow, chest core, shoulder gems, belt gem
+REGENT_GEMS = ((0.0, 1.80, .011, .019), (0.0, 1.44, .034, .034), (.12, 1.49, .017, .017), (0.0, 1.11, .022, .030))
+
+
 # Oblivion Monarch gems (|x|, z, half width, half height): brow, chest star, belt
 MONARCH_GEMS = ((0.0, 1.81, .010, .017), (0.0, 1.38, .022, .034), (0.0, 1.05, .016, .022))
 
