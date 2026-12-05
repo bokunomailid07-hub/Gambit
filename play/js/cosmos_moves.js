@@ -22,13 +22,13 @@
     'white:bishop': { travel: 'hover',   kind: 'vortex',      reach: 3.4, antic: .65, dash: .42, hs: 90,  diss: 1.3, call: ['Return to the mycelium.', 'Rooted.', 'The spores remember.'] },
     'white:rook':   { travel: 'stomp',   kind: 'rocket',      reach: 9,   antic: .7,  dash: .3,  hs: 110, diss: 1.0, call: ['Gravity wins.', 'Hold the line.', 'Crushed to stardust.'] },
     'white:queen':  { travel: 'glide',   kind: 'glaive',      reach: 1.05, antic: .6, dash: .3,  hs: 100, diss: 1.15, call: ['By the light of a new star.', 'Supernova.', 'Kneel to the dawn.'] },
-    'white:king':   { travel: 'walk',    kind: 'chrono',      reach: 2.6, antic: .7,  dash: .4,  hs: 110, diss: 1.2, call: ['Your time is spent.', 'Rewound to nothing.', 'The clock stops.'] },
+    'white:king':   { travel: 'hover',   kind: 'crush',       reach: 3.0, antic: .8,  dash: .36, hs: 120, diss: 1.0, call: ['Time folds.', 'Crushed to a moment.', 'The clock stops.'] },
     'black:pawn':   { travel: 'skitter', kind: 'bite',        reach: .72, antic: .4,  dash: .2,  hs: 70,  diss: .9,  call: ['Skrrrk!', 'Consumed.', 'Feed.'] },
     'black:knight': { travel: 'prowl',   kind: 'pounce',      reach: .9,  antic: .45, dash: .3,  hs: 95,  diss: 1.0, call: ['Torn through the rift.', 'Prey.', 'No shadow is safe.'] },
     'black:bishop': { travel: 'hover',   kind: 'orbs',        reach: 3.0, antic: .65, dash: .45, hs: 85,  diss: 1.2, call: ['Unravel.', 'Entropy always wins.', 'Come apart.'] },
     'black:rook':   { travel: 'stomp',   kind: 'rocket',      reach: 9,   antic: .7,  dash: .32, hs: 110, diss: 1.1, call: ['Collapse.', 'Event horizon.', 'Nothing escapes.'] },
     'black:queen':  { travel: 'glide',   kind: 'rings',       reach: 2.8, antic: .6,  dash: .36, hs: 100, diss: 1.15, call: ['Eclipsed.', 'Bow to the dark.', 'Six hands, one end.'] },
-    'black:king':   { travel: 'walk',    kind: 'void',        reach: 2.4, antic: .7,  dash: .38, hs: 110, diss: 1.2, call: ['Oblivion takes you.', 'Fade.', 'Unmade.'] }
+    'black:king':   { travel: 'hover',   kind: 'crush',       reach: 3.0, antic: .8,  dash: .36, hs: 120, diss: 1.0, call: ['Oblivion takes you.', 'Compressed.', 'Unmade.'] }
   };
   const SPEED = { walk: .62, glide: .5, hover: .55, leap: .5, prowl: .38, skitter: .34, stomp: .8 };   // seconds per square
   const beat = A => BEATS[A.team + ':' + A.type] || BEATS['white:pawn'];
@@ -54,7 +54,7 @@
   const body = (V, f = .56) => V.pos.clone().add(v3(0, V.ch.hSq * f, 0));
   const adj = (A, P, back) => { const d = P.clone().sub(A.pos).setY(0), L = d.length(); return L < 1e-4 ? A.pos.clone() : A.pos.clone().addScaledVector(d.normalize(), Math.max(0, L - back)); };
   const CH = ['cReady', 'cWind', 'cStrike', 'cCast', 'cHit', 'cAlt', 'glowK', 'hover', 'cOrb', 'orbSwirl', 'cThr'];
-  const reset = A => { CH.forEach(k => { A[k] = 0; }); A.zx = 0; if (A.ch && A.ch.group) { A.ch.group.rotation.order = 'XYZ'; A.ch.group.rotation.set(0, 0, 0); } };
+  const reset = A => { CH.forEach(k => { A[k] = 0; }); A.zx = 0; if (FXO.ball) FXO.ball.visible = false; if (A.ch && A.ch.group) { A.ch.group.rotation.order = 'XYZ'; A.ch.group.rotation.set(0, 0, 0); } };
   // tween several actor channels from their current values to targets (keys resolved once, nothing allocated per frame)
   function chan(A, tgt, dur, e) { const ks = Object.keys(tgt), f = ks.map(k => A[k] || 0), to = ks.map(k => tgt[k]); return tween(dur, p => { for (let i = 0; i < ks.length; i++) A[ks[i]] = f[i] + (to[i] - f[i]) * p; }, e || ease.io); }
   function go(A, B, dur, e, tick) { const x0 = A.pos.x, z0 = A.pos.z, x1 = B.x, z1 = B.z; return tween(dur, (p, raw) => { A.pos.x = x0 + (x1 - x0) * p; A.pos.z = z0 + (z1 - z0) * p; if (tick) tick(p, raw); }, e || ease.io); }
@@ -69,14 +69,17 @@
   const pool = () => RT && RT.fx.sparkle;
 
   /* ================================ smear ribbon + callout badge (made once per mount) ================================ */
-  const FXO = { smear: null, call: null, callT: 0, callIdx: {} };
+  const FXO = { smear: null, ball: null, call: null, callT: 0, callIdx: {} };
   function mount(ctx, c) {
     const cv = document.createElement('canvas'); cv.width = 128; cv.height = 16; const x = cv.getContext('2d'), g = x.createLinearGradient(0, 0, 128, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.75, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,1)'); x.fillStyle = g; x.fillRect(0, 0, 128, 16);
     const tex = new T.CanvasTexture(cv);
     const m = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: tex, color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
     m.visible = false; m.frustumCulled = false; m.renderOrder = 7; ctx.scene.add(m); c.own(m); FXO.smear = m;
+    // the King's crush: one energy shell (a soft additive sphere with a wire lattice) that wraps the victim while it is squeezed; made once, recoloured per team
+    const bg = new T.IcosahedronGeometry(1, 2), bm = new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false }), bw = new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, wireframe: true });
+    const ball = new T.Mesh(bg, bm); ball.add(new T.Mesh(bg, bw)); ball.userData.wire = bw; ball.visible = false; ball.frustumCulled = false; ball.renderOrder = 8; ctx.scene.add(ball); c.own(ball); FXO.ball = ball;
     const host = document.getElementById('stageBox') || document.body, el = document.createElement('div'); el.className = 'cx-call'; el.setAttribute('aria-live', 'polite'); host.appendChild(el); FXO.call = el;
-    c.restore(() => { el.remove(); FXO.call = null; FXO.smear = null; clearTimeout(FXO.callT); });
+    c.restore(() => { el.remove(); FXO.call = null; FXO.smear = null; FXO.ball = null; clearTimeout(FXO.callT); });
   }
   function smear(A, from, k) {
     const m = FXO.smear; if (!m) return; const dx = A.pos.x - from.x, dz = A.pos.z - from.z, L = Math.hypot(dx, dz); if (L < .05 || k <= 0) { m.visible = false; return; }
@@ -169,6 +172,32 @@
       colFx(COL[team][0], () => { X.beam(pL, qL, team, .55, .13); X.beam(pR, qR, team, .55, .13); X.arcs(pL, qL, team, .35); X.arcs(pR, qR, team, .35); X.flash(pL, team, .7, .18); X.flash(pR, team, .7, .18); });
       await wait(.2);
     },
+    // Kings: telekinetic crush. The scepter locks on and lifts the victim into the air, the King bends over it and squeezes it into a tight spinning ball inside an energy shell, then lets it fall;
+    // it hits the board and playCap's finisher (the 'crush' variant) implodes it. Every channel the victim's rig reads is restored by removeActor, so nothing else needs cleaning up.
+    async crush(A, V) {
+      const team = A.team, g = V.ch.group, H = V.ch.hSq, y0 = V.yaw || 0, ball = FXO.ball, LIFT = 1.1 + H * .25, c0 = COL[team][0], c1 = COL[team][1], tip = tipOf(A); let last = -1;
+      const shell = (cy, r, o) => { if (!ball) return; ball.visible = true; ball.position.set(V.pos.x, cy, V.pos.z); ball.scale.setScalar(r); ball.material.color.set(c1).multiplyScalar(1.4); ball.material.opacity = o * .35; ball.userData.wire.color.set(c0).multiplyScalar(2); ball.userData.wire.opacity = o * .8; ball.rotation.y += .12; ball.rotation.x += .07; };
+      snd('charge', .8); await chan(A, { cWind: 0, cCast: 1, cReady: 0 }, .32, ease.o); snd('chrono', 1);
+      colFx(c0, () => { X.beam(tip, body(V, .5), team, .45, .1); X.arcs(tip, body(V, .5), team, .45); X.flash(tip, team, .9, .2); X.ring(V.pos, team, 1.3, .2, .5, .07); });
+      // 1. LIFT: the victim rises off the board, turning slowly, wrapped in rings that climb with it
+      await tween(.85, (p, raw) => {
+        const e = ease.io(p); V.zx = LIFT * e; V.yaw = y0 + e * PI * 1.6; V.yawT = V.yaw; V.cHit = .7 * e; if (g) g.rotation.x = -.35 * Math.sin(p * PI);
+        const k = Math.floor(raw * 7); if (k !== last) { last = k; _c.set(V.pos.x, V.zx + H * .1, V.pos.z); colFx(COL[team][k % 2], () => X.ring(_c, team, 1.0 - .3 * e, .15, .42, .05)); if (pool()) pool().emit(_c, EMO[team]); }
+      }, ease.lin);
+      // 2. SQUEEZE: the King bends over it, both hands closing; the victim is compressed into a ball, spinning faster, inside the shell
+      snd('heavy', .9); S.shake = Math.max(S.shake, .22); const sq = chan(A, { cCast: .35, cStrike: 1 }, .9, ease.io), cy0 = LIFT + H * .5; last = -1;
+      await tween(1.0, (p, raw) => {
+        const e = ease.io(p), s = 1 - .7 * e, sp = e * e * PI * 11; V.yaw = y0 + PI * 1.6 + sp; V.yawT = V.yaw; if (g) { g.scale.set(s * (1 + .12 * e), s * (1 - .1 * e), s * (1 + .12 * e)); g.rotation.x = -.35 * (1 - e); } V.zx = LIFT + H * .5 * (1 - s) + .06 * Math.sin(raw * 30) * e;
+        shell(V.zx + H * .5 * s, H * (.62 - .3 * e), .3 + .7 * e);
+        const k = Math.floor(raw * 9); if (k !== last) { last = k; _c.set(V.pos.x, V.zx + H * .5 * s, V.pos.z); colFx(COL[team][k % 2], () => X.ring(_c, team, 1.0 - .8 * e, .05, .3, .05)); if (pool()) pool().emit(_c, EMO[team]); if (k % 3 === 0) colFx(c0, () => X.arcs(tip, _c, team, .22)); }
+      }, ease.lin); await sq; snd('boom', .7);
+      colFx(c1, () => { X.flash(_c, team, 1.2, .25); X.sparks(_c, 10, team, 3, .4, .05, { white: true, g: 1 }); });
+      // 3. DROP: the ball falls (gravity), hits the board and bounces once; the shell flares and holds its shape for the finisher
+      await wait(.12); const z0 = V.zx, s1 = g ? g.scale.y : .3; await tween(.4, p => { V.zx = z0 * (1 - p * p); shell(V.zx + H * .5 * s1, H * .32, 1); }, ease.lin);
+      V.zx = 0; snd('land', 1); snd('stomp', .9); S.shake = Math.max(S.shake, .55);
+      colFx(c0, () => { X.ring(V.pos, team, .2, 2.4, .6, .1); X.ring(V.pos, team, .1, 1.5, .45, .06, true); X.crack(V.pos, team, 1.2, 1.0); }); VG.SFX.dust(V.pos.clone().setY(.05), { n: 9, size: .5, life: .8, spread: .5, up: .25 });
+      await tween(.22, p => { V.zx = Math.sin(p * PI) * .18; shell(V.zx + H * .5 * s1, H * .32, 1); }, ease.lin); V.zx = 0; shell(H * .5 * s1, H * .32, 1);
+    },
     async chrono(A, V) { await chan(A, { cWind: 0, cStrike: 1, cCast: .5 }, .16, ease.i); snd('chrono', 1); const q = body(V, .5); colFx(COL[A.team][1], () => { X.ring(V.pos, A.team, 1.4, .2, .45, .08); X.ring(V.pos, A.team, 1.8, .3, .5, .05, true); }); await wait(.2); colFx(COL[A.team][0], () => X.beam(tipOf(A), q, A.team, .35, .1)); },
     async singularity(A, V) { snd('heavy', .6); const q = body(V, .5), p0 = V.pos.clone(), c = A.ch.anchor('tip'); colFx(COL[A.team][1], () => X.arcs(c, q, A.team, .4)); await Promise.all([chan(A, { cWind: 0, cStrike: 1 }, .2, ease.i), tween(.2, p => { V.pos.x = lerp(p0.x, (p0.x + A.pos.x) / 2, p * .25); V.pos.z = lerp(p0.z, (p0.z + A.pos.z) / 2, p * .25); })]); snd('heavy', 1); colFx(COL[A.team][0], () => X.ring(V.pos, A.team, .2, 2.0, .6, .12)); },
     async rings(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .12, ease.i); const q = body(V, .55), p = tipOf(A); snd('bolt', .8); const a = bolt(p, q, A.team, .2, .06); await wait(.06); snd('bolt', .7); bolt(A.ch.anchor('hand'), q, A.team, .18, .05); await wait(.05); snd('bolt', .7); bolt(A.ch.anchor('head'), q, A.team, .16, .05); await a; },
@@ -179,7 +208,7 @@
   async function playCap(A, V, B) {
     const D = beat(A), team = A.team, col = COL[team][0];
     // ANTICIPATION
-    phase(0); face(A, V.pos); face(V, A.pos); const back = camPush(A, V, D.kind === 'rocket' ? .95 : .62); snd('charge', .9);
+    phase(0); face(A, V.pos); face(V, A.pos); const back = camPush(A, V, D.kind === 'rocket' || D.kind === 'crush' ? .95 : .62); snd('charge', .9);
     colFx(col, () => X.lock(V.pos, team, D.antic + D.dash + .2));
     await chan(A, { cReady: 1, glowK: .7 }, D.antic * .45, EZ.anticip);
     await Promise.all([chan(A, { cWind: 1, glowK: 1.3 }, D.antic * .55, ease.io), chan(V, { cReady: .5 }, D.antic * .5)]);
@@ -214,8 +243,18 @@
   // the victim: snaps back (cHit), slides, tilts, then dissolves in noise with motes rising; removed when gone
   const DUST = { white: { n: 9, cols: ['#ffffff', COL.white[0], COL.white[1]], spread: 2.4, up: .9, life: 1.4, size: .075, g: -.25, r: .3 }, black: { n: 9, cols: ['#ffffff', COL.black[0], COL.black[1]], spread: 2.4, up: .9, life: 1.4, size: .075, g: -.25, r: .3 } };
   async function finisher(V, A, dur) {
-    if (!V || V.dead) return; const heavy = beat(A).kind === 'rocket'; const d = _b.copy(V.pos).sub(A.pos).setY(0); if (d.lengthSq() < 1e-6) d.set(0, 0, 1); d.normalize(); const dx = d.x, dz = d.z, p0x = V.pos.x, p0z = V.pos.z, team = V.team, H = V.ch.hSq, rid = S.runId;
+    if (!V || V.dead) return; const kind = beat(A).kind, heavy = kind === 'rocket', crush = kind === 'crush'; const d = _b.copy(V.pos).sub(A.pos).setY(0); if (d.lengthSq() < 1e-6) d.set(0, 0, 1); d.normalize(); const dx = d.x, dz = d.z, p0x = V.pos.x, p0z = V.pos.z, team = V.team, H = V.ch.hSq, rid = S.runId;
     snd('dissolve', .9, .05); let last = -1;
+    if (crush) {      // the crushed ball implodes: the shell collapses with it, the victim shrinks to nothing and sheds motes, then it is gone
+      const g = V.ch.group, s0 = g ? g.scale.x : .3, ball = FXO.ball, c0 = COL[A.team][0], r0 = H * .32; let l2 = -1;
+      await tween(Math.max(.5, dur * .7), (p, raw) => {
+        if (g) g.scale.setScalar(s0 * (1 - ease.i(p))); if (V.ch.dissolve) V.ch.dissolve(Math.min(1, p * 1.1), c0); V.yaw = (V.yaw || 0) + .5; V.yawT = V.yaw;
+        if (ball) { ball.scale.setScalar(Math.max(.001, r0 * (1 - .9 * ease.i(p)))); ball.material.opacity = .35 * (1 - p); ball.userData.wire.opacity = .8 * (1 - p); ball.rotation.y += .2; }
+        const k = Math.floor(raw * 14); if (pool() && k !== l2) { l2 = k; _c.set(V.pos.x + (Math.random() - .5) * .3, H * .15 + Math.random() * .25, V.pos.z + (Math.random() - .5) * .3); pool().emit(_c, EMO[A.team]); pool().emit(_c, DUST[A.team]); }
+      }, ease.lin);
+      colFx(c0, () => { X.flash(_c, A.team, 1.6, .3, true); X.ring(V.pos, A.team, .8, .05, .4, .08); }); if (ball) ball.visible = false;
+      if (rid === S.runId && !V.dead) X.removeActor(V); return;
+    }
     await tween(.25, p => { V.cHit = p; V.cReady = 0; V.pos.x = p0x + dx * (heavy ? .6 : .25) * p; V.pos.z = p0z + dz * (heavy ? .6 : .25) * p; if (V.ch.group) V.ch.group.rotation.x = -.35 * p; }, ease.o);
     await tween(dur, (p, raw) => {
       if (V.ch.dissolve) V.ch.dissolve(Math.min(1, p * 1.05), COL[A.team][0]); if (V.ch.group) V.ch.group.rotation.x = -.35 - .25 * p;
@@ -236,7 +275,7 @@
   }
 
   // rehearsal for the pre-warm: the smear ribbon's material is compiled with the scene (it is already in it); nothing else is cosmos-specific
-  function rehearse() { if (FXO.smear) { FXO.smear.visible = true; FXO.smear.position.set(0, -40, 0); } return () => { if (FXO.smear) FXO.smear.visible = false; }; }
+  function rehearse() { if (FXO.smear) { FXO.smear.visible = true; FXO.smear.position.set(0, -40, 0); } if (FXO.ball) { FXO.ball.visible = true; FXO.ball.position.set(0, -40, 0); FXO.ball.material.opacity = .01; FXO.ball.userData.wire.opacity = .01; } return () => { if (FXO.smear) FXO.smear.visible = false; if (FXO.ball) FXO.ball.visible = false; }; }
 
   const SEQC = {}; ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn'].forEach(t => { SEQC[t + 'Move'] = playMove; SEQC[t + 'Cap'] = playCap; });
   VG.SEQC = SEQC; VG.CM = { BEATS, STRIKE, playMove, playCap, defeat, mount, rehearse, callout, reset };

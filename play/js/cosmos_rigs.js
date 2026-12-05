@@ -619,6 +619,14 @@
     k.g(name, G.cone(u(r), u(len), 8), col, 2.2, [0, -u(len) / 2, 0], [PI, 0, 0]); k.g(name, G.cone(u(r * .5), u(len * .62), 6), P.core, 3.4, [0, -u(len) * .31, 0], [PI, 0, 0]); k.g(name, G.cone(u(r * 1.5), u(len * .3), 8), col, 1.4, [0, -u(len) * .15, 0], [PI, 0, 0]);
   }
   const ROOK_FLY = { cast: { uL: [-1.5, 0, .1], uR: [-1.5, 0, -.1], fL: [-.12, 0, 0], fR: [-.12, 0, 0], chest: [.12, 0, 0], head: [-.12, 0, 0], tL: [.3, 0, 0], tR: [.42, 0, 0], kL: [.55, 0, 0], kR: [.7, 0, 0] } };   // both open palms thrust forward, legs trailing
+
+  // Kings (both): the scepter aims at the victim on cast (right arm out, wR swings the staff from hanging to pointing along the arm) and both hands close on the squeeze (strike): the King bends over the crush
+  const KING_PO = {
+    ready: { uR: [-.25, 0, -.08], fR: [-.2, 0, 0], uL: [-.2, 0, .1], fL: [-.15, 0, 0], head: [-.06, 0, 0] },
+    wind: { uR: [-.7, 0, -.1], fR: [-.35, 0, 0], wR: [1.2, 0, 0], uL: [-.55, 0, .35], fL: [-.4, 0, 0], chest: [-.12, 0, 0], head: [-.15, 0, 0] },
+    cast: { uR: [-1.2, 0, -.12], fR: [-.2, 0, 0], wR: [2.4, 0, 0], uL: [-.85, 0, .4], fL: [-.45, 0, 0], chest: [-.1, 0, 0], head: [-.12, 0, 0] },
+    strike: { uR: [-1.05, 0, -.05], fR: [-.5, 0, 0], wR: [2.2, 0, 0], uL: [-1.0, 0, -.1], fL: [-.95, 0, 0], chest: [.3, 0, 0], spine: [.14, 0, 0], head: [.22, 0, 0] }
+  };
   ARCH['white:rook'] = { H: 1.45, style: 'brawler', loco: 'stomp', rimS: .45, specS: 0, inkS: 1, tint: [.82, .95, .9], suitCol: '#33505a', poses: ROOK_FLY, flames: ['flmBL', 'flmBR', 'flmDL', 'flmDR'], keep: ['flmBL', 'flmBR', 'flmDL', 'flmDR', 'ringS0', 'ringS1', 'ringW', 'ringF0', 'ringF1', 'ringK0', 'ringK1'], build(k) {
     const u = k.u, P = k.P, o = { leg: .5235, th: .2414, sh: .2103, hipW: .138, shW: .141, shY: .145, ua: .152, fa: .2, sp: .083, ch: .083, nk: .186, hd: .03 };      // fitted to the sheet (H 1.45 with the head spikes): hip joint .73, knee .38, ankle .075, chest 1.0, shoulder (.205, 1.21), elbow .99, wrist .70
     humanoid(k, o);
@@ -667,7 +675,7 @@
     hit: { spine: [-.18, 0, 0], chest: [-.32, 0, .08], neck: [-.12, 0, 0], head: [-.32, .2, 0], uL: [-.3, 0, .3], uR: [-.3, 0, -.3], fL: [-.5, 0, 0], fR: [-.5, 0, 0] }
   } };
   /* WHITE KING · Chronos Regent: cyber-monastic vestments, a floating astrolabe halo, a cosmic staff crowned with a star */
-  ARCH['white:king'] = { H: 1.72, style: 'polearm', loco: 'walk', build(k) {
+  ARCH['white:king'] = { H: 1.72, style: 'polearm', loco: 'hover', hoverH: .13, hoverAmp: .022, sway: .012, poses: KING_PO, keep: ['wR', 'astro'], build(k) {
     const u = k.u, P = k.P, o = { leg: .5, th: .22, sh: .22, hipW: .055, shW: .115, ua: .16, fa: .15, sp: .08, ch: .13, nk: .15, hd: .05 };
     humanoid(k, o); legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .055, tr1: .04, kr: .032, sr0: .036, sr1: .028, footL: .11, footW: .05, kneeCol: P.suit });
     k.b('hips', G.lathe([[u(.07), u(.06)], [u(.09), u(-.05)], [u(.13), u(-.25)], [u(.155), u(-.4)], [u(.14), u(-.42)]], 20), P.iv, 0, 0, [1, 1, .8]); k.b('hips', G.box(u(.06), u(.42), u(.02)), P.suit, [0, -u(.16), u(.11)], [-.2, 0, 0]);
@@ -752,7 +760,7 @@
     hit: { spine: [-.18, 0, 0], chest: [-.32, 0, .08], neck: [-.12, 0, 0], head: [-.32, .2, 0], uL: [-.3, 0, .3], uR: [-.3, 0, -.3], fL: [-.5, 0, 0], fR: [-.5, 0, 0] }
   } };
   /* BLACK KING · Oblivion Monarch: a crowned void entity, a nebula cape, an abyssal scepter with a magenta singularity */
-  ARCH['black:king'] = { H: 1.76, style: 'polearm', loco: 'walk', build(k) {
+  ARCH['black:king'] = { H: 1.76, style: 'polearm', loco: 'hover', hoverH: .13, hoverAmp: .022, sway: .012, poses: KING_PO, keep: ['wR'], build(k) {
     const u = k.u, P = k.P, o = { leg: .5, th: .22, sh: .22, hipW: .055, shW: .12, ua: .16, fa: .15, sp: .08, ch: .13, nk: .15, hd: .05 };
     humanoid(k, o); legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .056, tr1: .042, kr: .034, sr0: .038, sr1: .028, footL: .11, footW: .05, kneeCol: P.suit });
     k.b('hips', G.lathe([[u(.07), u(.06)], [u(.09), u(-.05)], [u(.12), u(-.22)], [u(.14), u(-.36)]], 18), P.iv, 0, 0, [1, 1, .8]); for (let i = 0; i < 6; i++) { const a = (i / 6 - .5) * 2.4; k.b('hips', G.cone(u(.03), u(.12), 3), P.iv, [Math.sin(a) * u(.13), -u(.4), Math.cos(a) * u(.1)], [PI, a, 0], [1, 1, .25]); }
