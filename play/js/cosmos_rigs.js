@@ -619,9 +619,10 @@
     k.g(name, G.cone(u(r), u(len), 8), col, 2.2, [0, -u(len) / 2, 0], [PI, 0, 0]); k.g(name, G.cone(u(r * .5), u(len * .62), 6), P.core, 3.4, [0, -u(len) * .31, 0], [PI, 0, 0]); k.g(name, G.cone(u(r * 1.5), u(len * .3), 8), col, 1.4, [0, -u(len) * .15, 0], [PI, 0, 0]);
   }
   const ROOK_FLY = { cast: { uL: [-1.5, 0, .1], uR: [-1.5, 0, -.1], fL: [-.12, 0, 0], fR: [-.12, 0, 0], chest: [.12, 0, 0], head: [-.12, 0, 0], tL: [.3, 0, 0], tR: [.42, 0, 0], kL: [.55, 0, 0], kR: [.7, 0, 0] } };   // both open palms thrust forward, legs trailing
-  ARCH['white:rook'] = { H: 1.45, style: 'brawler', loco: 'stomp', poses: ROOK_FLY, flames: ['flmBL', 'flmBR', 'flmDL', 'flmDR'], keep: ['flmBL', 'flmBR', 'flmDL', 'flmDR', 'ringS0', 'ringS1', 'ringW', 'ringF0', 'ringF1', 'ringK0', 'ringK1'], build(k) {
-    const u = k.u, P = k.P, o = { leg: .4, th: .17, sh: .17, hipW: .08, shW: .17, ua: .17, fa: .17, sp: .08, ch: .14, nk: .16, hd: .03 };
-    humanoid(k, o); legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .075, tr1: .065, kr: .055, sr0: .065, sr1: .06, footL: .16, footW: .09, thighCol: P.ivS, kneeCol: P.suitD });
+  ARCH['white:rook'] = { H: 1.45, style: 'brawler', loco: 'stomp', rimS: .45, specS: 0, inkS: 1, tint: [.82, .95, .9], suitCol: '#33505a', poses: ROOK_FLY, flames: ['flmBL', 'flmBR', 'flmDL', 'flmDR'], keep: ['flmBL', 'flmBR', 'flmDL', 'flmDR', 'ringS0', 'ringS1', 'ringW', 'ringF0', 'ringF1', 'ringK0', 'ringK1'], build(k) {
+    const u = k.u, P = k.P, o = { leg: .5235, th: .2414, sh: .2103, hipW: .138, shW: .141, shY: .145, ua: .152, fa: .2, sp: .083, ch: .083, nk: .186, hd: .03 };      // fitted to the sheet (H 1.45 with the head spikes): hip joint .73, knee .38, ankle .075, chest 1.0, shoulder (.205, 1.21), elbow .99, wrist .70
+    humanoid(k, o);
+    ['L', 'R'].forEach(S => { const s = S === 'L' ? 1 : -1; k.by['u' + S].rotation.set(0, 0, s * .22); k.by['f' + S].rotation.set(0, 0, s * .1); });      // the sculpt's arms hang a little away from the body: that is the REST pose legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .075, tr1: .065, kr: .055, sr0: .065, sr1: .06, footL: .16, footW: .09, thighCol: P.ivS, kneeCol: P.suitD });
     k.b('hips', G.ico(u(.11), 1), P.ivS, [0, 0, 0], 0, [1.2, .7, .9]);
     k.b('spine', G.ico(u(.11), 1), P.iv, [0, u(.06), 0], 0, [1.15, .9, .9]); k.g('spine', G.tube([[-u(.05), u(.02), u(.09)], [u(.0), u(.06), u(.1)], [u(.04), u(.1), u(.09)]], u(.006), 8, 4, .5), P.mint, 2.4);
     k.b('chest', G.ico(u(.16), 1), P.iv, [0, u(.08), 0], 0, [1.25, .95, .85]); k.g('chest', G.ico(u(.035), 0), P.core, 3, [0, u(.09), u(.13)]);
@@ -630,11 +631,11 @@
     k.b('head', G.box(u(.1), u(.08), u(.1)), P.ivS, [0, u(.03), u(.03)], [.1, .785 * 0, 0]); k.g('head', G.box(u(.07), u(.012), u(.01)), P.core, 3.2, [0, u(.035), u(.082)]);
     ['L', 'R'].forEach((S, j) => { const s = j ? -1 : 1; limb(k, 'u' + S, u(.17), u(.06), u(.05), P.ivS); joint(k, 'f' + S, u(.05), P.suitD); limb(k, 'f' + S, u(.16), u(.06), u(.075), P.iv); k.b('h' + S, G.ico(u(.075), 0), P.iv, [0, -u(.05), 0]); strip(k, 'f' + S, u(.01), u(.1), P.core, 2.2, [s * u(.06), -u(.08), 0]); });
     // the seven gravity rings of the sheet: thin mint hoops with a stone node, round each shoulder, the waist, both forearms and both shins (spun slowly, kept as props)
-    [['ringS0', 'uL', 0, .07], ['ringS1', 'uR', 0, .07], ['ringW', 'hips', .0, .15], ['ringF0', 'fL', -.07, .095], ['ringF1', 'fR', -.07, .095], ['ringK0', 'kL', -.1, .11], ['ringK1', 'kR', -.1, .11]].forEach(([nm, par, dy, r], i) => {
+    [['ringS0', 'uL', 0, .07], ['ringS1', 'uR', 0, .07], ['ringW', 'spine', .0, .15], ['ringF0', 'fL', -.15, .095], ['ringF1', 'fR', -.15, .095], ['ringK0', 'kL', -.09, .11], ['ringK1', 'kR', -.09, .11]].forEach(([nm, par, dy, r], i) => {
       k.bone(nm, par, 0, u(dy), 0); k.g(nm, G.tor(u(r), u(.006), 4, 40), i % 3 ? P.mint : P.core, 2.4, 0, [PI / 2, 0, 0]); k.g(nm, G.ico(u(.014), 0), P.ivS, 1.0, [u(r), 0, 0]); k.spin(nm, 'y', (i % 2 ? -1 : 1) * (.7 + i * .06));
     });
     flame(k, 'flmBL', 'aL', 0, -u(.03), -u(.02), .12, P.mint, .035, .42); flame(k, 'flmBR', 'aR', 0, -u(.03), -u(.02), .12, P.mint, .035, .42);
-    flame(k, 'flmDL', 'chest', u(.09), u(.1), -u(.14), 1.75, P.mint, .035, .4); flame(k, 'flmDR', 'chest', -u(.09), u(.1), -u(.14), 1.75, P.mint, .035, .4);
+    flame(k, 'flmDL', 'chest', u(.09), u(.1), -u(.2), 1.75, P.mint, .035, .4); flame(k, 'flmDR', 'chest', -u(.09), u(.1), -u(.2), 1.75, P.mint, .035, .4);
     k.ref('palmL', 'hL', [0, -u(.08), 0]); k.ref('palmR', 'hR', [0, -u(.08), 0]);
     k.ref('blade', 'hR', [0, -u(.06), 0], [0, 0, -PI / 2], u(.08)); k.ref('tip', 'hR', [0, -u(.1), 0]);
   } };

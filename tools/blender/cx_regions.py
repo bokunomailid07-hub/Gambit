@@ -238,6 +238,39 @@ def oracle(cen, nrm, part, P=None, mirrored=True):
     return mirror(cen, lab) if mirrored else lab
 
 
+def golem(cen, nrm, part, P=None, mirrored=True):
+    """Monolith Warden (white rook) zones. Same frame as strider(); body H = 1.45 (head spikes included). Weathered ivory stone (ARM) everywhere; SUIT (dark slate recesses) at the neck, waist band, groin, elbows, back of the knees
+    and ankles; RUBBER for the soles; EMI (thin, dim: the bake gain does the rest) for the visor eyes, the sternum spine, chest and pauldron glyph rings, the abdomen chevrons, the forearm teardrop glyphs, thigh streaks, knee bands
+    and the zig-zag down the back. Measured on the sheet: 1 px = 3.4 mm, ground at y 807."""
+    p = dict(EYE_Z=1.375, EYE_AXC=.04, EYE_L=.034, EYE_T=.008, EYE_SL=.3, VEIN_W=.0058, ELBOW=(.26, .99), ELBOW_R=.06)
+    if P: p.update(P)
+    z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]; nb = nrm[:, 1]; nu = nrm[:, 2]
+    lab = np.full(len(cen), ARM, np.int8)
+    is_ = (lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])) if np.asarray(part).dtype.kind in 'iu' else (lambda *ns: np.isin(part, ns))
+    lab[is_('neck')] = SUIT
+    waist = is_('spine') & (z < .95); lab[waist] = SUIT; lab[waist & (ax < .07) & (nf > .30)] = ARM                              # dark abdomen plates, the centre plate stays stone
+    lab[is_('hips') & (z < .70) & (ax < .09) & (nf > -.2)] = SUIT                                                               # groin (a small dark gusset)
+    ex, ez = p['ELBOW']; lab[is_('u', 'f') & ((ax - ex) ** 2 + (z - ez) ** 2 < p['ELBOW_R'] ** 2)] = SUIT                       # elbow joints
+    lab[is_('k') & (z > .34) & (z < .43) & (nb > .35)] = SUIT                                                                   # back of the knee
+    lab[is_('a') & (z > .09) & (z < .15)] = SUIT                                                                                # ankle gap
+    lab[is_('a') & (z < .05)] = RUBBER                                                                                          # soles
+    head = is_('head'); u = ax - p['EYE_AXC']; half = p['EYE_T'] * np.sqrt(np.clip(1 - (u / p['EYE_L']) ** 2, 0, 1)) + .001
+    lab[head & (nf > .25) & (np.abs(u) < p['EYE_L']) & (np.abs(z - (p['EYE_Z'] + p['EYE_SL'] * u)) < half)] = EMI                 # visor eyes
+    seg = lambda x0, z0, x1, z1, w: (lambda dx, dz, L2: np.hypot(ax - (x0 + dx * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1)), z - (z0 + dz * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1))) < w)(x1 - x0, z1 - z0, (x1 - x0) ** 2 + (z1 - z0) ** 2)
+    ring = lambda x0, z0, r, w: np.abs(np.hypot(ax - x0, z - z0) - r) < w
+    vein = np.zeros(len(cen), bool); W = p['VEIN_W']; front = nf > .2; back = nb > .2; tor = is_('chest', 'spine', 'hips')
+    vein |= tor & front & (ax < W * .8) & (z > 1.02) & (z < 1.22)                                                               # sternum line
+    vein |= tor & front & ring(.12, 1.14, .035, W) ; vein |= tor & front & ((ax - .12) ** 2 + (z - 1.14) ** 2 < .008 ** 2)        # chest glyph ring + dot
+    vein |= is_('u', 'chest') & front & ring(.25, 1.17, .036, W); vein |= is_('u', 'chest') & front & ((ax - .25) ** 2 + (z - 1.17) ** 2 < .009 ** 2)   # pauldron glyph
+    vein |= tor & front & seg(.0, 1.00, .07, .96, W) ; vein |= tor & front & seg(.0, .94, .07, .90, W)                          # abdomen chevrons
+    vein |= is_('f') & front & seg(.34, .93, .36, .78, W * 1.5)                                                                 # forearm teardrop glyph
+    vein |= is_('t') & front & seg(.19, .66, .24, .52, W)                                                                       # thigh streak
+    vein |= is_('k') & front & seg(.13, .40, .27, .40, W)                                                                       # knee band
+    vein |= tor & back & (ax < W * .9) & (z > 1.0) & (z < 1.30); vein |= tor & back & seg(.0, 1.18, .07, 1.10, W); vein |= tor & back & seg(.0, 1.08, .07, 1.0, W)   # back zig-zag spine
+    lab[vein & ~head] = EMI
+    return mirror(cen, lab) if mirrored else lab
+
+
 # Mycelial Oracle gems (|x|, z, half width, half height): brow, chest, belt
 ORACLE_GEMS = ((0.0, 1.600, .011, .016), (0.0, 1.280, .016, .022), (0.0, .968, .016, .020))
 
