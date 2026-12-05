@@ -23,6 +23,9 @@ if IK:                                                                          
     gl, gn = ndi.label(near); edge = set(np.unique(np.concatenate([gl[0], gl[-1], gl[:, 0], gl[:, -1]]))) - {0}
     for e in ER: _, b = e.split(':'); x0, x1, y0, y1 = [int(v) for v in b.split(',')]; edge |= set(np.unique(gl[y0:y1, x0:x1])) - {0}
     gnd = ndi.binary_dilation(np.isin(gl, list(edge)), iterations=IK[1] if len(IK) > 1 else 3); mask = ~gnd; mask = ndi.binary_fill_holes(ndi.binary_opening(mask, iterations=1))
+    if len(IK) > 2:                                                                       # --ink=LUM,ERODE,HOLE: enclosed patches of plain ground colour (the gap between an arm and the torso that the hole fill closed) are NOT figure: a generator would model them as a slab. Size >= HOLE px.
+        gcol = (lum >= 45) & (lum <= 115) & (spread <= 20); gcol = ndi.binary_opening(gcol, iterations=2); hl, hn = ndi.label(gcol); hs = np.bincount(hl.ravel()); ok = hs >= IK[2]; ok[0] = False
+        hole = ok[hl] & mask; print('ground-coloured holes removed from the mask:', int(hole.sum()), 'px'); mask &= ~hole
 elif BR:                                                                                    # --bright=TOL: figure = whatever the ground cannot reach: flood the pixels within TOL of the ground model from the sheet edge and the erased boxes (the figures carry a dark ink outline, so the flood stops at it; leg gaps stay open to the ground, enclosed hollows stay figure)
     near = ndi.binary_closing(d <= BR[0], iterations=1)                                    # the sheet's 1-2 px grid lines would otherwise wall off the gaps between the legs
     for e in ER: _, b = e.split(':'); x0, x1, y0, y1 = [int(v) for v in b.split(',')]; near[y0:y1, x0:x1] = True
