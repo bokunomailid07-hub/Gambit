@@ -291,9 +291,9 @@ def juggernaut(cen, nrm, part, P=None, mirrored=True):
     lab[head & (nf > .25) & (np.abs(u) < p['EYE_L']) & (np.abs(z - (p['EYE_Z'] + p['EYE_SL'] * u)) < half)] = EMI                 # visor slits
     seg = lambda x0, z0, x1, z1, w: (lambda dx, dz, L2: np.hypot(ax - (x0 + dx * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1)), z - (z0 + dz * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1))) < w)(x1 - x0, z1 - z0, (x1 - x0) ** 2 + (z1 - z0) ** 2)
     vein = np.zeros(len(cen), bool); W = p['VEIN_W']; front = nf > .2; back = nb > .2; tor = is_('chest', 'spine', 'hips')
-    vein |= is_('u', 'chest') & front & seg(.20, 1.30, .30, 1.20, W); vein |= is_('u', 'chest') & front & seg(.26, 1.28, .22, 1.18, W * .8)   # shoulder cracks
+    vein |= is_('u', 'chest') & front & seg(.20, 1.30, .30, 1.20, W)   # shoulder crack
     vein |= tor & front & seg(.06, 1.08, .17, 1.02, W) ; vein |= tor & front & seg(.06, 1.18, .16, 1.24, W)                      # chest cracks off the core
-    vein |= is_('f') & front & seg(.37, .93, .39, .78, W * 1.2); vein |= is_('f') & front & seg(.34, .88, .43, .83, W); vein |= is_('f') & front & seg(.40, .96, .36, .84, W)   # gauntlet crack network
+    vein |= is_('f') & front & seg(.37, .93, .39, .78, W * 1.2)   # gauntlet crackwork
     vein |= is_('t') & front & seg(.19, .66, .23, .52, W * 1.3)                                                                  # thigh slit
     vein |= is_('k') & front & ((ax - .17) ** 2 + (z - .43) ** 2 < .012 ** 2)                                                    # knee dots
     vein |= is_('k', 'a') & back & ((ax - .17) ** 2 + (z - .23) ** 2 < .03 ** 2)                                                 # violet shin lenses (back of the shin)
