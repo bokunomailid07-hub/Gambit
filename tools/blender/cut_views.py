@@ -16,7 +16,7 @@ for _ in range(4):
     bg = np.zeros((H * W, 3), np.float32)
     for c in range(3): coef = np.linalg.lstsq(A[use][::7], im.reshape(-1, 3)[use][::7, c], rcond=None)[0]; bg[:, c] = A @ coef
     d = np.abs(im.reshape(-1, 3) - bg).max(1); use = d < 14
-d = np.abs(im - bg.reshape(H, W, 3)).max(2); mask = d > 22
+d = np.abs(im - bg.reshape(H, W, 3)).max(2); TH = [int(a.split('=')[1]) for a in raw if a.startswith('--thr=')]; mask = d > (TH[0] if TH else 22)      # --thr=N: figure-vs-ground colour distance (default 22; lower for a dark suit on a dark ground)
 if IK:                                                                                    # --ink=LUM: for a DARK figure on a mid-grey ground: the ink outline, dark armour and saturated glow are barriers (lum < LUM or channel spread > 28), the ground is flooded from the sheet edge / erased boxes, everything the flood cannot reach is figure
     lum = im.mean(2); spread = im.max(2) - im.min(2); near = (lum >= IK[0]) & (spread <= 28); near = ndi.binary_erosion(ndi.binary_opening(near, iterations=1), iterations=IK[1] if len(IK) > 1 else 3)   # erosion seals ink gaps up to 2x its width, the flooded ground is grown back afterwards
     for e in ER: _, b = e.split(':'); x0, x1, y0, y1 = [int(v) for v in b.split(',')]; near[y0:y1, x0:x1] = True
@@ -32,8 +32,21 @@ elif BR:                                                                        
     gl, gn = ndi.label(near); edge = set(np.unique(np.concatenate([gl[0], gl[-1], gl[:, 0], gl[:, -1]]))) - {0}
     for e in ER: _, b = e.split(':'); x0, x1, y0, y1 = [int(v) for v in b.split(',')]; edge |= set(np.unique(gl[y0:y1, x0:x1])) - {0}
     mask = ~np.isin(gl, list(edge)); mask = ndi.binary_fill_holes(ndi.binary_opening(mask, iterations=1))
+LU = [[int(v) for v in a.split('=')[1].split(',')] for a in raw if a.startswith('--lum=')]
+if LU:                                                                                      # --lum=LIGHT[,CLOSE[,INK]]: pale suit + black outline on a mid-dark busy ground: figure = pixels brighter than LIGHT or darker than INK (default 28), closed by CLOSE px and filled
+    lm = im.mean(2); base = (lm > LU[0][0]) | (lm < (LU[0][2] if len(LU[0]) > 2 else 28)); base = ndi.binary_opening(base, iterations=1); mask = ndi.binary_fill_holes(ndi.binary_closing(base, iterations=LU[0][1] if len(LU[0]) > 1 else 6))
+RG = [[int(v) for v in a.split('=')[1].split(',')] for a in raw if a.startswith('--rg=')]
+if RG:                                                                                      # --rg=T[,LOW[,CLOSE]]: a purple-black figure on a blue-green ground: figure = red minus green above T (purple tint), or darker than LOW (ink)
+    r_ = RG[0]; rg = im[..., 0] - im[..., 1]; base = (rg > r_[0]) | (im.mean(2) < (r_[1] if len(r_) > 1 else 28)); base = ndi.binary_opening(base, iterations=1); mask = ndi.binary_fill_holes(ndi.binary_closing(base, iterations=r_[2] if len(r_) > 2 else 3))
+ED = [[int(v) for v in a.split('=')[1].split(',')] for a in raw if a.startswith('--edge=')]
+if ED:                                                                                      # --edge=T[,CLOSE[,OPEN]]: a dark figure on a similar dark ground: edges (luminance gradient above T) closed by CLOSE px, filled, then OPEN px of opening drops the thin blueprint lines
+    e_ = ED[0]; lm = ndi.gaussian_filter(im.mean(2), 1.0); gm = np.hypot(ndi.sobel(lm, 0), ndi.sobel(lm, 1)) / 8; base = gm > e_[0]; lines = ndi.binary_opening(base, structure=np.ones((1, 61))) | ndi.binary_opening(base, structure=np.ones((61, 1))); base &= ~ndi.binary_dilation(lines, iterations=2); mask = ndi.binary_fill_holes(ndi.binary_closing(base, iterations=e_[1] if len(e_) > 1 else 4)); mask = ndi.binary_opening(mask, iterations=e_[2] if len(e_) > 2 else 3)
+OL = [int(a.split('=')[1].split(',')[0]) for a in raw if a.startswith('--outline=')]
+if OL:                                                                                      # --outline=LUM[,CLOSE]: figures drawn with a black ink outline on a busy ground: the figure is everything the outline encloses
+    CL = [int(a.split('=')[1].split(',')[1]) for a in raw if a.startswith('--outline=') and ',' in a] or [3]
+    ink = im.mean(2) < OL[0]; ink = ndi.binary_closing(ink, iterations=CL[0]); mask = ndi.binary_fill_holes(ink)
 for e in ER: _, b = e.split(':'); x0, x1, y0, y1 = [int(v) for v in b.split(',')]; mask[y0:y1, x0:x1] = False      # erased boxes (the sheet's own ground colour is kept: only the figure mask changes)
-if not BR: mask &= ~(im.min(2) > 140)                      # pale watermark sparkles; the figure itself has no near-white pixels
+if not BR and not LU and not RG and not ED: mask &= ~(im.min(2) > 140)                      # pale watermark sparkles; the figure itself has no near-white pixels
 mask = ndi.binary_closing(mask, iterations=2); mask = ndi.binary_fill_holes(mask)
 if OP: mask = ndi.binary_opening(mask, iterations=OP[0])          # --open=N: drop 1-2 px grid / tick lines that touch nothing (thin horns and claws lose N px)
 lab, n = ndi.label(mask); sz = np.bincount(lab.ravel()); keep = sz >= 900; keep[0] = False; mask = keep[lab]
