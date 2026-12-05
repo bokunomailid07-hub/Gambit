@@ -17,20 +17,20 @@
      travel : how it moves (plain moves and the final step onto the square)      kind : what the strike is (see STRIKE)
      reach  : striking distance in squares (melee ~1, ranged 2-3: a ranged piece only closes in when the target is further than that) */
   const BEATS = {
-    'white:pawn':   { travel: 'walk',    kind: 'bolt',        reach: 2.4, antic: .5,  dash: .22, hs: 70,  diss: .95, call: ['Spore-locked.', 'Pulse delivered.', 'Seeded.'] },
-    'white:knight': { travel: 'leap',    kind: 'twin',        reach: .9,  antic: .45, dash: .26, hs: 95,  diss: 1.0, call: ['Phase cut.', 'Already behind you.', 'Too slow.'] },
+    'white:pawn':   { travel: 'sprint',  kind: 'snare',       reach: 2.6, antic: .55, dash: .26, hs: 80,  diss: .95, call: ['Spore-locked.', 'Pulse delivered.', 'Seeded.'] },
+    'white:knight': { travel: 'dash',    kind: 'twin',        reach: .9,  antic: .45, dash: .26, hs: 95,  diss: 1.0, call: ['Phase cut.', 'Already behind you.', 'Too slow.'] },
     'white:bishop': { travel: 'hover',   kind: 'vortex',      reach: 3.4, antic: .65, dash: .42, hs: 90,  diss: 1.3, call: ['Return to the mycelium.', 'Rooted.', 'The spores remember.'] },
     'white:rook':   { travel: 'stomp',   kind: 'rocket',      reach: 9,   antic: .7,  dash: .3,  hs: 110, diss: 1.0, call: ['Gravity wins.', 'Hold the line.', 'Crushed to stardust.'] },
-    'white:queen':  { travel: 'glide',   kind: 'glaive',      reach: 1.05, antic: .6, dash: .3,  hs: 100, diss: 1.15, call: ['By the light of a new star.', 'Supernova.', 'Kneel to the dawn.'] },
+    'white:queen':  { travel: 'glide',   kind: 'ribbon',      reach: 1.05, antic: .6, dash: .3,  hs: 100, diss: 1.25, call: ['By the light of a new star.', 'Supernova.', 'Kneel to the dawn.'] },
     'white:king':   { travel: 'hover',   kind: 'crush',       reach: 3.0, antic: .8,  dash: .36, hs: 120, diss: 1.0, call: ['Time folds.', 'Crushed to a moment.', 'The clock stops.'] },
-    'black:pawn':   { travel: 'skitter', kind: 'bite',        reach: .72, antic: .4,  dash: .2,  hs: 70,  diss: .9,  call: ['Skrrrk!', 'Consumed.', 'Feed.'] },
-    'black:knight': { travel: 'prowl',   kind: 'pounce',      reach: .9,  antic: .45, dash: .3,  hs: 95,  diss: 1.0, call: ['Torn through the rift.', 'Prey.', 'No shadow is safe.'] },
+    'black:pawn':   { travel: 'skitter', kind: 'swarm',       reach: .75, antic: .4,  dash: .2,  hs: 75,  diss: 1.0, call: ['Skrrrk!', 'Consumed.', 'Feed.'] },
+    'black:knight': { travel: 'sprint',  kind: 'pounce',      reach: .9,  antic: .45, dash: .3,  hs: 95,  diss: 1.0, call: ['Torn through the rift.', 'Prey.', 'No shadow is safe.'] },
     'black:bishop': { travel: 'hover',   kind: 'orbs',        reach: 3.0, antic: .65, dash: .45, hs: 85,  diss: 1.2, call: ['Unravel.', 'Entropy always wins.', 'Come apart.'] },
     'black:rook':   { travel: 'stomp',   kind: 'rocket',      reach: 9,   antic: .7,  dash: .32, hs: 110, diss: 1.1, call: ['Collapse.', 'Event horizon.', 'Nothing escapes.'] },
-    'black:queen':  { travel: 'glide',   kind: 'rings',       reach: 2.8, antic: .6,  dash: .36, hs: 100, diss: 1.15, call: ['Eclipsed.', 'Bow to the dark.', 'Six hands, one end.'] },
+    'black:queen':  { travel: 'glide',   kind: 'rift',        reach: 1.25, antic: .65, dash: .34, hs: 100, diss: 1.3, call: ['Eclipsed.', 'Bow to the dark.', 'Six hands, one end.'] },
     'black:king':   { travel: 'hover',   kind: 'crush',       reach: 3.0, antic: .8,  dash: .36, hs: 120, diss: 1.0, call: ['Oblivion takes you.', 'Compressed.', 'Unmade.'] }
   };
-  const SPEED = { walk: .62, glide: .5, hover: .55, leap: .5, prowl: .38, skitter: .34, stomp: .8 };   // seconds per square
+  const SPEED = { walk: .62, glide: .5, hover: .55, leap: .5, prowl: .38, skitter: .3, sprint: .24, dash: .2, stomp: .8 };   // seconds per square
   const beat = A => BEATS[A.team + ':' + A.type] || BEATS['white:pawn'];
 
   /* ================================ motion curves ================================
@@ -54,7 +54,7 @@
   const body = (V, f = .56) => V.pos.clone().add(v3(0, V.ch.hSq * f, 0));
   const adj = (A, P, back) => { const d = P.clone().sub(A.pos).setY(0), L = d.length(); return L < 1e-4 ? A.pos.clone() : A.pos.clone().addScaledVector(d.normalize(), Math.max(0, L - back)); };
   const CH = ['cReady', 'cWind', 'cStrike', 'cCast', 'cHit', 'cAlt', 'glowK', 'hover', 'cOrb', 'orbSwirl', 'cThr'];
-  const reset = A => { CH.forEach(k => { A[k] = 0; }); A.zx = 0; if (FXO.ball) FXO.ball.visible = false; if (A.ch && A.ch.group) { A.ch.group.rotation.order = 'XYZ'; A.ch.group.rotation.set(0, 0, 0); } };
+  const reset = A => { CH.forEach(k => { A[k] = 0; }); A.zx = 0; if (FXO.ball) FXO.ball.visible = false; if (FXO.rift) FXO.rift.visible = false; if (FXO.ribbon) FXO.ribbon.visible = false; if (A.ch && A.ch.group) { A.ch.group.rotation.order = 'XYZ'; A.ch.group.rotation.set(0, 0, 0); } };
   // tween several actor channels from their current values to targets (keys resolved once, nothing allocated per frame)
   function chan(A, tgt, dur, e) { const ks = Object.keys(tgt), f = ks.map(k => A[k] || 0), to = ks.map(k => tgt[k]); return tween(dur, p => { for (let i = 0; i < ks.length; i++) A[ks[i]] = f[i] + (to[i] - f[i]) * p; }, e || ease.io); }
   function go(A, B, dur, e, tick) { const x0 = A.pos.x, z0 = A.pos.z, x1 = B.x, z1 = B.z; return tween(dur, (p, raw) => { A.pos.x = x0 + (x1 - x0) * p; A.pos.z = z0 + (z1 - z0) * p; if (tick) tick(p, raw); }, e || ease.io); }
@@ -69,7 +69,7 @@
   const pool = () => RT && RT.fx.sparkle;
 
   /* ================================ smear ribbon + callout badge (made once per mount) ================================ */
-  const FXO = { smear: null, ball: null, call: null, callT: 0, callIdx: {} };
+  const FXO = { smear: null, ball: null, rift: null, ribbon: null, call: null, callT: 0, callIdx: {} };
   function mount(ctx, c) {
     const cv = document.createElement('canvas'); cv.width = 128; cv.height = 16; const x = cv.getContext('2d'), g = x.createLinearGradient(0, 0, 128, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.75, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,1)'); x.fillStyle = g; x.fillRect(0, 0, 128, 16);
     const tex = new T.CanvasTexture(cv);
@@ -78,8 +78,12 @@
     // the King's crush: one energy shell (a soft additive sphere with a wire lattice) that wraps the victim while it is squeezed; made once, recoloured per team
     const bg = new T.IcosahedronGeometry(1, 2), bm = new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false }), bw = new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, wireframe: true });
     const ball = new T.Mesh(bg, bm); ball.add(new T.Mesh(bg, bw)); ball.userData.wire = bw; ball.visible = false; ball.frustumCulled = false; ball.renderOrder = 8; ctx.scene.add(ball); c.own(ball); FXO.ball = ball;
+    // the Black Queen's dimensional rift: one tall additive gash (a vertical gradient strip, bright core), opened and closed by riftCleave(); the White Queen's solar ribbon: one additive arc swept through the victim
+    const rc = document.createElement('canvas'); rc.width = 64; rc.height = 8; const rx = rc.getContext('2d'), rg = rx.createLinearGradient(0, 0, 64, 0); rg.addColorStop(0, 'rgba(255,255,255,0)'); rg.addColorStop(.38, 'rgba(255,255,255,.35)'); rg.addColorStop(.5, 'rgba(255,255,255,1)'); rg.addColorStop(.62, 'rgba(255,255,255,.35)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); rx.fillStyle = rg; rx.fillRect(0, 0, 64, 8);
+    const rift = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: new T.CanvasTexture(rc), color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide })); rift.visible = false; rift.frustumCulled = false; rift.renderOrder = 8; ctx.scene.add(rift); c.own(rift); FXO.rift = rift;
+    const rib = new T.Mesh(new T.TorusGeometry(1, .05, 6, 56, PI * 1.15), new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false })); rib.visible = false; rib.frustumCulled = false; rib.renderOrder = 8; ctx.scene.add(rib); c.own(rib); FXO.ribbon = rib;
     const host = document.getElementById('stageBox') || document.body, el = document.createElement('div'); el.className = 'cx-call'; el.setAttribute('aria-live', 'polite'); host.appendChild(el); FXO.call = el;
-    c.restore(() => { el.remove(); FXO.call = null; FXO.smear = null; FXO.ball = null; clearTimeout(FXO.callT); });
+    c.restore(() => { el.remove(); FXO.call = null; FXO.smear = null; FXO.ball = null; FXO.rift = null; FXO.ribbon = null; clearTimeout(FXO.callT); });
   }
   function smear(A, from, k) {
     const m = FXO.smear; if (!m) return; const dx = A.pos.x - from.x, dz = A.pos.z - from.z, L = Math.hypot(dx, dz); if (L < .05 || k <= 0) { m.visible = false; return; }
@@ -106,8 +110,18 @@
     } else if (style === 'prowl') {
       await chan(A, { cReady: .6 }, .18); const h = .25 + .05 * n, st = steps(.5);
       await go(A, B, per * n + .2, EZ.travel, (p) => { A.zx = Math.abs(Math.sin(p * PI * (n + 1))) * h * .4 + Math.sin(p * PI) * h; st(); }); A.zx = 0; snd('land', .6); await chan(A, { cReady: 0 }, .22);
+    } else if (style === 'sprint' || style === 'dash') {      // forward-leaning run (Pawn, Black Knight) or blink-dash (White Knight): the body pitches into the run, a neon smear and the faction motes trail behind
+      const g = A.ch.group, from = A.pos.clone(), lean = style === 'dash' ? .42 : .34, st = steps(.5); let last = -1; g.rotation.order = 'YXZ';
+      await chan(A, { cReady: .55 }, .1); if (style === 'dash') { snd('blink', .8); flashAt(A, .45); } else snd('dash', .5);
+      await go(A, B, per * n + .12, style === 'dash' ? EZ.dash : EZ.travel, (p, raw) => {
+        g.rotation.x = lean * Math.min(1, raw * 7) * (1 - ease.i(Math.max(0, (raw - .78) / .22))); smear(A, from, (style === 'dash' ? .8 : .5) * (1 - p * .5)); st();
+        const k = Math.floor(raw * 16); if (k !== last && pool()) { last = k; _a.set(A.pos.x, A.ch.hSq * (.15 + Math.random() * .5), A.pos.z); pool().emit(_a, EMO[A.team]); }
+      }); fadeSmear(A, from); g.rotation.x = 0; g.rotation.order = 'XYZ';
     } else {
-      await go(A, B, per * n + .3, EZ.travel, steps(style === 'skitter' ? .45 : style === 'stomp' ? 1 : .6, style === 'skitter' ? 'chitter' : style === 'stomp' ? 'stomp' : 'step'));
+      let last = -1; const from = A.pos.clone(), st = steps(style === 'skitter' ? .45 : style === 'stomp' ? 1 : .6, style === 'skitter' ? 'chitter' : style === 'stomp' ? 'stomp' : 'step');
+      await go(A, B, per * n + .3, EZ.travel, (p, raw) => {
+        st(); if (style === 'skitter') { smear(A, from, .4 * (1 - p * .6)); const k = Math.floor(raw * 18); if (k !== last && pool()) { last = k; _a.set(A.pos.x, A.ch.hSq * (.1 + Math.random() * .3), A.pos.z); pool().emit(_a, EMO[A.team]); } }
+      }); if (style === 'skitter') fadeSmear(A, from);
     }
     if (style !== 'leap') await settle(A, B.x, B.z, B.x - x0, B.z - z0);   // spring rebound on arrival (the leap lands with its own squash)
   }
@@ -127,6 +141,41 @@
     async glaive(A, V) { snd('slash', 1); const s = chan(A, { cWind: 0, cStrike: 1 }, .12, ease.i); await wait(.08); colFx(COL[A.team][0], () => X.slash(body(V, .6), A.team, 1.5, -.6, .3)); await s; },
     async twin(A, V) { snd('slash', .9); await chan(A, { cWind: 0, cStrike: 1 }, .1, ease.i); colFx(COL[A.team][0], () => X.slash(body(V, .6), A.team, 1.2, -.5, .25)); snd('slash', .8, .08); await chan(A, { cStrike: 0, cAlt: 1 }, .1, ease.i); colFx(COL[A.team][1], () => X.slash(body(V, .55), A.team, 1.2, 2.3, .25)); },
     async slam(A, V) { await chan(A, { cWind: 1 }, .1); const z = tween(.22, p => { A.zx = Math.sin(p * PI) * .35; }); await chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); await z; A.zx = 0; snd('heavy', 1); colFx(COL[A.team][0], () => { X.ring(V.pos, A.team, .2, 2.2, .6, .1); X.crack(V.pos, A.team, 1.3, 1.2); }); },
+    // White Pawn, Spore-Net Snare: the glowing spore orb in the hand is thrown, bursts into a bioluminescent web that binds the victim and hoists it into the air, then the pulse-dart hits the net and it implodes
+    // (the 'snare' finisher collapses the web with the victim inside and dissolves it into spores). The web is the shared energy shell (FXO.ball), a wire lattice with vines of arcs down to the board.
+    async snare(A, V) {
+      const team = A.team, c0 = COL[team][0], c1 = COL[team][1], ball = FXO.ball, H = V.ch.hSq, tip = tipOf(A), q0 = body(V, .5), vyaw = V.yaw || 0; let last = -1;
+      const web = (x, y, z, r, o) => { if (!ball) return; ball.visible = true; ball.position.set(x, y, z); ball.scale.setScalar(r); ball.material.color.set(c1).multiplyScalar(1.5); ball.material.opacity = o * .22; ball.userData.wire.color.set(c0).multiplyScalar(2.2); ball.userData.wire.opacity = o * .9; ball.rotation.y += .06; ball.rotation.x += .03; };
+      snd('charge', .8); await chan(A, { cWind: 0, cCast: 1, cReady: 0 }, .16, ease.o); snd('bolt', .9);
+      colFx(c1, () => X.flash(tip, team, .8, .2)); _c.copy(tip); const ox = _c.x, oy = _c.y, oz = _c.z;
+      await tween(.24, p => { const e = ease.i(p); web(lerp(ox, q0.x, e), lerp(oy, q0.y, e) + Math.sin(p * PI) * .12, lerp(oz, q0.z, e), .08 + .06 * e, 1); if (pool() && ((p * 14) | 0) !== last) { last = (p * 14) | 0; _c.set(lerp(ox, q0.x, e), lerp(oy, q0.y, e), lerp(oz, q0.z, e)); pool().emit(_c, EMO[team]); } }, ease.lin);
+      snd('chrono', .9); S.shake = Math.max(S.shake, .15);
+      colFx(c0, () => { X.flash(q0, team, 1.4, .3); X.ring(V.pos, team, .2, 1.6, .5, .07); for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2; X.arcs(q0, _a.set(V.pos.x + Math.cos(a) * .7, .03, V.pos.z + Math.sin(a) * .7), team, .55); } });
+      last = -1; const LIFT = .5 + H * .2;
+      await tween(.6, (p, raw) => { const e = ease.o(p); V.zx = LIFT * e; V.cHit = .8 * e; V.yaw = vyaw + e * 1.2; V.yawT = V.yaw; web(V.pos.x, V.zx + H * .5, V.pos.z, H * (.14 + .5 * e), 1);
+        const k = Math.floor(raw * 8); if (k !== last) { last = k; _c.set(V.pos.x, V.zx + H * .5, V.pos.z); colFx(COL[team][k % 2], () => X.ring(_c, team, .9 - .3 * e, .1, .35, .05)); if (pool()) pool().emit(_c, EMO[team]); } }, ease.lin);
+      await wait(.12); snd('bolt', 1); const q1 = body(V, .5); q1.y += V.zx; face(A, V.pos); await chan(A, { cCast: 1, cStrike: 0 }, .05);
+      await bolt(tipOf(A), q1, team, .14, .06); web(V.pos.x, V.zx + H * .5, V.pos.z, H * .64, 1);
+    },
+    // Black Pawn, Corrosive Swarm Burst: it leaps onto the target, jaws open, and injects hot-magenta corrosive plasma that eats into it (the victim shudders and sheds sparks); the finisher fractures it into dark dust
+    async swarm(A, V) {
+      const team = A.team, c0 = COL[team][0], c1 = COL[team][1], p0 = A.pos.clone(), t = adj(A, V.pos, .34), g = A.ch.group, vx = V.pos.x, vz = V.pos.z; let last = -1; g.rotation.order = 'YXZ'; snd('chitter', 1);
+      await tween(.2, p => { A.pos.x = lerp(p0.x, t.x, p); A.pos.z = lerp(p0.z, t.z, p); A.zx = Math.sin(p * PI) * .3; A.cWind = 1 - p; A.cStrike = p; g.rotation.x = .45 * Math.sin(p * PI); }, ease.io); A.zx = 0; g.rotation.x = 0;
+      snd('beam', .9); const tip = tipOf(A), q = body(V, .45); colFx(c0, () => { X.beam(tip, q, team, .5, .09); X.arcs(tip, q, team, .5); X.flash(tip, team, .8, .22); X.scorch(V.pos, team, .6, 1.3); });
+      await tween(.42, (p, raw) => { const sh = Math.sin(raw * 90) * .03 * (.4 + p); V.pos.x = vx + sh; V.pos.z = vz - sh * .6; V.cHit = .9 * p; const k = Math.floor(raw * 10); if (k !== last) { last = k; if (pool()) { pool().emit(q, EMO[team]); pool().emit(q, EMO[team]); } colFx(COL[team][k % 2], () => X.sparks(q, 4, team, 2.2, .35, .05, { g: 2 })); } }, ease.lin);
+      V.pos.x = vx; V.pos.z = vz; g.rotation.order = 'XYZ';
+    },
+    // Black Queen, Dimensional Rift Cleave: a three-cut combo at speed; the rift itself opens in the finisher (riftCleave) and swallows the victim
+    async rift(A, V) {
+      snd('slash', 1); await chan(A, { cWind: 0, cStrike: 1 }, .09, ease.i); colFx(COL[A.team][0], () => X.slash(body(V, .6), A.team, 1.4, -.6, .22));
+      snd('slash', .9, .05); await chan(A, { cStrike: 0, cAlt: 1 }, .09, ease.i); colFx(COL[A.team][1], () => X.slash(body(V, .55), A.team, 1.4, 2.3, .22));
+      snd('slash', .9, .05); await chan(A, { cAlt: 0, cStrike: 1 }, .09, ease.i); colFx(COL[A.team][0], () => X.slash(body(V, .5), A.team, 1.6, .9, .25)); await wait(.04);
+    },
+    // White Queen, Solar-Ribbon Cleave: the glaive sweeps; a gold-and-mint ribbon of light arcs through the victim (ribbonSweep) and a second crescent follows
+    async ribbon(A, V) {
+      snd('slash', 1); const s = chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); await wait(.06); ribbonSweep(A, V, -.7); colFx(COL[A.team][0], () => X.slash(body(V, .6), A.team, 1.7, -.6, .3)); await s;
+      snd('slash', .8, .03); colFx('#ffe9a0', () => X.slash(body(V, .5), A.team, 1.4, 1.1, .28));
+    },
     async bite(A, V) { snd('chitter', .8); await chan(A, { cWind: 0, cStrike: 1 }, .1, ease.i); colFx(COL[A.team][0], () => X.slash(body(V, .4), A.team, .9, .2, .22)); },
     async pounce(A, V) { const p0 = A.pos.clone(), t = adj(A, V.pos, .55); snd('dash', .9); await tween(.22, p => { A.pos.x = lerp(p0.x, t.x, p); A.pos.z = lerp(p0.z, t.z, p); A.zx = Math.sin(p * PI) * .55; A.cWind = 1 - p; A.cStrike = p; }, ease.io); A.zx = 0; colFx(COL[A.team][0], () => { X.slash(body(V, .6), A.team, 1.3, -.7, .28); X.slash(body(V, .5), A.team, 1.1, .9, .28); }); },
     async bolt(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .08, ease.i); snd('bolt', .9); const p = tipOf(A); colFx(COL[A.team][1], () => X.flash(p, A.team, .8, .15)); await bolt(p, body(V, .55), A.team, .16, .07); },
@@ -204,31 +253,47 @@
     async void(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); snd('beam', 1.1); const q = body(V, .55); colFx(COL[A.team][0], () => { X.beam(tipOf(A), q, A.team, .5, .14); X.scorch(V.pos, A.team, .8, 1.4); }); await wait(.18); }
   };
 
+  // the rift: a tall gash (vertical strip, tilted) at the victim, opened in .18 s, held while the victim is swallowed, then closed. One mesh, no allocation per frame.
+  function riftCleave(V, A, dur) {
+    const m = FXO.rift; if (!m) return; const team = A.team, H = V.ch.hSq, cam = X.camera, x = V.pos.x, z = V.pos.z, tilt = -.55; m.visible = true; m.material.color.set(COL[team][0]).multiplyScalar(2.4);
+    snd('chrono', .9); colFx(COL[team][1], () => X.ring(V.pos, team, 1.2, .1, .5, .06));
+    return tween(dur, (p, raw) => { const op = Math.min(1, raw * dur / .15), cl = 1 - ease.i(Math.max(0, (p - .72) / .28)); m.position.set(x, H * .55, z); m.quaternion.copy(cam.quaternion); m.rotateZ(tilt); m.scale.set(.14 + .5 * ease.o(Math.min(1, raw * dur / .3)) * cl, H * 2.4 * ease.o(Math.min(1, raw * dur / .18)) * cl + .001, 1); m.material.opacity = op * cl; }, ease.lin).then(() => { m.visible = false; });
+  }
+  function ribbonSweep(A, V, ang) {
+    const m = FXO.ribbon; if (!m) return; const q = body(V, .55), cam = X.camera, c0 = COL[A.team][0]; m.visible = true; m.material.color.set('#ffe9a0').lerp(_b.set(c0), .45).multiplyScalar(2.6);
+    tween(.34, (p, raw) => { m.position.copy(q); m.quaternion.copy(cam.quaternion); m.rotateZ(ang - 1.1 + 2.4 * ease.o(Math.min(1, raw * 1.4))); m.scale.setScalar(.9 + .8 * ease.o(p)); m.material.opacity = Math.min(1, raw * 6) * (1 - ease.i(Math.max(0, (p - .5) / .5))); }, ease.lin).then(() => { m.visible = false; });
+  }
+  function backOff(A, V) {      // the Pawn recoils from the victim while it fractures
+    const d = _b.copy(A.pos).sub(V.pos).setY(0); if (d.lengthSq() < 1e-6) return Promise.resolve(); d.normalize(); const x0 = A.pos.x, z0 = A.pos.z, dx = d.x * .5, dz = d.z * .5;
+    snd('chitter', .6); return tween(.4, p => { A.pos.x = x0 + dx * ease.o(p); A.pos.z = z0 + dz * ease.o(p); A.zx = Math.sin(p * PI) * .08; }, ease.lin).then(() => { A.zx = 0; });
+  }
+
   /* ================================ the capture ================================ */
   async function playCap(A, V, B) {
     const D = beat(A), team = A.team, col = COL[team][0];
     // ANTICIPATION
-    phase(0); face(A, V.pos); face(V, A.pos); const back = camPush(A, V, D.kind === 'rocket' || D.kind === 'crush' ? .95 : .62, D.kind === 'crush'); snd('charge', .9);
+    phase(0); face(A, V.pos); face(V, A.pos); const back = camPush(A, V, D.kind === 'rocket' || D.kind === 'crush' || D.kind === 'snare' ? .95 : .62, D.kind === 'crush' || D.kind === 'snare'); snd('charge', .9);
     colFx(col, () => X.lock(V.pos, team, D.antic + D.dash + .2));
     await chan(A, { cReady: 1, glowK: .7 }, D.antic * .45, EZ.anticip);
     await Promise.all([chan(A, { cWind: 1, glowK: 1.3 }, D.antic * .55, ease.io), chan(V, { cReady: .5 }, D.antic * .5)]);
     // DASH_STRIKE
     phase(1); const dist = A.pos.distanceTo(V.pos);
     if (dist > D.reach + .15) {
-      const stand = adj(A, V.pos, D.reach), from = A.pos.clone(); snd('dash', 1);
-      await go(A, stand, D.dash, EZ.dash, p => { smear(A, from, 1 - p * .3); if (pool() && p > .1) { _a.set(A.pos.x, A.ch.hSq * .45, A.pos.z); pool().emit(_a, EMO[team]); } });
-      fadeSmear(A, from); face(A, V.pos);
+      const stand = adj(A, V.pos, D.reach), from = A.pos.clone(), g = A.ch.group, lean = D.kind === 'swarm' ? .5 : .38, blink = D.travel === 'dash' || D.travel === 'sprint' && A.type === 'knight'; snd('dash', 1); g.rotation.order = 'YXZ'; if (blink) flashAt(A, .5);
+      await go(A, stand, D.dash, EZ.dash, (p, raw) => { g.rotation.x = lean * Math.min(1, raw * 6); smear(A, from, 1 - p * .3); if (pool() && p > .1) { _a.set(A.pos.x, A.ch.hSq * .45, A.pos.z); pool().emit(_a, EMO[team]); } if (D.kind === 'snare') orbAt(A); });
+      fadeSmear(A, from); face(A, V.pos); if (D.kind !== 'swarm') { g.rotation.x = 0; g.rotation.order = 'XYZ'; }
     }
     await STRIKE[D.kind](A, V);
     // HIT_STOP: the freeze frame on contact
+    if (D.kind === 'swarm') { A.ch.group.rotation.x = 0; A.ch.group.rotation.order = 'XYZ'; }
     phase(2); S.hs = HIT_STOP; S.shake = Math.max(S.shake, D.hs > 100 ? .5 : .35); const c = body(V, .55); snd('impact', 1); snd(D.hs > 100 ? 'boom' : 'zap', .8, .02);
     colFx(col, () => { X.flash(c, team, 2.2, .3, true); X.ring(V.pos, team, .2, 1.6, .5, .1); X.sparks(c, 14, team, 4, .5, .07, { white: true, g: 3 }); }); if (pool()) pool().emit(c, BURST[team]);
     callout(A); A.glowK = 2;
     // FINISHER_DISSOLVE: the victim reels and dissolves; the attacker settles and takes the square
     phase(3);
-    const fall = finisher(V, A, D.diss);
-    await Promise.all([chan(A, { cStrike: 0, cAlt: 0, cWind: 0, cCast: 0, cReady: .4, glowK: .3 }, .45), wait(.3)]);
-    back(); if (D.kind === 'rocket') await rocketLand(A, B); else await travel(A, B, D.travel === 'leap' || D.travel === 'prowl' ? 'walk' : D.travel);
+    const fall = finisher(V, A, D.diss); if (D.kind === 'rift') riftCleave(V, A, D.diss * .9);
+    await Promise.all([chan(A, { cStrike: 0, cAlt: 0, cWind: 0, cCast: 0, cReady: .4, glowK: .3 }, .45), wait(.3), D.kind === 'swarm' ? backOff(A, V) : null]);
+    back(); if (D.kind === 'rocket') await rocketLand(A, B); else await travel(A, B, D.travel === 'leap' || D.travel === 'prowl' || D.travel === 'dash' ? 'sprint' : D.travel);
     await chan(A, { cReady: 0, glowK: 0 }, .25); await fall; reset(A);
   }
   async function rocketLand(A, B) {      // the Rook comes down on the victim's square: a heavy touchdown, then the thrusters cut
@@ -238,15 +303,18 @@
     colFx(COL[team][0], () => { X.ring(A.pos, team, .2, 2.0, .55, .09); X.crack(A.pos, team, 1.1, 1.0); }); VG.SFX.dust(A.pos.clone().setY(.05), { n: 9, size: .55, life: .9, spread: .55, up: .25 });
     await chan(A, { cThr: 0, cReady: 0 }, .3); g.rotation.order = 'XYZ';
   }
+  function orbAt(A) { const b = FXO.ball; if (!b) return; const t = tipOf(A); b.visible = true; b.position.copy(t); b.scale.setScalar(.09); b.material.color.set(COL[A.team][1]).multiplyScalar(1.6); b.material.opacity = .5; b.userData.wire.color.set(COL[A.team][0]).multiplyScalar(2.2); b.userData.wire.opacity = .9; b.rotation.y += .2; }      // the Scout's spore orb in the sprinting hand
   function fadeSmear(A, from) { const m = FXO.smear; if (!m) return; const o0 = m.material.opacity; tween(.18, p => { m.material.opacity = o0 * (1 - p); }).then(() => { m.visible = false; }); }
 
   // the victim: snaps back (cHit), slides, tilts, then dissolves in noise with motes rising; removed when gone
   const DUST = { white: { n: 9, cols: ['#ffffff', COL.white[0], COL.white[1]], spread: 2.4, up: .9, life: 1.4, size: .075, g: -.25, r: .3 }, black: { n: 9, cols: ['#ffffff', COL.black[0], COL.black[1]], spread: 2.4, up: .9, life: 1.4, size: .075, g: -.25, r: .3 } };
   async function finisher(V, A, dur) {
-    if (!V || V.dead) return; const kind = beat(A).kind, heavy = kind === 'rocket', crush = kind === 'crush'; const d = _b.copy(V.pos).sub(A.pos).setY(0); if (d.lengthSq() < 1e-6) d.set(0, 0, 1); d.normalize(); const dx = d.x, dz = d.z, p0x = V.pos.x, p0z = V.pos.z, team = V.team, H = V.ch.hSq, rid = S.runId;
+    if (!V || V.dead) return; const kind = beat(A).kind, heavy = kind === 'rocket' || kind === 'swarm' || kind === 'rift' || kind === 'ribbon', crush = kind === 'crush' || kind === 'snare', dark = kind === 'swarm' || kind === 'rift'; const d = _b.copy(V.pos).sub(A.pos).setY(0); if (d.lengthSq() < 1e-6) d.set(0, 0, 1); d.normalize(); const dx = d.x, dz = d.z, p0x = V.pos.x, p0z = V.pos.z, team = V.team, H = V.ch.hSq, rid = S.runId;
     snd('dissolve', .9, .05); let last = -1;
+    if (kind === 'ribbon') { const q = body(V, .55); colFx(COL[A.team][0], () => X.sparks(q, 30, A.team, 5, 1.1, .14, { g: 2 })); colFx('#ffe9a0', () => X.sparks(q, 14, A.team, 3.5, 1.0, .12, { g: 1.5, white: false })); if (pool()) { pool().emit(q, BURST[A.team]); pool().emit(q, BURST[A.team]); } }
+    if (kind === 'swarm') { const q = body(V, .5); colFx(COL[A.team][0], () => X.sparks(q, 26, A.team, 4.5, .9, .1, { g: 5 })); VG.SFX.dust(q, { n: 10, size: .5, life: 1, spread: .5, up: .3, col: '#1d0d2b' }); }
     if (crush) {      // the crushed ball implodes: the shell collapses with it, the victim shrinks to nothing and sheds motes, then it is gone
-      const g = V.ch.group, s0 = g ? g.scale.x : .3, ball = FXO.ball, c0 = COL[A.team][0], r0 = H * .32; let l2 = -1;
+      const g = V.ch.group, s0 = g ? g.scale.x : .3, ball = FXO.ball, c0 = COL[A.team][0], r0 = kind === 'snare' ? H * .64 : H * .32; let l2 = -1;
       await tween(Math.max(.5, dur * .7), (p, raw) => {
         if (g) g.scale.setScalar(s0 * (1 - ease.i(p))); if (V.ch.dissolve) V.ch.dissolve(Math.min(1, p * 1.1), c0); V.yaw = (V.yaw || 0) + .5; V.yawT = V.yaw;
         if (ball) { ball.scale.setScalar(Math.max(.001, r0 * (1 - .9 * ease.i(p)))); ball.material.opacity = .35 * (1 - p); ball.userData.wire.opacity = .8 * (1 - p); ball.rotation.y += .2; }
@@ -258,7 +326,7 @@
     await tween(.25, p => { V.cHit = p; V.cReady = 0; V.pos.x = p0x + dx * (heavy ? .6 : .25) * p; V.pos.z = p0z + dz * (heavy ? .6 : .25) * p; if (V.ch.group) V.ch.group.rotation.x = -.35 * p; }, ease.o);
     await tween(dur, (p, raw) => {
       if (V.ch.dissolve) V.ch.dissolve(Math.min(1, p * 1.05), COL[A.team][0]); if (V.ch.group) V.ch.group.rotation.x = -.35 - .25 * p;
-      const k = Math.floor(p * dur * 24); if (pool() && k !== last) { last = k; _c.set(V.pos.x + (Math.random() - .5) * .35, H * (1 - p) * (.3 + Math.random() * .7), V.pos.z + (Math.random() - .5) * .35); pool().emit(_c, EMO[A.team]); if (heavy) { _c.y += .1; pool().emit(_c, DUST[A.team]); } }
+      const k = Math.floor(p * dur * 24); if (pool() && k !== last) { last = k; _c.set(V.pos.x + (Math.random() - .5) * .35, H * (1 - p) * (.3 + Math.random() * .7), V.pos.z + (Math.random() - .5) * .35); pool().emit(_c, EMO[A.team]); if (heavy) { _c.y += .1; pool().emit(_c, DUST[A.team]); if (dark) VG.SFX.dust(_c, { n: 2, size: .45, life: 1, spread: .3, up: .3, col: '#1d0d2b' }); } }
     }, ease.lin);
     if (rid === S.runId && !V.dead) X.removeActor(V);
   }
