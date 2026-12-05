@@ -78,6 +78,7 @@ PROFILES = {      # per-archetype bake rules: zone function, hue window / thresh
     'juggernaut': dict(zones=RG.juggernaut, hue=(.72, .90), sat=.30, val=.50, grow=3, vein_zmax=9.0, trim_parts=(), groove=False, vein_arm_only=True, no_art_glow=True),
     'monarch': dict(zones=RG.monarch, hue=(.72, .92), sat=.28, val=.50, grow=3, vein_zmax=9.0, trim_parts=(), groove=False, vein_arm_only=True, no_art_glow=True),
     'regent': dict(zones=RG.regent, hue=(.43, .56), sat=.25, val=.50, grow=3, vein_zmax=9.0, trim_parts=(), groove=False, vein_arm_only=True, no_art_glow=True),
+    'scout': dict(zones=RG.scout, hue=(.43, .56), sat=.25, val=.50, grow=3, vein_zmax=9.0, trim_parts=(), groove=False, vein_arm_only=True, no_art_glow=True),
     'mite': dict(zones=RG.mite, hue=(.72, .92), sat=.28, val=.50, grow=3, vein_zmax=9.0, trim_parts=(), groove=False, vein_arm_only=True, no_art_glow=True),
     'oracle': dict(zones=RG.oracle, hue=(.43, .56), sat=.25, val=.50, grow=3, vein_zmax=9.0, trim_parts=(), groove=False, vein_arm_only=True, no_art_glow=True),
     # Nova Sovereign: cyan gems / line-work are saturated (hue .45-.55); the mint hair has the same hue at a lower saturation, so it is cut out by an opening (the gem rims are thin) and gets no glow

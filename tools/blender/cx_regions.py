@@ -361,6 +361,39 @@ def regent(cen, nrm, part, P=None, mirrored=True):
     return mirror(cen, lab) if mirrored else lab
 
 
+def scout(cen, nrm, part, P=None, mirrored=True):
+    """Sporeling Scout (white pawn) zones. Same frame as strider(); full height 1.05 (hood included, the rig's body H is 1.0). Alabaster exo-suit plate (ARM) everywhere; CLOTH (soft translucent pale teal) for the fungal hood
+    (the cap and the cowl behind the face); SUIT (dark grey-teal) at the neck, the back of the knee and the inner elbow; RUBBER soles; EMI (thin: the bake gain does the rest) for the visor band, the chest core, the two
+    shoulder gems, the belt gem and a few pale-cyan hairlines on the sternum, forearms, thighs and boots. The pulse-dart sidearm is not part of the mesh: it is a kept prop bone. Measured on an orthographic grid of the
+    sculpt (1.05 m tall): hood top 1.0, visor .88 to .96, shoulder studs z .78 to .82 at |x| .12 to .20, chest .62 to .78, crotch .50, knee .27, ankle .08."""
+    p = dict(VIS_Z=.915, VIS_W=.05, VIS_T=.0085, VEIN_W=.0026)
+    if P: p.update(P)
+    z = cen[:, 2]; ax = np.abs(cen[:, 0]); nf = -nrm[:, 1]; nb = nrm[:, 1]; nu = nrm[:, 2]
+    lab = np.full(len(cen), ARM, np.int8)
+    is_ = (lambda *ns: np.isin(part, [PARTS.index(n) for n in ns])) if np.asarray(part).dtype.kind in 'iu' else (lambda *ns: np.isin(part, ns))
+    head = is_('head'); lab[is_('neck')] = SUIT
+    lab[head & ((z > .945) | ((z > .84) & (nb > .25)) | ((z > .88) & (ax > .085)))] = CLOTH                                  # the hood: cap, back and sides
+    lab[head & (z < .88) & (z > .80) & (nf > .2) & (ax < .05)] = SUIT                                                         # the jaw and throat under the visor
+    lab[is_('k') & (z > .20) & (z < .28) & (nb > .45)] = SUIT
+    lab[is_('f') & (z > .60) & (z < .68) & (nb > .45)] = SUIT                                                                  # inner elbow
+    lab[is_('a') & (z < .03)] = RUBBER
+    lab[head & (nf > .25) & (ax < p['VIS_W']) & (np.abs(z - p['VIS_Z']) < p['VIS_T'])] = EMI                                  # visor band
+    for gx, gz, rx, rz in SCOUT_GEMS: lab[(((ax - gx) / rx) ** 2 + ((z - gz) / rz) ** 2 < 1) & (nf > .1)] = EMI
+    seg = lambda x0, z0, x1, z1, w: (lambda dx, dz, L2: np.hypot(ax - (x0 + dx * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1)), z - (z0 + dz * np.clip(((ax - x0) * dx + (z - z0) * dz) / L2, 0, 1))) < w)(x1 - x0, z1 - z0, (x1 - x0) ** 2 + (z1 - z0) ** 2)
+    vein = np.zeros(len(cen), bool); W = p['VEIN_W']; front = nf > .2; tor = is_('chest', 'spine', 'hips')
+    vein |= tor & front & seg(.0, .685, .0, .60, W)                                                                           # sternum line below the core
+    vein |= tor & front & seg(.0, .745, .05, .715, W); vein |= tor & front & seg(.05, .715, .055, .66, W)                     # collar chevrons
+    vein |= is_('f') & (nf > .0) & seg(.165, .56, .17, .47, W * 1.2)                                                          # forearm line
+    vein |= is_('t', 'k') & front & seg(.075, .44, .08, .33, W)                                                               # thigh streak
+    vein |= is_('a', 'k') & front & seg(.09, .13, .09, .075, W * 1.4)                                                         # boot trim
+    lab[vein & ~head] = EMI
+    return mirror(cen, lab) if mirrored else lab
+
+
+# Sporeling Scout gems (|x|, z, half width, half height): chest core, shoulder gems, belt gem, knee gems
+SCOUT_GEMS = ((0.0, .715, .014, .014), (.125, .765, .010, .010), (0.0, .56, .011, .011), (.085, .30, .008, .008))
+
+
 # Chronos Regent gems (|x|, z, half width, half height): brow, chest core, shoulder gems, belt gem
 REGENT_GEMS = ((0.0, 1.80, .011, .019), (0.0, 1.44, .034, .034), (.12, 1.49, .017, .017), (0.0, 1.11, .022, .030))
 

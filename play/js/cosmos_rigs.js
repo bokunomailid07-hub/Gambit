@@ -596,8 +596,8 @@
 
   /* ===== first-pass archetypes (refined when their turnaround sheets arrive) ===== */
   /* WHITE PAWN · Sporeling Scout: a small bio-suited scout under a glowing fungal cowl with hanging tendrils, a pulse-dart sidearm */
-  ARCH['white:pawn'] = { H: 1.05, style: 'gunner', loco: 'walk', build(k) {
-    const u = k.u, P = k.P, o = { leg: .46, th: .2, sh: .2, hipW: .055, shW: .12, ua: .15, fa: .14, sp: .08, ch: .12, nk: .12, hd: .055 };
+  ARCH['white:pawn'] = { H: 1.0, style: 'gunner', loco: 'walk', build(k) {
+    const u = k.u, P = k.P, o = { leg: .52, th: .23, sh: .19, hipW: .075, shW: .13, shY: .055, ua: .16, fa: .13, sp: .08, ch: .12, nk: .12, hd: .055 };
     humanoid(k, o); legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .055, tr1: .045, kr: .036, sr0: .04, sr1: .032, footL: .12, footW: .055, thighCol: P.suit, kneeCol: P.iv });
     k.b('hips', G.sph(u(.08), 12, 10), P.suit, [0, 0, 0], 0, [1, .8, .85]); k.b('hips', G.box(u(.15), u(.03), u(.1)), P.iv, [0, u(.03), 0]); k.g('hips', G.sph(u(.012), 8, 6), P.mint, 2.4, [0, u(.03), u(.05)]);
     k.b('spine', G.sph(u(.075), 12, 10), P.suit, [0, u(.05), 0], 0, [1, 1, .85]);
