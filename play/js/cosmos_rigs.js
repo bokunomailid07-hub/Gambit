@@ -22,8 +22,8 @@
 
   /* ======================================================= palette ======================================================= */
   const PAL = {
-    white: { iv: '#eae7e1', ivS: '#e2ddd2', suit: '#1d3a40', suitD: '#122429', joint: '#28343b', gold: '#d6b25a', bronze: '#8a6a3a', skin: '#e9c7ab', hair: '#a9c8ff', visor: '#06142b',
-      core: '#1a6bff', mint: '#5aa2ff', rim: '#1a6bff', fx: '#1a6bff', fx2: '#4d94ff', name: 'Astral Symbionts' },
+    white: { iv: '#c4c4c4', ivS: '#bbb9b3', suit: '#1d3a40', suitD: '#122429', joint: '#28343b', gold: '#d6b25a', bronze: '#8a6a3a', skin: '#e9c7ab', hair: '#a9c8ff', visor: '#06142b',
+      core: '#0f55ff', mint: '#3d86ff', rim: '#1560ff', fx: '#1560ff', fx2: '#2f7bff', name: 'Astral Symbionts' },
     black: { iv: '#3b1530', ivS: '#150a12', suit: '#220c1c', suitD: '#150a12', joint: '#150a12', gold: '#5a1428', bronze: '#34102a', skin: '#24101a', hair: '#4a1030', visor: '#080305',
       core: '#ff1a53', mint: '#e6004c', rim: '#ff1a53', fx: '#ff1a53', fx2: '#e6004c', name: 'Abyssal Parasites' }
   };
@@ -37,7 +37,7 @@
      character is still one draw call: the kind picks a ROW of the ramp sheet (its own toon bands), a rim multiplier and a stylised specular band (see RIM below).
        0 armour / default: 3 hard bands, a tiny glint    1 metal: 2 hard bands + a sharp bright highlight    2 cloth: soft broad ramp, wide sheen rim
        3 rubber: low-contrast matte, no highlight        4 leather: 4 bands, a broad soft sheen */
-  const NK = 5, RW = 12, RAMPS = {}, RAMP_RGB = { white: [[44, 60, 82], [150, 168, 190], [240, 236, 226]], black: [[86, 52, 72], [176, 128, 150], [252, 240, 246]] };
+  const NK = 5, RW = 12, RAMPS = {}, RAMP_RGB = { white: [[32, 44, 60], [108, 122, 138], [164, 163, 157]], black: [[86, 52, 72], [176, 128, 150], [252, 240, 246]] };
   const GLOW_K = .55;   // global emission scale for every authored glow part (eyes, veins, cores, blade edges): sharp and grounded, not blown out
   const _mx = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), _sc3 = (a, k) => a.map(v => Math.min(255, v * k));
   const ramp = team => {
@@ -56,8 +56,8 @@
   // r147's toon shader reads only the ramp's red channel and has no row select: this copy returns the tinted rgb of row `vCxK`
   const GRAD_F = 'varying float vCxK;\n#ifdef USE_GRADIENTMAP\n\tuniform sampler2D gradientMap;\n#endif\nvec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {\n\tvec2 coord = vec2( dot( normal, lightDirection ) * 0.5 + 0.5, ( floor( vCxK + 0.5 ) + 0.5 ) / ' + NK + '.0 );\n\treturn texture2D( gradientMap, coord ).rgb;\n}';
   // Fresnel rim: a crisp band on the silhouette, strongest where the surface turns away from the camera; added as emissive so it holds in shadow and feeds the bloom a little
-  const RIM = '\n{ float cxR = 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), cxK = floor(vCxK + 0.5); float rimM = cxK < 0.5 ? 1.0 : cxK < 1.5 ? 0.55 : cxK < 2.5 ? 1.35 : cxK < 3.5 ? 0.4 : 0.7, rimLo = (cxK > 1.5 && cxK < 2.5) ? 0.38 : (cxK > 2.5 && cxK < 3.5) ? 0.70 : 0.52;'
-    + ' totalEmissiveRadiance += uRimCol * (smoothstep(rimLo, rimLo + 0.2, cxR) * 0.72 + pow(cxR, 4.0) * 0.28) * uRimK * rimM;'
+  const RIM = '\n{ float cxR = 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), cxK = floor(vCxK + 0.5); float rimM = cxK < 0.5 ? 1.0 : cxK < 1.5 ? 0.55 : cxK < 2.5 ? 1.35 : cxK < 3.5 ? 0.4 : 0.7, rimLo = ((cxK > 1.5 && cxK < 2.5) ? 0.38 : (cxK > 2.5 && cxK < 3.5) ? 0.70 : 0.52) + uRimN * 0.1;'
+    + ' totalEmissiveRadiance += uRimCol * (smoothstep(rimLo, rimLo + 0.2 - uRimN * 0.08, cxR) * 0.72 + pow(cxR, 4.0) * (0.28 - uRimN * 0.12)) * uRimK * rimM;'
     + ' vec3 cxH = normalize(normalize(vec3(-0.35, 0.65, 0.68)) + normalize(vViewPosition)); float cxNH = max(dot(normal, cxH), 0.0), cxS = 0.0;'
     + ' if (cxK < 0.5) cxS = smoothstep(0.972, 0.978, cxNH) * 0.2; else if (cxK < 1.5) cxS = smoothstep(0.962, 0.968, cxNH) * 0.85 + smoothstep(0.86, 0.865, cxNH) * 0.14; else if (cxK > 3.5) cxS = smoothstep(0.90, 0.95, cxNH) * 0.24;'
     + ' totalEmissiveRadiance += vec3(1.0, 0.97, 0.9) * cxS; }';
@@ -76,8 +76,8 @@
   function bodyMat(team, diss, mask) {
     const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp(team), side: T.DoubleSide }); m.name = 'cx_body';   // double sided: a sculpted .glb has seams where a limb separates from the body (hand / thigh); the inside of the shell must not read as a hole
     m.onBeforeCompile = sh => {
-      sh.uniforms.uRimCol = U.rim[team]; sh.uniforms.uRimK = U.rimK; sh.uniforms.uInkK = U.inkK;
-      let f = sh.fragmentShader.replace('#include <gradientmap_pars_fragment>', GRAD_F).replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimK; uniform float uInkK;' + (mask ? '\nvarying vec2 vCxUv; uniform sampler2D uCxMask; uniform vec3 uCxSuit; uniform vec3 uCxGlow; uniform vec3 uCxTint; uniform float uCxGlint; uniform float uCxRimS; uniform float uCxSpec; uniform float uCxInkS; uniform float uCxTintAll;' : ''));
+      sh.uniforms.uRimCol = U.rim[team]; sh.uniforms.uRimN = { value: team === 'black' ? 1 : 0 }; sh.uniforms.uRimK = U.rimK; sh.uniforms.uInkK = U.inkK;
+      let f = sh.fragmentShader.replace('#include <gradientmap_pars_fragment>', GRAD_F).replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimN; uniform float uRimK; uniform float uInkK;' + (mask ? '\nvarying vec2 vCxUv; uniform sampler2D uCxMask; uniform vec3 uCxSuit; uniform vec3 uCxGlow; uniform vec3 uCxTint; uniform float uCxGlint; uniform float uCxRimS; uniform float uCxSpec; uniform float uCxInkS; uniform float uCxTintAll;' : ''));
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aKind; varying float vCxK;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCxK = aKind;');
       if (mask) { Object.assign(sh.uniforms, maskUniforms(team, mask)); sh.vertexShader = sh.vertexShader.replace(...MASK_V).replace(...MASK_V2); f = f.replace('#include <color_fragment>', '#include <color_fragment>' + MASK_F); }
       if (diss) { Object.assign(sh.uniforms, diss); sh.vertexShader = sh.vertexShader.replace(...DISS_V).replace(...DISS_V2); f = f.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT); }
@@ -962,7 +962,7 @@
   /* extra slots: Metal_Mat / Cloth_Mat / Rubber_Mat / Leather_Mat (names matched below) bind to the material kinds of the cel shader (ramp row, rim, highlight: see NK above) and take a faction colour
      for the kind, scaled by the slot's relative brightness (rubber keeps one flat colour). Anything else lands in the armour / suit rules, as before. */
   const KINDS = [[1, /metal|steel|chrome|alloy|rivet/i], [2, /cloth|fabric|silk|scarf|cape|cowl|sash/i], [3, /rubber|sole|grip|gasket|tire/i], [4, /leather|strap|belt|holster/i]];
-  const KCOL = { white: [null, '#c5d0d8', '#dde6f0', '#24344a', '#6b7c92'], black: [null, '#7a566a', '#4a2038', '#1c0f18', '#5a3048'] };
+  const KCOL = { white: [null, '#a6b1ba', '#bcc6d2', '#1f2d42', '#5d6d83'], black: [null, '#7a566a', '#4a2038', '#1c0f18', '#5a3048'] };
   const slotKind = nm => { for (let i = 0; i < KINDS.length; i++) if (KINDS[i][1].test(nm)) return KINDS[i][0]; return 0; };
   function slotColor(team, mt, glowy, nm, kind) {
     const P = PAL[team]; if (glowy) return (mt.emissive && lum(mt.emissive) > .02 ? mt.emissive : mt.color || _sc.set(P.core)).clone().multiplyScalar(2.4);
