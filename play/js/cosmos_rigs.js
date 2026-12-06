@@ -22,10 +22,10 @@
 
   /* ======================================================= palette ======================================================= */
   const PAL = {
-    white: { iv: '#eae7e1', ivS: '#e2ddd2', suit: '#1d3a40', suitD: '#122429', joint: '#28343b', gold: '#d6b25a', bronze: '#8a6a3a', skin: '#e9c7ab', hair: '#a9f5e2', visor: '#062027',
-      core: '#00f5d4', mint: '#80ffdb', rim: '#00f0ff', fx: '#00f5d4', fx2: '#80ffdb', name: 'Astral Symbionts' },
-    black: { iv: '#3a1a60', ivS: '#120c1c', suit: '#1c0f30', suitD: '#120c1c', joint: '#120c1c', gold: '#4a1c74', bronze: '#2e1642', skin: '#1c1424', hair: '#3c1462', visor: '#050308',
-      core: '#ff007f', mint: '#b21cff', rim: '#ff007f', fx: '#ff007f', fx2: '#9e00ff', name: 'Abyssal Parasites' }
+    white: { iv: '#eae7e1', ivS: '#e2ddd2', suit: '#1d3a40', suitD: '#122429', joint: '#28343b', gold: '#d6b25a', bronze: '#8a6a3a', skin: '#e9c7ab', hair: '#a9c8ff', visor: '#06142b',
+      core: '#1a6bff', mint: '#5aa2ff', rim: '#1a6bff', fx: '#1a6bff', fx2: '#4d94ff', name: 'Astral Symbionts' },
+    black: { iv: '#3b1530', ivS: '#150a12', suit: '#220c1c', suitD: '#150a12', joint: '#150a12', gold: '#5a1428', bronze: '#34102a', skin: '#24101a', hair: '#4a1030', visor: '#080305',
+      core: '#ff1a53', mint: '#e6004c', rim: '#ff1a53', fx: '#ff1a53', fx2: '#e6004c', name: 'Abyssal Parasites' }
   };
 
   /* ======================================================= materials ======================================================= */
@@ -37,7 +37,7 @@
      character is still one draw call: the kind picks a ROW of the ramp sheet (its own toon bands), a rim multiplier and a stylised specular band (see RIM below).
        0 armour / default: 3 hard bands, a tiny glint    1 metal: 2 hard bands + a sharp bright highlight    2 cloth: soft broad ramp, wide sheen rim
        3 rubber: low-contrast matte, no highlight        4 leather: 4 bands, a broad soft sheen */
-  const NK = 5, RW = 12, RAMPS = {}, RAMP_RGB = { white: [[38, 60, 74], [142, 168, 178], [240, 234, 220]], black: [[84, 64, 108], [172, 142, 202], [250, 242, 255]] };
+  const NK = 5, RW = 12, RAMPS = {}, RAMP_RGB = { white: [[44, 60, 82], [150, 168, 190], [240, 236, 226]], black: [[86, 52, 72], [176, 128, 150], [252, 240, 246]] };
   const GLOW_K = .55;   // global emission scale for every authored glow part (eyes, veins, cores, blade edges): sharp and grounded, not blown out
   const _mx = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), _sc3 = (a, k) => a.map(v => Math.min(255, v * k));
   const ramp = team => {
@@ -72,7 +72,7 @@
     + ' diffuseColor.rgb *= mix(vec3(1.0), uCxTint, max(cxA, uCxTintAll)); diffuseColor.rgb = mix(diffuseColor.rgb, uCxSuit, cxM.r * cxA); diffuseColor.rgb *= 1.0 - cxM.b * 0.7 * cxA; diffuseColor.rgb *= 1.0 - cxM.g * 0.85;'
     + ' totalEmissiveRadiance += uCxGlow * cxM.g * 1.25; }';
   const MASKU = {};
-  const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(tex && tex.userData.suit || PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core) }, uCxTint: { value: tex && tex.userData.tint ? new T.Color(...tex.userData.tint) : team === 'white' ? new T.Color(.86, 1.0, 1.1) : new T.Color(.5, .46, .58) }, uCxGlint: { value: team === 'white' ? 1 : .35 }, uCxRimS: { value: tex && tex.userData.rimS || 1 }, uCxSpec: { value: tex && tex.userData.specS != null ? tex.userData.specS : 1 }, uCxInkS: { value: tex && tex.userData.inkS || 1 }, uCxTintAll: { value: tex && tex.userData.tintAll ? 1 : 0 } }); };
+  const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(tex && tex.userData.suit || PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core) }, uCxTint: { value: tex && tex.userData.tint ? new T.Color(...tex.userData.tint) : team === 'white' ? new T.Color(.9, 1.0, 1.08) : new T.Color(.56, .46, .5) }, uCxGlint: { value: team === 'white' ? 1 : .35 }, uCxRimS: { value: tex && tex.userData.rimS || 1 }, uCxSpec: { value: tex && tex.userData.specS != null ? tex.userData.specS : 1 }, uCxInkS: { value: tex && tex.userData.inkS || 1 }, uCxTintAll: { value: tex && tex.userData.tintAll ? 1 : 0 } }); };
   function bodyMat(team, diss, mask) {
     const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp(team), side: T.DoubleSide }); m.name = 'cx_body';   // double sided: a sculpted .glb has seams where a limb separates from the body (hand / thigh); the inside of the shell must not read as a hole
     m.onBeforeCompile = sh => {
@@ -327,7 +327,7 @@
 
   /* ----- WHITE QUEEN · Nova Sovereign (sheet 1): star-forged valkyrie in ivory plate, winged helm with a cyan visor, mint hair, crystal shoulder wings, heeled sabatons,
           a collapsible solar-ribbon glaive (bronze haft, gold + cyan spiral ribbon, a long cyan leaf blade) ----- */
-  ARCH['white:queen'] = { H: 1.62, style: 'polearm', loco: 'glide', keep: ['wR'], kcol: { 2: '#9fe6d6' }, suitCol: '#3a5966',                    // kcol: the cloth kind (her hair) is icy mint, not the shared white-mint. keep: the glaive stays procedural when the sculpt (which has no weapon) loads
+  ARCH['white:queen'] = { H: 1.62, style: 'polearm', loco: 'glide', keep: ['wR'], kcol: { 2: '#a9c8ff' }, suitCol: '#34506f',                    // kcol: the cloth kind (her hair) is icy mint, not the shared white-mint. keep: the glaive stays procedural when the sculpt (which has no weapon) loads
     // the sculpt holds her right forearm out in front, fist raised round the glaive's haft: that pose is the REST pose, so her idle arms are no delta at all and every move is a delta from it
     poses: { idle: { uR: [0, 0, 0], fR: [0, 0, 0], wR: [0, 0, 0], uL: [0, 0, 0], fL: [-.04, 0, 0] } },
     build(k) {
@@ -407,7 +407,7 @@
 
   /* ----- BLACK QUEEN · Eclipse Empress (sheet 2): six-armed obsidian monarch, horned crown + halo ring, magenta-veined chitin, spiked pauldrons,
           a tattered star-field mantle, dark-matter rings spinning round every hand ----- */
-  ARCH['black:queen'] = { H: 1.66, style: 'caster', loco: 'glide', kcol: { 3: '#3a1a5e' }, keep: ['halo', 'ringL', 'ringR', 'ringmL', 'ringmR', 'ringlL', 'ringlR'], build(k) {       // keep: the halo and the six dark-matter rings stay procedural (they spin) when the sculpt loads
+  ARCH['black:queen'] = { H: 1.66, style: 'caster', loco: 'glide', kcol: { 3: '#4a1030' }, keep: ['halo', 'ringL', 'ringR', 'ringmL', 'ringmR', 'ringlL', 'ringlR'], build(k) {       // keep: the halo and the six dark-matter rings stay procedural (they spin) when the sculpt loads
     const u = k.u, P = k.P, o = { leg: .53, th: .24, sh: .225, hipW: .05, shW: .115, shY: .072, ua: .108, fa: .102, sp: .08, ch: .12, nk: .14, hd: .05 };      // main arm fitted to the sculpt: shoulder (.19, 1.33), elbow (.37, 1.33), wrist (.385, 1.50)
     humanoid(k, o);
     legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .05, tr1: .035, kr: .028, sr0: .032, sr1: .023, heel: true, footL: .1, footW: .04, kneeCol: P.suit, glow: true });
@@ -635,7 +635,7 @@
       arm.forEach(b => { const a = idle[b] || [0, 0, 0], d = T0[p][b] || [0, 0, 0]; out[p][b] = [a[0] + d[0] - rest[b][0], a[1] + d[1] - rest[b][1], a[2] + d[2] - rest[b][2]]; }); });
     return out;
   };
-  ARCH['white:rook'] = { H: 1.45, style: 'brawler', loco: 'stomp', rimS: .45, specS: 0, inkS: 1, tint: [.82, .95, .9], suitCol: '#33505a', poses: ROOK_FLY, flames: ['flmBL', 'flmBR', 'flmDL', 'flmDR'], keep: ['flmBL', 'flmBR', 'flmDL', 'flmDR', 'ringS0', 'ringS1', 'ringW', 'ringF0', 'ringF1', 'ringK0', 'ringK1'], build(k) {
+  ARCH['white:rook'] = { H: 1.45, style: 'brawler', loco: 'stomp', rimS: .45, specS: 0, inkS: 1, tint: [.86, .95, 1.02], suitCol: '#33485f', poses: ROOK_FLY, flames: ['flmBL', 'flmBR', 'flmDL', 'flmDR'], keep: ['flmBL', 'flmBR', 'flmDL', 'flmDR', 'ringS0', 'ringS1', 'ringW', 'ringF0', 'ringF1', 'ringK0', 'ringK1'], build(k) {
     const u = k.u, P = k.P, o = { leg: .5235, th: .2414, sh: .2103, hipW: .138, shW: .141, shY: .145, ua: .152, fa: .2, sp: .083, ch: .083, nk: .186, hd: .03 };      // fitted to the sheet (H 1.45 with the head spikes): hip joint .73, knee .38, ankle .075, chest 1.0, shoulder (.205, 1.21), elbow .99, wrist .70
     humanoid(k, o);
     ['L', 'R'].forEach(S => { const s = S === 'L' ? 1 : -1; k.by['u' + S].rotation.set(0, 0, s * .22); k.by['f' + S].rotation.set(0, 0, s * .1); });      // the sculpt's arms hang a little away from the body: that is the REST pose legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .075, tr1: .065, kr: .055, sr0: .065, sr1: .06, footL: .16, footW: .09, thighCol: P.ivS, kneeCol: P.suitD });
@@ -656,7 +656,7 @@
     k.ref('blade', 'hR', [0, -u(.06), 0], [0, 0, -PI / 2], u(.08)); k.ref('tip', 'hR', [0, -u(.1), 0]);
   } };
   /* WHITE BISHOP · Mycelial Oracle: a levitating botanist in flowing robes, branching bioluminescent antlers, spore-prism orbs orbiting the hands */
-  ARCH['white:bishop'] = { H: 1.68, style: 'caster', loco: 'hover', rimS: .4, specS: 0, inkS: .55, tint: [.86, 1.08, .94], tintAll: true, suitCol: '#a9c3c0', kcol: { 2: '#e8efe8' }, hoverH: .115, hoverAmp: .024, sway: .018, keep: ['orb0', 'orb1', 'orb2', 'orb3'], orbs: { bones: ['orb0', 'orb1', 'orb2', 'orb3'], r: .2, y: .37, dy: .05, w: .8, zk: .6 }, build(k) {
+  ARCH['white:bishop'] = { H: 1.68, style: 'caster', loco: 'hover', rimS: .4, specS: 0, inkS: .55, tint: [.92, 1.0, 1.06], tintAll: true, suitCol: '#a9bccc', kcol: { 2: '#e8eef8' }, hoverH: .115, hoverAmp: .024, sway: .018, keep: ['orb0', 'orb1', 'orb2', 'orb3'], orbs: { bones: ['orb0', 'orb1', 'orb2', 'orb3'], r: .2, y: .37, dy: .05, w: .8, zk: .6 }, build(k) {
     const u = k.u, P = k.P, o = { leg: .536, th: .24, sh: .24, hipW: .05, shW: .118, shY: .093, ua: .127, fa: .095, sp: .08, ch: .087, nk: .131, hd: .06 };      // fitted to the sheet (full height 1.8 with the antlers): hips .90 m, shoulder (.20, 1.34), elbow (.22, 1.12), wrist (.34, 1.23)
     humanoid(k, o);
     ['L', 'R'].forEach(S => { const s = S === 'L' ? 1 : -1; k.by['u' + S].rotation.set(0, 0, s * .11); k.by['f' + S].rotation.set(0, 0, s * 2.18); k.by['h' + S].rotation.set(0, 0, s * .47); });      // the sculpt's raised-hand stance is the REST pose: sleeves hang from the elbows, forearms rise, hands open beside the head
@@ -685,7 +685,7 @@
   /* WHITE KING · Chronos Regent: cyber-monastic vestments, a floating astrolabe halo, a cosmic staff crowned with a star */
   const WK_REST = { uR: [-.05, 0, -.15], fR: [-.12, 0, .23], wR: [.17, 0, 0], uL: [0, 0, .15], fL: [-.1, 0, -.23] };      // the sculpt's arms hang (side and back views of the sheet); the right hand holds the staff upright
   STYLE.kingW = kingStyle(WK_REST);
-  ARCH['white:king'] = { H: 1.72, style: 'kingW', loco: 'hover', hoverH: .13, hoverAmp: .022, sway: .012, kcol: { 4: '#9fe6d6' }, rimS: .4, specS: 0, inkS: .55, tint: [.86, 1.08, .94], tintAll: true, suitCol: '#a9c3c0', keep: ['wR', 'astro'], build(k) {
+  ARCH['white:king'] = { H: 1.72, style: 'kingW', loco: 'hover', hoverH: .13, hoverAmp: .022, sway: .012, kcol: { 4: '#a9c8ff' }, rimS: .4, specS: 0, inkS: .55, tint: [.92, 1.0, 1.06], tintAll: true, suitCol: '#a9bccc', keep: ['wR', 'astro'], build(k) {
     const u = k.u, P = k.P, o = { leg: .57, th: .256, sh: .244, hipW: .064, shW: .145, shY: .093, ua: .19, fa: .15, sp: .07, ch: .10, nk: .163, hd: .04 };      // fitted to the sculpt (full height 1.92): hips .98, knee .52, ankle .10, shoulder 1.43, elbow 1.10, wrist .84
     humanoid(k, o); Object.keys(WK_REST).forEach(n => { if (k.by[n]) k.by[n].rotation.set(...WK_REST[n]); });
     legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .055, tr1: .04, kr: .032, sr0: .036, sr1: .028, footL: .11, footW: .05, kneeCol: P.suit });
@@ -745,7 +745,7 @@
   /* BLACK BISHOP · Entropy Weaver (sheet 3): a tall, hooded void-priest levitating in a tattered cross-draped mantle, horned mitre with a glowing eye slit, magenta edge lines.
      The sculpt's A-pose (arms about 36 degrees off the body) is the REST pose; every pose is a delta from it. Two separate void orbs (a black core in a photon ring, kept procedural) circle
      the body at chest height while it floats, gather in on the wind-up and, on a capture, fly out and converge on the victim (cosmos_moves.js STRIKE.orbs drives a.cOrb / a.orbReach / a.orbY). */
-  ARCH['black:bishop'] = { H: 1.7, style: 'caster', loco: 'hover', rimS: .55, hoverH: .115, hoverAmp: .024, sway: .018, kcol: { 3: '#3a1a5e' }, keep: ['orbA', 'orbB'], orbs: { bones: ['orbA', 'orbB'], r: .27, y: .29, w: 1.05 }, build(k) {
+  ARCH['black:bishop'] = { H: 1.7, style: 'caster', loco: 'hover', rimS: .55, hoverH: .115, hoverAmp: .024, sway: .018, kcol: { 3: '#4a1030' }, keep: ['orbA', 'orbB'], orbs: { bones: ['orbA', 'orbB'], r: .27, y: .29, w: 1.05 }, build(k) {
     const u = k.u, P = k.P, o = { leg: .462, th: .203, sh: .205, hipW: .045, shW: .11, shY: .07, ua: .152, fa: .118, sp: .1, ch: .136, nk: .146, hd: .05 };      // fitted to the sheet: hips .79 m, knee .41, ankle .06, shoulder (.18, 1.31), elbow (.34, 1.10), wrist (.47, .94)
     humanoid(k, o);
     ['L', 'R'].forEach(S => { const s = S === 'L' ? 1 : -1; k.by['u' + S].rotation.set(0, 0, s * .625); k.by['f' + S].rotation.set(0, 0, s * .08); k.by['h' + S].rotation.set(0, 0, s * .22); });
@@ -962,7 +962,7 @@
   /* extra slots: Metal_Mat / Cloth_Mat / Rubber_Mat / Leather_Mat (names matched below) bind to the material kinds of the cel shader (ramp row, rim, highlight: see NK above) and take a faction colour
      for the kind, scaled by the slot's relative brightness (rubber keeps one flat colour). Anything else lands in the armour / suit rules, as before. */
   const KINDS = [[1, /metal|steel|chrome|alloy|rivet/i], [2, /cloth|fabric|silk|scarf|cape|cowl|sash/i], [3, /rubber|sole|grip|gasket|tire/i], [4, /leather|strap|belt|holster/i]];
-  const KCOL = { white: [null, '#c5d0d4', '#dcebe6', '#243942', '#6b8288'], black: [null, '#6f5b8c', '#40295a', '#1a1224', '#4d3866'] };
+  const KCOL = { white: [null, '#c5d0d8', '#dde6f0', '#24344a', '#6b7c92'], black: [null, '#7a566a', '#4a2038', '#1c0f18', '#5a3048'] };
   const slotKind = nm => { for (let i = 0; i < KINDS.length; i++) if (KINDS[i][1].test(nm)) return KINDS[i][0]; return 0; };
   function slotColor(team, mt, glowy, nm, kind) {
     const P = PAL[team]; if (glowy) return (mt.emissive && lum(mt.emissive) > .02 ? mt.emissive : mt.color || _sc.set(P.core)).clone().multiplyScalar(2.4);

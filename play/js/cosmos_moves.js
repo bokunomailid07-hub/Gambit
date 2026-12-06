@@ -11,7 +11,7 @@
   const VG = window.VG, X = VG.S3, S = X.S, T = X.T, v3 = X.v3, { tween, wait, ease, lerp } = X, orb = X.orb, RT = VG.ThemeRuntime;
   const phase = VG.SEQ._phase, face = VG.SEQ._face, PI = Math.PI;
   const AC = () => VG.audioC || null, snd = (n, g, d) => { const a = AC(); if (a) a.sfx(n, g, d); };
-  const COL = { white: ['#00f0ff', '#80ffdb'], black: ['#ff007f', '#9e00ff'] };
+  const COL = { white: ['#1a6bff', '#5aa2ff'], black: ['#ff1a53', '#e6004c'] };   // Astral Symbionts: deep sapphire blue (cores read through bolt / flash white); Abyssal Parasites: crimson-red magenta
 
   /* ================================ the beat table (seconds; hs = hit-stop in ms) ================================
      travel : how it moves (plain moves and the final step onto the square)      kind : what the strike is (see STRIKE)

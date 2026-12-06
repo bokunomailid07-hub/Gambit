@@ -13,6 +13,7 @@
   const mobile = () => !!(RT && RT.profile.mobile);
   let G = null, E = null, saved = null;
   const CK = { v: 0 };   // eased check level 0..1
+  const _e0 = new T.Euler();
 
   const NOISE = 'float h3(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }\n' +
     'float vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y), mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }\n' +
@@ -23,39 +24,73 @@
   function build(ctx) {
     G = new T.Group(); G.name = 'cosmosWorld'; E = {}; const sh = !!(VG.theme && VG.theme.shadows);
 
-    /* ---------- sky: nebula + rift + stars ---------- */
+    /* ---------- sky: starfields + nebula pillars + planets + shooting stars ----------
+       One camera-centred sphere, all procedural (no texture, no watermark): three layers of gold / violet / white star cells whose density is modulated by a cluster noise, a domain-warped
+       nebula with dark pillars, luminous warm rims and a cool haze (teal -> violet), eight shaded planet discs at fixed world directions, and sparse diagonal shooting-star streaks.
+       Phones get the LITE variant (one star layer fewer, no hue noise). Check reactivity: uCk pushes the whole sky toward an alert red. */
+    const LITE = mobile() ? '#define LITE\n' : '';
+    const SKY_F = LITE + 'uniform float uT; uniform float uCk; varying vec3 vD;\n' + NOISE +
+      'float h1(float x){ return fract(sin(x * 127.1) * 43758.5453); }\n' +
+      'vec3 dirAE(float az, float el){ return vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az)); }\n' +
+      'vec3 starLayer(vec3 d, float sc, float dens, float sz, float tw){ vec3 p = d * sc, id = floor(p), f = fract(p); float h = h3(id + 7.3); if (h < 1. - dens) return vec3(0.);\n' +
+      ' vec3 j = vec3(h3(id + 1.7), h3(id + 3.1), h3(id + 5.3)) * .6 + .2; float a = smoothstep(sz, 0., length(f - j)), hh = h3(id + 11.9);\n' +
+      ' vec3 col = hh < .45 ? mix(vec3(1., .74, .28), vec3(1., .9, .6), hh * 2.2) : hh < .62 ? vec3(.7, .48, 1.) : hh < .76 ? vec3(.68, .84, 1.) : vec3(1.);\n' +
+      ' return col * a * (.7 + 1.7 * h3(id + 13.1)) * (1. - tw + tw * sin(uT * (1.4 + hh * 3.) + hh * 80.)); }\n' +
+      'vec4 planets(vec3 d){ vec4 r = vec4(0.);\n' +
+      ' for (int i = 0; i < 8; i++) { float fi = float(i); float az = fi * .7854 + .3 + (h1(fi + 1.) - .5) * .4, el = .05 + .32 * fract(fi * .618 + .1), rad = .06 + .14 * fract(fi * .382 + .27);\n' +
+      '  vec3 c = dirAE(az, el); if (dot(d, c) < cos(rad * 2.6)) continue;\n' +
+      '  vec3 t1 = normalize(cross(c, vec3(0., 1., 0.))), t2 = cross(c, t1); vec2 xy = vec2(dot(d, t1), dot(d, t2)) / sin(rad); float rr = length(xy);\n' +
+      '  float k = mod(fi, 4.); vec3 A = k < .5 ? vec3(.07, .24, .34) : k < 1.5 ? vec3(.34, .12, .07) : k < 2.5 ? vec3(.08, .12, .28) : vec3(.16, .26, .22);\n' +
+      '  vec3 B = k < .5 ? vec3(.42, .7, .78) : k < 1.5 ? vec3(.86, .5, .24) : k < 2.5 ? vec3(.42, .52, .8) : vec3(.66, .78, .62);\n' +
+      '  if (rr < 1.) { float z = sqrt(1. - rr * rr); vec3 n = vec3(xy, -z); float lit = clamp(dot(n, normalize(vec3(-.6, .38, -.7))), 0., 1.), band = fbm(vec3(xy.x * 1.4, xy.y * 5. + fi * 3., fi));\n' +
+      '   vec3 col = mix(A, B, smoothstep(.25, .75, band)) * (.1 + .95 * smoothstep(0., .85, lit)); col += mix(A, B, .6) * pow(1. - z, 3.) * (.25 + .9 * lit); r = vec4(col, 1.); }\n' +
+      '  else if (r.a < .5) r.rgb += mix(A, B, .6) * exp(-(rr - 1.) * 6.) * .13; }\n' +
+      ' return r; }\n' +
+      'void main(){ vec3 d = normalize(vD);\n' +
+      ' float w1 = fbm(d * 1.5 + vec3(uT * .004, 0., 0.)); vec3 q = d * 2.3 + w1 * 1.3; float n = fbm(q + vec3(0., uT * .006, 0.));\n' +
+      ' float mass = smoothstep(.47, .6, n), edge = exp(-pow((n - .545) * 17., 2.)), halo = smoothstep(.62, .47, n) * smoothstep(.3, .5, n);\n' +
+      '#ifdef LITE\n float hue = w1;\n#else\n float hue = fbm(d * 3.1 + 9.);\n#endif\n' +
+      ' vec3 c = mix(vec3(.008, .01, .03), vec3(.02, .02, .07), smoothstep(-.5, .7, d.y));\n' +
+      ' vec3 cool = mix(vec3(.05, .32, .46), vec3(.36, .16, .52), smoothstep(.3, .7, w1)), warm = mix(vec3(1., .62, .16), vec3(1., .36, .12), smoothstep(.35, .7, hue));\n' +
+      ' float zone = smoothstep(.38, .66, vn(d * 1.3 + 4.));\n' +
+      ' c += cool * halo * (.12 + .26 * zone) + warm * edge * (.08 + .7 * zone) * .75; c = mix(c, vec3(.005, .006, .016), mass * .88);\n' +
+      ' c += vec3(.5, .28, .12) * .05 * exp(-abs(d.y) * 8.);\n' +
+      ' c = mix(c, c * vec3(1.6, .5, .6) + vec3(.35, .02, .06) * halo, uCk * .6);\n' +
+      ' float clus = .25 + 1.4 * smoothstep(.38, .72, vn(d * 2.4 + 1.5)), open = 1. - mass * .85;\n' +
+      ' vec3 st = starLayer(d, 60., .55 * clus, .2, .35) * 2.2 + starLayer(d, 130., .5 * clus, .17, .4) * 1.8;\n' +
+      '#ifndef LITE\n st += starLayer(d, 280., .4 * clus, .16, .45) * 1.4 + starLayer(d, 30., .25, .26, .25) * 3.;\n#endif\n' +
+      ' vec2 uv = vec2(atan(d.x, d.z) * 9., d.y * 14.); uv = mat2(.77, .64, -.64, .77) * uv; float row = floor(uv.y), hr = h1(row + 3.), w = abs(fract(uv.y) - .5), a = fract(uv.x * .09 + hr * 7. + uT * (.012 + hr * .01));\n' +
+      ' float sh = step(.93, hr) * smoothstep(.035, 0., w) * pow(a, 9.) * smoothstep(1., .94, a); st += vec3(1., .72, .38) * sh * 2.2;\n' +
+      ' vec4 pl = planets(d); c = mix(c + st * open, pl.rgb, pl.a);\n' +
+      ' c *= 1. + uCk * .25; gl_FragColor = vec4(c, 1.); }';
     const sky = new T.Mesh(new T.SphereGeometry(90, 40, 20), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false,
       uniforms: { uT: { value: 0 }, uCk: { value: 0 } },
       vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }',
-      fragmentShader: 'uniform float uT; uniform float uCk; varying vec3 vD;\n' + NOISE +
-        'void main(){ vec3 d = normalize(vD); float n1 = fbm(d * 2.1 + vec3(uT * .006, 0., uT * .004)); float n2 = fbm(d * 4.3 + n1 * 1.7 + vec3(0., uT * .01, 0.));\n' +
-        ' vec3 c = mix(vec3(.012, .01, .04), vec3(.035, .02, .09), smoothstep(-.4, .6, d.y));\n' +
-        ' vec3 mag = mix(vec3(1., 0., .5), vec3(1., .1, .2), uCk), uv = vec3(.62, 0., 1.), cy = vec3(0., .94, 1.);\n' +
-        ' c += uv * .32 * smoothstep(.38, .82, n1) + mag * .28 * smoothstep(.5, .9, n2) * smoothstep(-.6, .5, -d.x) + cy * .16 * smoothstep(.55, .95, n2) * smoothstep(-.3, .7, d.x);\n' +
-        ' vec3 rn = normalize(vec3(.25, .9, -.45)); float rd = abs(dot(d, rn)) + (n2 - .5) * .08; float rift = exp(-rd * 26.) * smoothstep(-.2, .3, d.z * -1. + .2);\n' +
-        ' c += mix(vec3(.9, .35, 1.), vec3(1., .3, .45), uCk) * rift * (1.1 + .6 * uCk) + vec3(1.) * exp(-rd * 90.) * .7 * smoothstep(-.2, .3, -d.z + .2);\n' +
-        ' float st = h3(floor(d * 260.)); c += vec3(.8, .9, 1.) * step(.9965, st) * (.5 + .5 * sin(uT * 2. + st * 90.));\n' +
-        ' c *= 1. + uCk * .35; gl_FragColor = vec4(c, 1.); }' }));
+      fragmentShader: SKY_F }));
     sky.renderOrder = -10; sky.frustumCulled = false; G.add(sky); E.sky = sky;
 
-    /* ---------- board ---------- */
+    /* ---------- board: translucent glass / crystal tiles ----------
+       Two InstancedMeshes (32 frosted astral squares, 32 smoked obsidian squares) in transparent Phong materials, so the starfield, the nebula and the planets show through the board.
+       The squares stay readable: the light ones are pale and frosted (emissive lift), the dark ones nearly opaque smoked glass; the seams between them glow; a specular glint sits on each edge. */
     const tileG = new T.BoxGeometry(.955, .12, .955, 1, 1, 1); tileG.translate(0, -.06, 0);
-    const tiles = new T.InstancedMesh(tileG, toon('#ffffff'), 64), m4 = new T.Matrix4(), cc = new T.Color();
-    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) { const i = r * 8 + c, light = (c + r) % 2 === 1, v = (Math.sin(c * 12.9 + r * 78.2) * 43758.5 % 1 + 1) % 1; m4.makeTranslation(c - 3.5, (v - .5) * .006, 3.5 - r); tiles.setMatrixAt(i, m4); tiles.setColorAt(i, light ? cc.set('#c99a8c').offsetHSL((v - .5) * .02, 0, (v - .5) * .05) : cc.set('#1d1728').offsetHSL(0, 0, (v - .5) * .03)); }
-    tiles.receiveShadow = true; G.add(tiles); E.tiles = tiles;
-    const under = new T.Mesh(new T.BoxGeometry(8.06, .16, 8.06), toon('#07050c')); under.position.y = -.1; under.receiveShadow = true; G.add(under);
+    const glass = (col, op, em, spec) => new T.MeshPhongMaterial({ color: col, transparent: true, opacity: op, emissive: em, specular: spec, shininess: 130, depthWrite: true });
+    const lightT = new T.InstancedMesh(tileG, glass('#ffffff', .52, '#1c2e52', '#7f96cc'), 32), darkT = new T.InstancedMesh(tileG, glass('#ffffff', .86, '#05060d', '#1f2744'), 32), m4 = new T.Matrix4(), cc = new T.Color();
+    let li = 0, di = 0;
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) { const light = (c + r) % 2 === 1, v = (Math.sin(c * 12.9 + r * 78.2) * 43758.5 % 1 + 1) % 1; m4.makeTranslation(c - 3.5, (v - .5) * .006, 3.5 - r);
+      if (light) { lightT.setMatrixAt(li, m4); lightT.setColorAt(li++, cc.set('#c4d6ff').offsetHSL((v - .5) * .02, 0, (v - .5) * .05)); } else { darkT.setMatrixAt(di, m4); darkT.setColorAt(di++, cc.set('#10121e').offsetHSL(0, 0, (v - .5) * .03)); } }
+    lightT.receiveShadow = darkT.receiveShadow = true; lightT.renderOrder = darkT.renderOrder = 1; G.add(lightT, darkT); E.tiles = lightT; E.tilesDark = darkT;
     // glowing seams between the tiles (one merged mesh) and the frame
     const seams = []; for (let i = 0; i <= 8; i++) { const p = i - 4; seams.push(new T.BoxGeometry(8.0, .01, .02).translate(0, -.035, p), new T.BoxGeometry(.02, .01, 8.0).translate(p, -.035, 0)); }
-    const seam = new T.Mesh(T.BufferGeometryUtils.mergeBufferGeometries(seams), new T.MeshBasicMaterial({ color: hdr('#8a5cff', 1.1) })); G.add(seam); seams.forEach(g => g.dispose());
+    const seam = new T.Mesh(T.BufferGeometryUtils.mergeBufferGeometries(seams), new T.MeshBasicMaterial({ color: hdr('#9db8ff', 1.25) })); G.add(seam); seams.forEach(g => g.dispose());
     const frameM = toon('#120e1a'), frame = new T.Group(); G.add(frame);
     [[0, 4.25, 8.9, .5], [0, -4.25, 8.9, .5], [4.25, 0, .5, 8.0], [-4.25, 0, .5, 8.0]].forEach(([x, z, w, d]) => { const b = new T.Mesh(new T.BoxGeometry(w, .22, d), frameM); b.position.set(x, -.08, z); b.receiveShadow = true; frame.add(b); });
-    const edgeC = new T.MeshBasicMaterial({ color: hdr('#00f0ff', 2.2) }), edgeM = new T.MeshBasicMaterial({ color: hdr('#ff007f', 2.2) }), edgeU = new T.MeshBasicMaterial({ color: hdr('#9e00ff', 2) });
+    const edgeC = new T.MeshBasicMaterial({ color: hdr('#1a6bff', 2.4) }), edgeM = new T.MeshBasicMaterial({ color: hdr('#ff1a53', 2.2) }), edgeU = new T.MeshBasicMaterial({ color: hdr('#7f93c9', 1.6) });
     [[0, 4.03, 8.06, .03, edgeC], [0, -4.03, 8.06, .03, edgeM], [4.03, 2, .03, 4.03, edgeC], [-4.03, 2, .03, 4.03, edgeC], [4.03, -2, .03, 4.03, edgeM], [-4.03, -2, .03, 4.03, edgeM],
       [0, 4.48, 8.94, .025, edgeC], [0, -4.48, 8.94, .025, edgeM], [4.48, 0, .025, 8.94, edgeU], [-4.48, 0, .025, 8.94, edgeU]].forEach(([x, z, w, d, m]) => { const b = new T.Mesh(new T.BoxGeometry(w, .03, d), m); b.position.set(x, .02, z); frame.add(b); });
     [[-4.25, -4.25], [4.25, -4.25], [-4.25, 4.25], [4.25, 4.25]].forEach(([x, z]) => { const p = new T.Mesh(new T.OctahedronGeometry(.18, 0), z > 0 ? edgeC : edgeM); p.position.set(x, .32, z); p.scale.y = 1.8; frame.add(p); E.pylons = (E.pylons || []).concat(p); const b = new T.Mesh(new T.CylinderGeometry(.16, .24, .26, 6), frameM); b.position.set(x, .05, z); frame.add(b); });
 
     /* ---------- the asteroid slab ---------- */
-    const slabG = new T.IcosahedronGeometry(1, 3), sp = slabG.attributes.position, cols = new Float32Array(sp.count * 3), v = new T.Vector3(), ob = new T.Color('#191322'), co = new T.Color('#c0624f'), deep = new T.Color('#0b0812');
+    const slabG = new T.IcosahedronGeometry(1, 3), sp = slabG.attributes.position, cols = new Float32Array(sp.count * 3), v = new T.Vector3(), ob = new T.Color('#191322'), co = new T.Color('#6e342f'), deep = new T.Color('#0b0812');
     const vkey = (x, y, z) => Math.round(x * 1000) + ',' + Math.round(y * 1000) + ',' + Math.round(z * 1000), jit = {};
     for (let i = 0; i < sp.count; i++) {
       v.fromBufferAttribute(sp, i); const k = vkey(v.x, v.y, v.z); if (!jit[k]) jit[k] = 1 + (Math.sin(v.x * 7.1 + v.z * 3.7) * Math.cos(v.y * 5.3 + v.x * 2.1)) * .12 + rnd(-.04, .04);
@@ -63,12 +98,19 @@
     }
     for (let i = 0; i < sp.count; i += 3) { const y = (sp.getY(i) + sp.getY(i + 1) + sp.getY(i + 2)) / 3, f = Math.sin(sp.getX(i) * 1.3 + sp.getZ(i) * .7) > .55 ? co : y < -2.5 ? deep : ob; for (let j = 0; j < 3; j++) { cols[(i + j) * 3] = f.r; cols[(i + j) * 3 + 1] = f.g; cols[(i + j) * 3 + 2] = f.b; } }
     slabG.setAttribute('color', new T.BufferAttribute(cols, 3)); slabG.deleteAttribute('uv'); slabG.computeVertexNormals();
-    const slab = new T.Mesh(slabG, toon('#ffffff', { vertexColors: true })); slab.receiveShadow = true; G.add(slab); E.slab = slab;
+    const slabM = toon('#ffffff', { vertexColors: true });      // the slab has a window under the board: its fragments inside the board footprint are discarded (the hull's far side is back-facing and culled), so the glass tiles show the sky
+    slabM.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCxW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCxW = (modelMatrix * vec4(position, 1.0)).xyz;'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCxW;').replace('void main() {', 'void main() {\nif (abs(vCxW.x) < 4.6 && abs(vCxW.z) < 4.6) discard;'); }; slabM.customProgramCacheKey = () => 'cxSlabWindow';
+    const slab = new T.Mesh(slabG, slabM); slab.receiveShadow = true; G.add(slab); E.slab = slab;
     // glowing fault lines down the flanks, stalactites under the slab
     const faults = []; for (let i = 0; i < 14; i++) { const a = i / 14 * TAU + rnd(-.15, .15), r0 = rnd(6.6, 7.2), pts = []; let y = -.3; for (let j = 0; j < 6; j++) { const r = r0 * (1 - j * .05), aa = a + Math.sin(j * 1.7 + i) * .05; pts.push(new T.Vector3(Math.cos(aa) * r, y, Math.sin(aa) * r)); y -= rnd(.25, .45); } faults.push(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 16, .035, 4, false)); }
     const fault = new T.Mesh(T.BufferGeometryUtils.mergeBufferGeometries(faults), new T.MeshBasicMaterial({ color: hdr('#ff6a4a', 2.1) })); G.add(fault); faults.forEach(g => g.dispose()); E.fault = fault;
     const stal = []; for (let i = 0; i < 22; i++) { const a = rnd(0, TAU), r = rnd(0, 5.6), h = rnd(1, 3.4); stal.push(new T.ConeGeometry(rnd(.25, .6), h, 5).rotateX(PI).translate(Math.cos(a) * r, -2.2 - h / 2 + (r / 6), Math.sin(a) * r)); }
     const st = new T.Mesh(T.BufferGeometryUtils.mergeBufferGeometries(stal.map(g => { g.deleteAttribute('uv'); return g; })), toon('#140f1c')); G.add(st); stal.forEach(g => g.dispose());
+
+    /* ---------- far ridges: a ring of distant dark spires on the horizon (the cosmic backdrop's rocky skyline); they also show, small and fogged, through the glass board ---------- */
+    const NRG = mobile() ? 40 : 72, ridge = new T.InstancedMesh(new T.ConeGeometry(1, 1, 5, 1), toon('#0b0a14'), NRG), rq = new T.Quaternion(), rs = new T.Vector3(), rp = new T.Vector3(), rm = new T.Matrix4();
+    for (let i = 0; i < NRG; i++) { const a = i / NRG * TAU + rnd(-.04, .04), r = rnd(58, 78), h = rnd(1.5, 7) * (.5 + .7 * Math.abs(Math.sin(a * 3.1 + 1.3))), w = rnd(1.2, 3.6); rp.set(Math.cos(a) * r, -9 + h / 2, Math.sin(a) * r); rs.set(w, h, w); rq.setFromEuler(_e0.set(rnd(-.08, .08), rnd(0, TAU), rnd(-.08, .08))); rm.compose(rp, rq, rs); ridge.setMatrixAt(i, rm); }
+    ridge.frustumCulled = false; G.add(ridge);
 
     /* ---------- tendril flora (instanced, swayed in the vertex shader) ---------- */
     const N = mobile() ? 46 : 78, stalkG = new T.CylinderGeometry(.018, .06, 1, 6, 8, true).translate(0, .5, 0), bulbG = new T.SphereGeometry(.075, 8, 6).translate(0, 1.02, 0);
@@ -79,7 +121,7 @@
     for (let i = 0; i < N; i++) {
       let x, z; do { const a = rnd(0, TAU), r = rnd(4.75, 6.9); x = Math.cos(a) * r; z = Math.sin(a) * r; } while (Math.abs(x) < 4.7 && Math.abs(z) < 4.7);
       const h = rnd(.5, 1.6), white = z > rnd(-1.5, 1.5); p3.set(x, -.3, z); q.setFromEuler(e.set(rnd(-.2, .2), rnd(0, TAU), rnd(-.2, .2))); s3.set(1, h, 1); m4.compose(p3, q, s3);
-      stalks.setMatrixAt(i, m4); bulbs.setMatrixAt(i, m4); stalks.setColorAt(i, cc.set(white ? '#2a6a70' : '#3d1260')); bulbs.setColorAt(i, cc.set(white ? (i % 3 ? '#00f0ff' : '#80ffdb') : (i % 3 ? '#ff007f' : '#9e00ff')).multiplyScalar(2.2));
+      stalks.setMatrixAt(i, m4); bulbs.setMatrixAt(i, m4); stalks.setColorAt(i, cc.set(white ? '#1d3f8a' : '#5a0f2a')); bulbs.setColorAt(i, cc.set(white ? (i % 3 ? '#1a6bff' : '#5aa2ff') : (i % 3 ? '#ff1a53' : '#e6004c')).multiplyScalar(2.2));
     }
     stalks.frustumCulled = bulbs.frustumCulled = false; G.add(stalks, bulbs);
     // bulbs: same base matrix as their stalk but unscaled (no squashed spheres); the stalk height rides in an instanced attribute and the tip sways exactly like the stalk tip
@@ -97,7 +139,7 @@
 
     /* ---------- spores (GPU drift) ---------- */
     const NS = mobile() ? 260 : 560, spG = new T.BufferGeometry(), base = new Float32Array(NS * 3), sc = new Float32Array(NS * 3), sd = new Float32Array(NS);
-    const pal = ['#00f0ff', '#80ffdb', '#ff007f', '#9e00ff', '#ffffff'];
+    const pal = ['#1a6bff', '#5aa2ff', '#ff1a53', '#e6004c', '#ffe9b0'];
     for (let i = 0; i < NS; i++) { const a = rnd(0, TAU), r = Math.sqrt(Math.random()) * 13; base[i * 3] = Math.cos(a) * r; base[i * 3 + 1] = rnd(0, 9); base[i * 3 + 2] = Math.sin(a) * r; cc.set(pal[i % 5]); sc[i * 3] = cc.r; sc[i * 3 + 1] = cc.g; sc[i * 3 + 2] = cc.b; sd[i] = Math.random(); }
     spG.setAttribute('position', new T.BufferAttribute(base, 3)); spG.setAttribute('color', new T.BufferAttribute(sc, 3)); spG.setAttribute('aS', new T.BufferAttribute(sd, 1));
     const spM = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, vertexColors: true, uniforms: { uPh: { value: 0 }, uT: { value: 0 }, uScale: { value: 300 } },
@@ -106,7 +148,7 @@
     const spores = new T.Points(spG, spM); spores.frustumCulled = false; spores.renderOrder = 5; G.add(spores); E.spores = spores;
 
     /* ---------- lights ---------- */
-    const hemi = new T.HemisphereLight('#a8c2d4', '#2a1a34', .5), key = new T.DirectionalLight('#fff4e4', .95), rimC = new T.DirectionalLight('#7fe9ff', .22), rimM = new T.DirectionalLight('#ff4fa8', .22);
+    const hemi = new T.HemisphereLight('#b4c6dc', '#1a2230', .5), key = new T.DirectionalLight('#fff6ea', 1.0), rimC = new T.DirectionalLight('#4d8dff', .2), rimM = new T.DirectionalLight('#ff3a66', .16);   // a neutral dark-blue ground bounce (the old violet one tinted the white armour lilac)
     key.position.set(-5, 11, 6); rimC.position.set(-7, 4, 9); rimM.position.set(7, 4, -9); G.add(hemi, key, key.target, rimC, rimM);
     if (RT) RT.configureSun(key, { enabled: sh, extent: 6.5, size: mobile() ? 1024 : 2048 }); else key.castShadow = sh;
     E.key = key; E.hemi = hemi; E.rimC = rimC; E.rimM = rimM; E.keyBase = key.color.clone(); E.keyAlert = new T.Color('#ff9ab8');
@@ -118,9 +160,9 @@
     if (!G) build(ctx); else if (!G.parent) ctx.scene.add(G); const sc = ctx.scene;
     saved = { fog: sc.fog, env: sc.environment, bg: ctx.bgScene.background, exp: ctx.S.grade.exposure.value, bloom: [ctx.S.grade.bloom.strength, ctx.S.grade.bloom.radius, ctx.S.grade.bloom.threshold], hl: ENV.hlCols };
     ctx.stoneObjs.forEach(o => { o.visible = false; }); const E0 = ctx.S.env; if (E0) { if (E0.haze) E0.haze.visible = false; if (E0.dust) E0.dust.visible = false; }
-    G.visible = true; sc.fog = new T.FogExp2('#0d0920', .011); sc.environment = null; ctx.bgScene.background = new T.Color('#05030c');
+    G.visible = true; sc.fog = new T.FogExp2('#080a1c', .011); sc.environment = null; ctx.bgScene.background = new T.Color('#05030c');
     ctx.S.grade.exposure.value = .95; ctx.S.grade.bloom.strength = .4; ctx.S.grade.bloom.radius = .4; ctx.S.grade.bloom.threshold = 1.15;
-    ENV.hlCols = { colors: { capture: '#ff2a8a', select: '#c8fff4', check: '#ff2a4a', last: '#a98bff', move: '#00f0ff' }, k: { capture: 2.4, select: 1.2, check: 2.7, last: .9, move: 1.8 } };
+    ENV.hlCols = { colors: { capture: '#ff1a53', select: '#cfe0ff', check: '#ff2a4a', last: '#8aa2ff', move: '#2a78ff' }, k: { capture: 2.4, select: 1.2, check: 2.7, last: .9, move: 2.1 } };
     CK.v = 0;
   }
   function leave(ctx) {
@@ -144,7 +186,7 @@
     if (E.pylons) for (let i = 0; i < E.pylons.length; i++) { const p = E.pylons[i]; p.rotation.y = t * .6 + i; p.position.y = .34 + Math.sin(t * 1.2 + i) * .05; }
     // check reactivity: rim colour / strength on every piece, the key light, the rim lights
     const U = VG.CX && VG.CX.U; if (U) { U.rimK.value = 1 + k * .7 + k * .25 * Math.sin(t * 6); U.rim.white.value.copy(_cw.set(VG.CX.PAL.white.rim)).lerp(_hw, k * .6); U.rim.black.value.copy(_cb.set(VG.CX.PAL.black.rim)).lerp(_hb, k * .7); }
-    E.key.color.copy(E.keyBase).lerp(E.keyAlert, k * .45); E.rimM.intensity = .22 + k * .6; E.rimC.intensity = .22 + k * .2;
+    E.key.color.copy(E.keyBase).lerp(E.keyAlert, k * .45); E.rimM.intensity = .16 + k * .6; E.rimC.intensity = .2 + k * .2;
     if (VG.audioC) VG.audioC.tension(k);
     E.fault.material.color.setRGB(2.1 * (1 + k * .4), .9 * (1 - k * .5), .62 * (1 + k * .3));
     if (S.hlGroup) S.hlGroup.children.forEach(h => { const u = h.userData; if (!u || !u.gl) return; const f = (.78 + .22 * Math.sin(t * 8 + u.ph) + (ENV.vn(t * 9 + u.ph, 1, 4) - .5) * .35) * u.a * 1.2; u.gl.material.opacity = .42 * f; u.bars.forEach(b => b.material.color.copy(u.base).multiplyScalar(.55 + .6 * f)); });
