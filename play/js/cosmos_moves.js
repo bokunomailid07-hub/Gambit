@@ -293,7 +293,7 @@
     { const left = strikeIn - sinceCue(); if (left > .05 && left < 2.6) await wait(left); }   // (the strike was a touch early: top up so the last word lands ON the hit)
     // HIT_STOP: the freeze frame on contact
     if (D.kind === 'swarm') { A.ch.group.rotation.x = 0; A.ch.group.rotation.order = 'XYZ'; }
-    phase(2); S.hs = HIT_STOP; S.shake = Math.max(S.shake, D.hs > 100 ? .5 : .35); const c = body(V, .55); snd('impact', 1); snd(D.hs > 100 ? 'boom' : 'zap', .8, .02);
+    phase(2); S.hs = HIT_STOP; if (VG.audioC) VG.audioC.hit(D.hs > 100 ? 1.15 : .8); S.shake = Math.max(S.shake, D.hs > 100 ? .5 : .35); const c = body(V, .55); snd('impact', 1); snd(D.hs > 100 ? 'boom' : 'zap', .8, .02);
     colFx(col, () => { X.flash(c, team, 2.2, .3, true); X.ring(V.pos, team, .2, 1.6, .5, .1); X.sparks(c, 14, team, 4, .5, .07, { white: true, g: 3 }); }); if (pool()) pool().emit(c, BURST[team]);
     if (!(VO && VO.impact(A))) callout(A); A.glowK = 2;   // a voiced finisher shows its caption card instead of the callout badge
     // FINISHER_DISSOLVE: the victim reels and dissolves; the attacker settles and takes the square
@@ -341,7 +341,7 @@
   // a checkmated king: a heavier impact, kneels / tips, then the long dissolve
   async function defeat(a, o = {}) {
     if (!a || a.dead) return; const team = (o.team === 'white' || o.team === 'black') ? o.team : (a.team === 'white' ? 'black' : 'white'), c = body(a, .6);
-    S.hs = .12; S.shake = Math.max(S.shake, .6); snd('boom', 1.2); snd('impact', 1);
+    S.hs = .12; if (VG.audioC) VG.audioC.hit(1.4); S.shake = Math.max(S.shake, .6); snd('boom', 1.2); snd('impact', 1);
     colFx(COL[team][0], () => { X.flash(c, team, 3.4, .45, true); X.ring(a.pos, team, .2, 2.8, .8, .12); X.ring(a.pos, team, .1, 1.8, .6, .06, true); }); if (pool()) { pool().emit(c, BURST[team]); pool().emit(c, BURST[team]); }
     await chan(a, { cHit: 1, cReady: 0, glowK: 0 }, .3, ease.o); await tween(.5, p => { if (a.ch.group) a.ch.group.rotation.x = -.6 * ease.io(p); });
     const H = a.ch.hSq; let last = -1; snd('dissolve', 1.1);

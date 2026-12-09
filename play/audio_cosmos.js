@@ -53,6 +53,120 @@
     s.onended = () => { s.disconnect(); g.disconnect(); }; s.start(c.currentTime + delay + .005);
   }
 
+  /* ---------------- the score: "Event Horizon" (procedural, original) ----------------
+     A modal cosmic score in D that borrows the DNA of three scores, never their notes:
+       - relentless pulse (Terminator 2): a syncopated 3 + 3 + 2 bass ostinato, cold metallic anvil hits, a stoic analog saw bass;
+       - ancient scale (Dune): a D1 / A1 sub drone under everything, breathing vowel-formant pads (two moving band-pass formants on detuned saws), dark modal chords over the pedal;
+       - heroic lift (Avengers: Endgame): synthesized horn phrases that rise by step and fifth, a parallel fifth and an octave added as the energy climbs, a brass-and-timpani stinger on a big capture;
+       - starlight: sparse glass-shimmer notes (sines with a bright inharmonic partial) high in the D dorian scale, through the reverb, so the board and the skybox stay airy.
+     Structure: an 8-bar loop at 92 BPM (Dm, Dm, Bb, C, Gm, Gm, A, Asus4) over the D pedal. Everything is scheduled on the audio clock by a look-ahead scheduler (schedule(until), called every frame from tick()):
+     no timers. Energy 0..1 drives the arrangement: calm drift (about .16) = drone + formant pad + a thin pulse + a lonely horn call every 16 bars + shimmer; check (k, the skybox's crimson shift)
+     adds a tritone / minor-second layer and a denser pulse; a capture (hit()) fires a stinger and lifts the energy, which then decays back (3.5 s time constant) into the drift.
+     makeScore(ctx, { dry, wet, lite, energy(t), check(t), volume }) is a factory so the same code renders offline (tools preview) and live. */
+  const BPM = 92, mf = m => 440 * Math.pow(2, (m - 69) / 12);
+  const PROG = [{ pad: [50, 57, 65], root: 38 }, { pad: [50, 57, 65], root: 38 }, { pad: [58, 62, 65], root: 34 }, { pad: [60, 64, 67], root: 36 }, { pad: [55, 58, 62], root: 31 }, { pad: [55, 58, 62], root: 31 }, { pad: [57, 61, 64], root: 33 }, { pad: [57, 62, 64], root: 33 }];
+  const HORN = [[[0, 62, 8], [8, 69, 6]], [[0, 70, 6], [6, 72, 4], [10, 74, 6]], [[0, 70, 8], [8, 74, 8]], [[0, 72, 6], [6, 76, 4], [10, 74, 6]], [[0, 74, 8], [8, 70, 8]], [[0, 67, 6], [8, 69, 8]], [[0, 73, 8], [8, 76, 8]], [[0, 74, 16]]];   // [step, midi, length in steps] per bar
+  const VOWEL = [[730, 1090], [570, 840], [300, 870], [660, 1720]];   // "ah", "oh", "oo", "eh": the two formants of each, one per bar
+  const GLASS = [74, 76, 77, 81, 83, 86, 88, 93];
+  const PULSE = [[0, 1, 0], [6, .8, 0], [11, .7, .25], [8, .75, .5], [3, .55, .5], [14, .6, .5], [2, .5, 'k'], [10, .5, 'k']];   // [step, accent, min energy ('k' = only under check)]
+  function makeScore(c, o) {
+    o = o || {}; const lite = !!o.lite, spb = 60 / BPM, stp = spb / 4, T0 = o.t0 != null ? o.t0 : c.currentTime + .05; let sd = 20241209; const rnd = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const G = (v, d) => { const g = c.createGain(); g.gain.value = v; if (d) g.connect(d); return g; };
+    const mixD = G(1), mixW = G(1), dD = G(1), dW = G(1), trimD = G(0.0001, mixD), trimW = G(0.0001, mixW); mixD.connect(dD); mixW.connect(dW); if (o.dry) dD.connect(o.dry); if (o.wet) dW.connect(o.wet);
+    const bus = (d, w) => { const g = G(1); g.connect(G(d, trimD)); g.connect(G(w, trimW)); return g; };
+    const bDrone = bus(.9, .06), bPulse = bus(.85, .04), bMetal = bus(.35, .55), bPad = bus(.6, .35), bHorn = bus(.45, .4), bGlass = bus(.15, .9), bTens = bus(.6, .2);
+    const nb = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = rnd() * 2 - 1;
+    const vol = () => (o.volume != null ? o.volume : 1) * .4;
+    const ramp0 = (g, t, v, tc) => g.gain.setTargetAtTime(v, t, tc);
+    const die = (src, ...ns) => { src.onended = () => { try { src.disconnect(); ns.forEach(n => n.disconnect()); } catch (e) { } }; };
+    const sine = (f, t, d, v, dest, type) => { const x = c.createOscillator(), g = c.createGain(); x.type = type || 'sine'; x.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + d); x.connect(g); g.connect(dest); x.start(t); x.stop(t + d + .05); die(x, g); };
+    const noise = (t, d, v, dest, type, f0, f1, q) => { const s2 = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s2.buffer = nb; f.type = type; f.Q.value = q || 1; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + d); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + .006); g.gain.exponentialRampToValueAtTime(.0001, t + d); s2.connect(f); f.connect(g); g.connect(dest); s2.start(t, rnd() * 1.2); s2.stop(t + d + .05); die(s2, f, g); };
+
+    /* persistent layers */
+    const live = [];
+    const osc = (type, f, d, det) => { const x = c.createOscillator(); x.type = type; x.frequency.value = f; if (det) x.detune.value = det; x.connect(d); x.start(T0); live.push(x); return x; };
+    // sub drone: D1 + a beating twin + A1 + a D2 saw through a low-pass (so a phone speaker hears the harmonics, not just 37 Hz); a slow breath
+    const drG = G(.0001, bDrone), drLP = c.createBiquadFilter(); drLP.type = 'lowpass'; drLP.frequency.value = 170; drLP.connect(G(.3, drG));
+    osc('sine', 36.71, G(.55, drG)); osc('sine', 36.78, G(.4, drG)); osc('triangle', 55, G(.3, drG)); osc('sawtooth', 73.42, drLP);
+    const lfo = c.createOscillator(), lg = G(.12, drG.gain); lfo.frequency.value = .07; lfo.connect(lg); lfo.start(T0); live.push(lfo);
+    // formant pad: detuned saws -> two parallel band-pass formants (moved every bar, "ah / oh / oo / eh") -> breathing gain
+    const padSum = G(.28), padLP = c.createBiquadFilter(), fA = c.createBiquadFilter(), fB = c.createBiquadFilter(), padOut = G(.0001, bPad); padLP.type = 'lowpass'; padLP.frequency.value = 2600; padSum.connect(padLP);
+    fA.type = fB.type = 'bandpass'; fA.Q.value = 6; fB.Q.value = 8; fA.frequency.value = 730; fB.frequency.value = 1090; padLP.connect(fA); padLP.connect(fB); fA.connect(G(1.6, padOut)); fB.connect(G(1.1, padOut)); const pBody = c.createBiquadFilter(); pBody.type = 'lowpass'; pBody.frequency.value = 800; padSum.connect(pBody); pBody.connect(G(.35, padOut));
+    const padO = []; for (let i = 0; i < 3; i++) { padO.push(osc('sawtooth', mf(PROG[0].pad[i]), padSum, -7)); if (!lite) padO.push(osc('sawtooth', mf(PROG[0].pad[i]), padSum, 7)); }
+    // check layer: a tritone (Ab) and a minor second (Eb) over the D pedal, only audible while the king is in check
+    const tnG = G(.0001, bTens), tnLP = c.createBiquadFilter(); tnLP.type = 'lowpass'; tnLP.frequency.value = 520; tnLP.connect(tnG); osc('sawtooth', 103.83, tnLP); osc('sine', 311.13, G(.45, tnG), 4);
+
+    /* one-shots */
+    const thud = (t, root, v) => { const x = c.createOscillator(), g = c.createGain(); x.frequency.setValueAtTime(125, t); x.frequency.exponentialRampToValueAtTime(42, t + .2); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.85 * v, t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + .32); x.connect(g); g.connect(bPulse); x.start(t); x.stop(t + .34); die(x, g);
+      const b = c.createOscillator(), f = c.createBiquadFilter(), g2 = c.createGain(); b.type = 'sawtooth'; b.frequency.value = mf(root); f.type = 'lowpass'; f.Q.value = 4; f.frequency.setValueAtTime(420, t); f.frequency.exponentialRampToValueAtTime(130, t + .26); g2.gain.setValueAtTime(.0001, t); g2.gain.linearRampToValueAtTime(.3 * v, t + .006); g2.gain.exponentialRampToValueAtTime(.0001, t + .34); b.connect(f); f.connect(g2); g2.connect(bPulse); b.start(t); b.stop(t + .36); die(b, f, g2); };
+    const clank = (t, v, f0) => { [[1, .6, .5], [2.76, .38, .3], [5.4, .22, .2], [8.93, .12, .12]].slice(0, lite ? 2 : 4).forEach(([r, g, d]) => sine(f0 * r, t, d, g * v * .5, bMetal)); noise(t, .05, .25 * v, bMetal, 'bandpass', 3400, 2400, 2); };
+    const tick = (t, v) => noise(t, .03, .12 * v, bMetal, 'highpass', 7000, 6000, .7);
+    const boom = (t, v) => { noise(t, 1.1, .5 * v, bMetal, 'lowpass', 1500, 70, .8); sine(58, t, 1.2, .7 * v, bPulse); sine(97, t, .5, .3 * v, bPulse); };
+    const horn = (t, m, dur, v, thin) => { const f = c.createBiquadFilter(), g = c.createGain(), a = Math.min(.22, dur * .4); f.type = 'lowpass'; f.Q.value = 2.2; f.frequency.setValueAtTime(350, t); f.frequency.linearRampToValueAtTime(700 + 2600 * v, t + a); f.frequency.setTargetAtTime(520 + 900 * v, t + a + .1, Math.max(.2, dur * .4));
+      g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.3 * v, t + .1); g.gain.setValueAtTime(.3 * v, t + Math.max(.12, dur - .3)); g.gain.linearRampToValueAtTime(.0001, t + dur + .15); f.connect(g); g.connect(bHorn); const xs = [[mf(m), 'sawtooth', -8], [mf(m), 'sawtooth', 8]]; if (!thin) xs.push([mf(m - 12), 'square', 0]);
+      xs.forEach(([fr, ty, de], i) => { const x = c.createOscillator(); x.type = ty; x.frequency.value = fr; x.detune.value = de; if (i === 2) { const q = c.createGain(); q.gain.value = .45; x.connect(q); q.connect(f); die(x, q); } else { x.connect(f); } x.start(t); x.stop(t + dur + .2); if (i === 0) die(x, f, g); }); };
+    const glass = (t, m, v) => { sine(mf(m), t, 1.9, .06 * v, bGlass); sine(mf(m) * 2.76, t, .5, .014 * v, bGlass); if (!lite) sine(mf(m) * 5.4, t, .25, .006 * v, bGlass); };
+
+    /* arrangement */
+    const energy = t => Math.min(1, Math.max(0, o.energy ? o.energy(t) : .2)), check = t => Math.min(1, Math.max(0, o.check ? o.check(t) : 0));
+    let step = 0, curBi = 0, breath = 1, alive = true; const padLvl = E => .2 + .22 * E;
+    function levels(E, K, t, tc) {
+      tc = tc || .5; ramp0(drG, t, .45 + .45 * E, tc); ramp0(padOut, t, padLvl(E) * breath, tc); ramp0(tnG, t, .22 * K, tc); ramp0(bPulse, t, .55 + .45 * E, tc); ramp0(bHorn, t, .6 + .4 * E, tc);
+    }
+    function barStart(b, t) {
+      const bi = b % 8, E = energy(t), K = check(t), ch = PROG[bi], vw = VOWEL[b % 4]; curBi = bi; breath = bi % 2 ? .6 : 1;
+      padO.forEach((x, i) => x.frequency.setTargetAtTime(mf(ch.pad[Math.floor(i / (lite ? 1 : 2)) % 3]), t, .4)); fA.frequency.setTargetAtTime(vw[0], t, .9); fB.frequency.setTargetAtTime(vw[1], t, .9); levels(E, K, t, .7);
+      if (E >= .28 || (bi === 0 && b % 16 === 0)) { const v = E >= .28 ? .35 + .65 * E : .22; HORN[bi].forEach(([st, m, len]) => { const tt = t + st * stp, d = len * stp * .96; horn(tt, m, d, v); if (E >= .6) horn(tt, m - 7, d, v * .8, true); if (E >= .85 && !lite) horn(tt, m - 12, d, v * .7, true); }); }
+      if (E >= .35 && b % 2 === 0) boom(t, .45 + .4 * E);
+      const n = Math.max(1, Math.round((lite ? 1.5 : 2.6) * (1.1 - E) + rnd())); for (let i = 0; i < n; i++) glass(t + Math.floor(rnd() * 16) * stp + (rnd() * .04), GLASS[Math.floor(rnd() * GLASS.length)], .6 + .6 * rnd());
+    }
+    function stepAt(n, t) {
+      const s = n % 16, b = Math.floor(n / 16), E = energy(t), K = check(t); if (s === 0) barStart(b, t);
+      const root = PROG[b % 8].root; PULSE.forEach(([st, acc, min]) => { if (st === s && (min === 'k' ? K > .4 : E >= min || (min === .5 && K > .25))) thud(t, root, acc * (.7 + .3 * E)); });
+      if (s === 8) clank(t, .35 + .5 * E, 620); if (s === 2 && E >= .45) clank(t, .3 + .4 * E, 760); if (s === 14 && E >= .7) clank(t, .5, 540); if (E >= .6 && s % 2) tick(t, .5 + .5 * E);
+    }
+    function schedule(until) { if (!alive) return; while (T0 + step * stp < until) { stepAt(step, T0 + step * stp); step++; } }
+    // a big capture: timpani boom, a metal hit, a rising brass chord over the current harmony, a glass sparkle cluster
+    function stinger(t, w) {
+      w = Math.min(1.4, Math.max(.3, w || 1)); const ch = PROG[curBi]; boom(t, .6 * w); clank(t, .6 * w, 500); ch.pad.forEach((m, i) => horn(t + i * .05, m + 12, 1.9, Math.min(1, .5 + .4 * w))); horn(t, ch.root + 24, 1.9, .7 * w, true); if (!lite) horn(t + .1, ch.root + 31, 1.7, .55 * w, true);
+      for (let i = 0; i < (lite ? 3 : 5); i++) glass(t + .12 + i * .07, GLASS[3 + i % 5], 1.3 * w);
+    }
+    function setVolume(v) { const t = c.currentTime; trimD.gain.setTargetAtTime((v != null ? v : vol()) * .85, t, .15); trimW.gain.setTargetAtTime((v != null ? v : vol()) * .85, t, .15); }
+    const duck = k2 => { const t = c.currentTime, tc = k2 < 1 ? .05 : .5; dD.gain.setTargetAtTime(k2, t, tc); dW.gain.setTargetAtTime(k2, t, tc); };
+    // start: fade in; dispose: fade out, stop every source and disconnect everything
+    trimD.gain.setValueAtTime(.0001, T0); trimW.gain.setValueAtTime(.0001, T0); trimD.gain.linearRampToValueAtTime(vol(), T0 + (o.fade != null ? o.fade : 3)); trimW.gain.linearRampToValueAtTime(vol(), T0 + (o.fade != null ? o.fade : 3));
+    drG.gain.setValueAtTime(.0001, T0); levels(energy(T0), check(T0), T0, .8);
+    function dispose() {
+      if (!alive) return; alive = false; const t = c.currentTime; try { trimD.gain.cancelScheduledValues(t); trimW.gain.cancelScheduledValues(t); trimD.gain.setTargetAtTime(0, t, .2); trimW.gain.setTargetAtTime(0, t, .2); } catch (e) { }
+      live.forEach(x => { try { x.stop(t + 1.2); } catch (e) { } }); setTimeout(() => { [mixD, mixW, dD, dW, trimD, trimW, drG, padOut, tnG, padSum, padLP, fA, fB, pBody, bDrone, bPulse, bMetal, bPad, bHorn, bGlass, bTens].forEach(n => { try { n.disconnect(); } catch (e) { } }); live.forEach(x => { try { x.disconnect(); } catch (e) { } }); }, 1500);
+    }
+    return { schedule, stinger, levels, duck, setVolume, dispose, stp, bar: stp * 16, get step() { return step; }, get alive() { return alive; }, T0 };
+  }
+  let score = null, boost = 0; const MUSKEY = 'vg-music', MVKEY = 'vg-music-vol';
+  const musicOn = () => { try { return localStorage.getItem(MUSKEY) !== 'off'; } catch (e) { return true; } };
+  const musicVol = () => { try { const v = parseFloat(localStorage.getItem(MVKEY)); return isFinite(v) ? Math.min(1, Math.max(0, v)) : 1; } catch (e) { return 1; } };
+  const energyNow = () => Math.min(1, .16 + .5 * Math.max(0, tens) + boost);
+  function scoreStart(k) {
+    if (score || !musicOn() || !amb) return; const c = k.ctx; boost = 0;
+    score = makeScore(c, { dry: k.dry, wet: k.bus, lite: !!k.lite, volume: musicVol(), energy: energyNow, check: () => Math.max(0, tens) });
+    if (voice.playing) score.duck(DUCK_SCORE);
+  }
+  function scoreStop() { if (score) { const s2 = score; score = null; s2.dispose(); } }
+    // per frame (VG.CENV.update): keep the schedule ahead of the audio clock; the energy decays back into the drift
+  function tick(dt) {
+    if (!score) return; const k = K(); if (!k || !k.ctx) return; boost *= Math.exp(-dt / 3.5); score.schedule(k.ctx.currentTime + 1.4); score.levels(energyNow(), Math.max(0, tens), k.ctx.currentTime, .5);
+  }
+  // a capture lands (hit-stop): stinger + a lift of the energy; w ~ .6 (pawn) .. 1.2 (king / rook)
+  function hit(w) { const k = K(); if (!score || !k || !k.ctx) return; boost = Math.min(.8, boost + .45 * (w || 1)); score.stinger(k.ctx.currentTime + .02, w || 1); }
+  function setMusic(v) {
+    try { localStorage.setItem(MUSKEY, v ? 'on' : 'off'); } catch (e) { } const k = K(); if (v) { if (mounted && amb && k && k.ctx) scoreStart(k); } else scoreStop();
+    const b = document.getElementById('bgmTog'); if (b) { b.setAttribute('aria-pressed', String(!!v)); b.textContent = v ? 'Music on' : 'Music off'; } const o2 = document.getElementById('opMusic'); if (o2) { o2.setAttribute('aria-pressed', String(!!v)); o2.textContent = v ? 'On' : 'Off'; }
+  }
+  function setMusicVolume(v) { v = Math.min(1, Math.max(0, +v || 0)); try { localStorage.setItem(MVKEY, String(v)); } catch (e) { } if (score) score.setVolume(v); }
+  function bgmHud() {   // a "Music on/off" chip next to the "Voices" chip (Theme 3 only; css in the voice block)
+    if (typeof document.querySelector !== 'function') return; const right = document.querySelector('.vx-right'); if (!right || document.getElementById('bgmTog')) return; const b = document.createElement('button'); b.id = 'bgmTog'; b.type = 'button'; b.className = 'chip vx-tog bgm-tog'; b.title = 'Multiverse Cosmos background score'; b.onclick = () => setMusic(!musicOn()); right.appendChild(b); setMusic(musicOn());
+  }
+
   /* ---------------- the persistent ambience ---------------- */
   function start() {
     mounted = true; const k = K(); if (!AU.isOn() || !k || !k.ctx || document.hidden) return; const c = k.ctx; if (!built) build(c); if (amb) return;
@@ -61,13 +175,13 @@
     pad.buffer = BUF.pad; pad.loop = true; wind.buffer = BUF.wind; wind.loop = true; wg.gain.value = k.lite ? .5 : .8;
     pad.connect(lp); wind.connect(wg); wg.connect(lp); lp.connect(out); out.connect(duck); duck.connect(k.dry);
     out.gain.setValueAtTime(0.0001, t); out.gain.linearRampToValueAtTime(.16, t + 2.5);
-    pad.start(t); wind.start(t, 3.1); lfo.start(t); amb = { out, duck, lp, lfo, lg, pad, wind, wg }; tens = -1; tension(0);
+    pad.start(t); wind.start(t, 3.1); lfo.start(t); amb = { out, duck, lp, lfo, lg, pad, wind, wg }; tens = -1; tension(0); scoreStart(k);
   }
   function stop() {
     mounted = false; halt(); voice.hush();
   }
   function halt() {
-    const k = K(), a = amb; amb = null; if (!a || !k || !k.ctx) return; const c = k.ctx, t = c.currentTime;
+    scoreStop(); const k = K(), a = amb; amb = null; if (!a || !k || !k.ctx) return; const c = k.ctx, t = c.currentTime;
     try { a.out.gain.cancelScheduledValues(t); a.out.gain.setValueAtTime(a.out.gain.value, t); a.out.gain.linearRampToValueAtTime(0.0001, t + .9); } catch (e) { }
     a.pad.onended = () => { [a.pad, a.wind, a.lfo, a.lg, a.wg, a.lp, a.out, a.duck].forEach(n => { try { n.disconnect(); } catch (e) { } }); };
     try { a.pad.stop(t + 1); a.wind.stop(t + 1); a.lfo.stop(t + 1); } catch (e) { }
@@ -90,11 +204,11 @@
        impact(A)  at the hit-stop: the caption fades as the strike lands (a tail such as "Nani?!" keeps it up until the clip ends and is never cut). Returns true when a line was voiced (the callout badge is then skipped).
      Priority / anti-overlap: only ONE clip plays. cue(A, prio) with prio 2 (a kill-shot, the default) cuts whatever is playing; a lower priority (a future check / event line) never interrupts a playing line
      and waits GAP seconds after the last one. Sound off (the global mute) or Voices off (the shared HUD toggle, VG.vox.on) = no voice, the capture runs on SFX + badge as before.
-     Ducking: while a clip plays the ambience drops to DUCK_AMB (-40 %) and the SFX bus to DUCK_SFX; both ease back .5 s after the clip ends.
+     Ducking: while a clip plays the ambience drops to DUCK_AMB (-50 %, the score too) and the SFX bus to DUCK_SFX; both ease back .5 s after the clip ends.
      A piece with no clip in CLIPS (the White Bishop / White Rook / Black Knight / Black Queen... until their files arrive) simply keeps its existing SFX + badge.
      Clip entries: file; dir (a folder under assets/audio/, default 'cosmos/'); caps: [[seconds into the FILE, 'exact spoken words'], ...] in Latin letters (transliterated, never translated);
      start / end (seconds of the file to play), strike, lag (cold beat before the clip starts), gain. Transcripts: Whisper (small / medium) checked against the clip's own timing. */
-  const CLIP_DIR = 'assets/audio/', GAP = 1.5, DUCK_AMB = .6, DUCK_SFX = .75, MAX_STANDOFF = 8.8;
+  const CLIP_DIR = 'assets/audio/', GAP = 1.5, DUCK_AMB = .5, DUCK_SCORE = .5, DUCK_SFX = .75, MAX_STANDOFF = 8.8;
   const VOICE = {
     'white:king': { name: 'Chronos Regent', col: '#3d86ff' }, 'white:queen': { name: 'Nova Sovereign', col: '#5aa2ff' }, 'white:rook': { name: 'Monolith Warden', col: '#1560ff' },
     'white:bishop': { name: 'Mycelial Oracle', col: '#6fd4ff' }, 'white:knight': { name: 'Phase Strider', col: '#2f7bff' }, 'white:pawn': { name: 'Sporeling Scout', col: '#7ff0d0' },
@@ -151,6 +265,7 @@
   function duck(on) {
     const k = K(), c = k && k.ctx; if (!c) return; const t = c.currentTime;
     if (amb && amb.duck) { const g = amb.duck.gain; g.cancelScheduledValues(t); g.setTargetAtTime(on ? DUCK_AMB : 1, t, on ? .05 : .5); }
+    if (score) score.duck(on ? DUCK_SCORE : 1);
     if (sfxB) { const g = sfxB.gain; g.cancelScheduledValues(t); g.setTargetAtTime(on ? DUCK_SFX : 1, t, on ? .05 : .4); }
   }
   function css() {
@@ -229,7 +344,8 @@ html[data-vg-theme="cosmos"] .vx-tog{display:inline-block}`;
     const k = K(); return { soundOn: AU.isOn(), voicesOn: voicesOn(), audioContext: k && k.ctx ? k.ctx.state : 'none', clips: rows, missing: Object.keys(VOICE).filter(x => !CLIPS[x]) };
   }
   const voice = { cue, impact, hush, preload, selfTest, loadClip, VOICE, CLIPS, get playing() { return !!curSrc; } };
-  document.addEventListener('vg-theme', () => hush());
+  document.addEventListener('vg-theme', () => { hush(); bgmHud(); });
+  bgmHud(); document.addEventListener('DOMContentLoaded', bgmHud); setTimeout(bgmHud, 600);
 
-  VG.audioC = { start, stop, sfx, tension, get ready() { return built; }, get on() { return !!amb; }, buffers: BUF, voice };
+  VG.audioC = { start, stop, sfx, tension, tick, hit, setMusic, setMusicVolume, get music() { return musicOn(); }, get score() { return score; }, makeScore, bgmHud, get ready() { return built; }, get on() { return !!amb; }, buffers: BUF, voice };
 })();

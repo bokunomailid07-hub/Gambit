@@ -172,7 +172,7 @@
     // check reactivity: rim colour / strength on every piece, the key light, the rim lights
     const U = VG.CX && VG.CX.U; if (U) { U.rimK.value = 1 + k * .7 + k * .25 * Math.sin(t * 6); U.rim.white.value.copy(_cw.set(VG.CX.PAL.white.rim)).lerp(_hw, k * .6); U.rim.black.value.copy(_cb.set(VG.CX.PAL.black.rim)).lerp(_hb, k * .7); }
     E.key.color.copy(E.keyBase).lerp(E.keyAlert, k * .45); E.rimM.intensity = .16 + k * .6; E.rimC.intensity = .2 + k * .2;
-    if (VG.audioC) VG.audioC.tension(k);
+    if (VG.audioC) { VG.audioC.tension(k); VG.audioC.tick(dt); }
     if (S.hlGroup) S.hlGroup.children.forEach(h => { const u = h.userData; if (!u || !u.gl) return; const f = (.78 + .22 * Math.sin(t * 8 + u.ph) + (ENV.vn(t * 9 + u.ph, 1, 4) - .5) * .35) * u.a * 1.2; u.gl.material.opacity = .42 * f; u.bars.forEach(b => b.material.color.copy(u.base).multiplyScalar(.55 + .6 * f)); });
   }
   /* ---------- multisampled anti-aliasing ----------

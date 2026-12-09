@@ -98,7 +98,7 @@
   // ---- Options ----
   const pressed = (el, on, a = 'On', b = 'Off') => { el.setAttribute('aria-pressed', String(on)); el.textContent = on ? a : b; };
   function renderOpts() {
-    pressed($('opSound'), !!(VG.audio && VG.audio.isOn())); pressed($('opVox'), !!(VG.vox && VG.vox.on));
+    pressed($('opSound'), !!(VG.audio && VG.audio.isOn())); pressed($('opVox'), !!(VG.vox && VG.vox.on)); if ($('opMusic')) { const m = !!(VG.audioC && VG.audioC.music); pressed($('opMusic'), m); $('opMusic').textContent = m ? 'On' : 'Off'; }
     const g = VG.gfx ? VG.gfx.settings : { fps: 'auto', quality: 'auto' }, hz = VG.gfx ? VG.gfx.hz : 0;
     [...$('opFps').children].forEach(b => { const v = b.dataset.v === 'auto' ? 'auto' : +b.dataset.v; b.setAttribute('aria-pressed', String(v === g.fps)); b.disabled = v !== 'auto' && !!hz && v > hz * 1.06; });
     [...$('opQ').children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === g.quality)));
@@ -111,6 +111,7 @@
     $('smOpts').onclick = openOpts; $('opClose').onclick = closeOpts;
     $('scOpts').addEventListener('click', e => { if (e.target === $('scOpts')) closeOpts(); });
     $('opSound').onclick = () => { const b = $('bSound'); if (b) b.click(); else if (VG.audio) VG.audio.isOn() ? VG.audio.disable() : VG.audio.enable(); renderOpts(); };
+    if ($('opMusic')) $('opMusic').onclick = () => { if (VG.audioC) VG.audioC.setMusic(!VG.audioC.music); renderOpts(); };
     $('opVox').onclick = () => { if (VG.vox) VG.vox.setOn(!VG.vox.on); renderOpts(); };
     $('opFps').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.disabled && VG.gfx) { VG.gfx.set({ fps: b.dataset.v }); renderOpts(); } });
     $('opQ').addEventListener('click', e => { const b = e.target.closest('button'); if (b && VG.gfx) { VG.gfx.set({ quality: b.dataset.v }); renderOpts(); } });
