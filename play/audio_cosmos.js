@@ -256,8 +256,8 @@
     'white:knight': [{ file: 'WhiteKnight.mp3', caps: [[0, "One can appreciate in others' words without dissecting them."], [4.55, 'So, on occasion, dissection is the only thing that will do.']], start: 0, end: 8.0, strike: 7.9 }],
     // "See, madness, as you know, is like gravity." (0-4.8 s)  "All it takes is a little push." (5.85-8.2 s); the file then holds a laugh (9.2-11.8 s) that is cut
     'black:bishop': [{ file: 'BlackBishop.mp3', caps: [[0, 'See, madness, as you know, is like gravity.'], [5.85, 'All it takes is a little push.']], start: 0, end: 8.4, strike: 8.25 }],
-    // BlackPawn.mp3 holds three takes; the rotation never repeats the last one
-    'black:pawn': [
+    // BlackPawn.mp3 (the file keeps its name) holds three takes; they are now the White Rook's lines. The rotation never repeats the last one
+    'white:rook': [
       { file: 'BlackPawn.mp3', caps: [[.68, 'The first course, of course, will be your hands and feet sizzling on a Promethean barbecue.']], start: .55, end: 5.5, strike: 5.35 },
       { file: 'BlackPawn.mp3', caps: [[5.68, 'It makes a clear ringing sound when struck.']], start: 5.55, end: 8.75, strike: 8.6 },
       { file: 'BlackPawn.mp3', caps: [[11.04, "You've thought of everything."]], start: 10.9, end: 12.15, strike: 12.05 }]
@@ -337,7 +337,7 @@ html[data-vg-theme="cosmos"] .vx-tog{display:inline-block}`;
     return { len, strikeIn, off, t0 };
   }
   const pick = (key, n) => { let i = Math.floor(Math.random() * n); if (n > 1 && i === lastIdx[key]) i = (i + 1) % n; lastIdx[key] = i; return i; };
-  async function cue(A, prio = 2) {
+  async function cue(A, prio = 2, want = 0) {   // want: seconds the choreography needs from the cue to its hit; a shorter line waits (a cold beat) so its last word still lands on the hit
     const key = A && (A.team + ':' + A.type), V = VOICE[key], pool = CLIPS[key], k = K(); plan = null; if (!V || !pool || !pool.length) return 0;
     if (!(mounted && AU.isOn() && voicesOn() && k && k.ctx)) { vlog('voice not played (sound / voices off)', key); return 0; }
     const now = k.ctx.currentTime;
@@ -345,7 +345,7 @@ html[data-vg-theme="cosmos"] .vx-tog{display:inline-block}`;
     if (prio < 2 && now - lastEnd < GAP) { vlog('skipped (cooldown)', key); return 0; }
     hush(); const my = token, c = pool[pick(key, pool.length)], data = await Promise.race([loadClip(c), new Promise(r => setTimeout(() => r(null), 350))]); if (my !== token) return 0;   // a clip still undecoded after 350 ms is skipped: the capture never waits on a fetch
     if (!data) { vlog('clip unavailable', c.file); return 0; }
-    const lag = c.lag || 0, r = playClip(c, data, .05 + lag); if (!r) return 0; curPrio = prio; duck(true);
+    const sIn = (c.strike != null ? c.strike : c.end) - (c.start || 0), lag = want > 0 ? Math.min(4, Math.max(c.lag || 0, want - sIn - .05)) : (c.lag || 0), r = playClip(c, data, .05 + lag); if (!r) return 0; curPrio = prio; duck(true);
     plan = { key, A, V, c, len: r.len, strikeIn: r.strikeIn + lag, c0: k.ctx.currentTime, token: my, caps: !!(c.caps && c.caps.length), tail: false, el: null };
     const total = r.len + lag + .05; relT = setTimeout(() => { if (token === my) { lastEnd = K().ctx.currentTime; duck(false); curPrio = 0; } }, (total + .1) * 1000);
     if (plan.caps) {

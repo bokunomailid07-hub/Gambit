@@ -62,8 +62,11 @@
     + ' if (cxK < 0.5) cxS = smoothstep(0.972, 0.978, cxNH) * 0.2; else if (cxK < 1.5) cxS = smoothstep(0.962, 0.968, cxNH) * 0.85 + smoothstep(0.86, 0.865, cxNH) * 0.14; else if (cxK > 3.5) cxS = smoothstep(0.90, 0.95, cxNH) * 0.24;'
     + ' totalEmissiveRadiance += vec3(1.0, 0.97, 0.9) * cxS; }';
   const DISS_V = ['#include <common>', '#include <common>\nvarying vec3 vCxP;'], DISS_V2 = ['#include <begin_vertex>', '#include <begin_vertex>\nvCxP = position;'];
-  const DISS_F = '#include <common>\nvarying vec3 vCxP; uniform float uDiss; uniform float uDH; uniform vec3 uDCol;\nfloat cxH(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }\n';
-  const DISS_CUT = '\nfloat cxN = cxH(floor(vCxP * 26.0)) * .6 + cxH(floor(vCxP * 7.0)) * .4; float cxTh = mix(cxN, 1.0 - clamp(vCxP.y / uDH, 0.0, 1.0), .42); if (cxTh < uDiss * 1.08) discard; float cxE = (1.0 - smoothstep(0.0, .075, cxTh - uDiss * 1.08)) * step(.001, uDiss);';
+  // The dissolve is smooth: three octaves of trilinear value noise (no hash cells, so no blocks), a slow rise from the feet, a wide faction-coloured burn band and a thin white-hot rim on the edge of the cut,
+  // plus fine pitting so the edge frays into ash instead of stepping.
+  const DISS_F = '#include <common>\nvarying vec3 vCxP; uniform float uDiss; uniform float uDH; uniform vec3 uDCol;\nfloat cxH(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }\n' +
+    'float cxV(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(cxH(i), cxH(i + vec3(1., 0., 0.)), f.x), mix(cxH(i + vec3(0., 1., 0.)), cxH(i + vec3(1., 1., 0.)), f.x), f.y), mix(mix(cxH(i + vec3(0., 0., 1.)), cxH(i + vec3(1., 0., 1.)), f.x), mix(cxH(i + vec3(0., 1., 1.)), cxH(i + vec3(1., 1., 1.)), f.x), f.y), f.z); }\n';
+  const DISS_CUT = '\nfloat cxN = cxV(vCxP * 3.1) * .5 + cxV(vCxP * 7.3 + 4.1) * .3 + cxV(vCxP * 19.0 + 9.7) * .14 + cxV(vCxP * 41.0 + 2.3) * .06; float cxTh = mix(cxN, 1.0 - clamp(vCxP.y / uDH, 0.0, 1.0), .38); float cxD = cxTh - uDiss * 1.12; if (cxD < 0.0) discard; float cxE = (1.0 - smoothstep(0.0, .13, cxD)) * step(.001, uDiss); float cxHot = (1.0 - smoothstep(0.0, .035, cxD)) * step(.001, uDiss);';
   const INK_F = '\n{ float cxF = dot(normal, normalize(vViewPosition)); float cxL = 1.0 - smoothstep(0.1, 0.23, cxF); gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.012, 0.008, 0.03), cxL * uInkK); }';
   /* Baked mask texture (a .glb made with cx_pipeline.py --bake): R = undersuit, G = glow, B = panel groove, in the model's own UVs (aMaskUv). It carries coverage, not colour, so each faction recolours it:
      suit colour over the armour where R, a dark seam where B, the faction glow colour as emission where G. Only armour (kind 0) takes suit and groove; the glow works on any kind. */
@@ -83,13 +86,13 @@
       if (diss) { Object.assign(sh.uniforms, diss); sh.vertexShader = sh.vertexShader.replace(...DISS_V).replace(...DISS_V2); f = f.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT); }
       // single-pass ink: the grazing-angle band of the silhouette is blended to a dark ink after lighting (no extra mesh, no extra draw call)
       f = f.replace('#include <output_fragment>', '#include <output_fragment>' + (mask ? INK_F.replace('cxL * uInkK)', 'cxL * uInkK * uCxInkS)') : INK_F));
-      sh.fragmentShader = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + (mask ? RIM.replace('* 0.2;', '* 0.2 * uCxGlint;').replace('* uRimK * rimM;', '* uRimK * rimM * uCxRimS;').replace('* cxS; }', '* cxS * uCxSpec; }') : RIM) + (diss ? '\ntotalEmissiveRadiance += uDCol * cxE * 4.0;' : ''));
+      sh.fragmentShader = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + (mask ? RIM.replace('* 0.2;', '* 0.2 * uCxGlint;').replace('* uRimK * rimM;', '* uRimK * rimM * uCxRimS;').replace('* cxS; }', '* cxS * uCxSpec; }') : RIM) + (diss ? '\ntotalEmissiveRadiance += uDCol * cxE * 3.2 + vec3(1.0, .93, .86) * cxHot * 2.6;' : ''));
     };
     m.customProgramCacheKey = () => (diss ? 'cxBodyDK' : 'cxBodyK') + (mask ? 'M' : '') + team; return m;
   }
   function glowMat(diss) {
     const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }); m.name = 'cx_glow';   // double sided: the scarf / mantle ribbons are single sheets
-    if (diss) { m.onBeforeCompile = sh => { Object.assign(sh.uniforms, diss); sh.vertexShader = sh.vertexShader.replace(...DISS_V).replace(...DISS_V2); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', DISS_F).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT).replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb += uDCol * cxE * 3.0;'); }; m.customProgramCacheKey = () => 'cxGlowD'; }
+    if (diss) { m.onBeforeCompile = sh => { Object.assign(sh.uniforms, diss); sh.vertexShader = sh.vertexShader.replace(...DISS_V).replace(...DISS_V2); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', DISS_F).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT).replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb += uDCol * cxE * 2.6 + vec3(1.0, .93, .86) * cxHot * 2.2;'); }; m.customProgramCacheKey = () => 'cxGlowD'; }
     return m;
   }
   /* inverted-hull ink: back faces pushed out along the skinned normal in CLIP space, so the line is the same width in pixels near and far (an anime cel line, not a

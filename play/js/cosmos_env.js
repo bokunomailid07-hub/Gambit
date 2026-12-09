@@ -7,6 +7,7 @@
    Registered with VG.ThemeRuntime as 'cosmos': mount / unmount / release / rehearse (every one-shot effect + the dissolve twins compiled before the first capture). */
 (function () {
   const VG = window.VG, T = window.THREE, RT = VG.ThemeRuntime, ENV = VG.ENV, PI = Math.PI, TAU = PI * 2;
+  const PACE = .4;   // scene time scale while Theme 3 is mounted: the choreography was authored 2.5x too fast, so everything (moves, dashes, finishers, FX, camera) runs at 1 / 2.5; hit-stop stays real time
   const rnd = (a, b) => a + Math.random() * (b - a), hdr = (h, k) => new T.Color(h).multiplyScalar(k), clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const mobile = () => !!(RT && RT.profile.mobile);
   let G = null, E = null, saved = null;
@@ -32,10 +33,18 @@
       'vec3 dirAE(float az, float el){ return vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az)); }\n' +
       // 5-octave fbm for the dust (3 on phones); every sample is a 3D direction, so there is no seam anywhere on the sphere
       'float fbm5(vec3 p){ float a = .5, s = 0.0;\n#ifdef LITE\n for (int i = 0; i < 3; i++)\n#else\n for (int i = 0; i < 5; i++)\n#endif\n { s += a * vn(p); p = p * 2.07 + 3.7; a *= .5; } return s * 1.06; }\n' +
-      'vec3 starLayer(vec3 d, float sc, float dens, float sz, float tw){ vec3 p = d * sc, id = floor(p), f = fract(p); float h = h3(id + 7.3); if (h < 1. - dens) return vec3(0.);\n' +
-      ' vec3 j = vec3(h3(id + 1.7), h3(id + 3.1), h3(id + 5.3)) * .6 + .2; float a = smoothstep(sz, 0., length(f - j)), hh = h3(id + 11.9);\n' +
-      ' vec3 col = hh < .45 ? mix(vec3(1., .74, .28), vec3(1., .9, .6), hh * 2.2) : hh < .62 ? vec3(.7, .48, 1.) : hh < .76 ? vec3(.68, .84, 1.) : vec3(1.);\n' +
-      ' return col * a * (.7 + 1.7 * h3(id + 13.1)) * (1. - tw + tw * sin(uT * (1.4 + hh * 3.) + hh * 80.)); }\n' +
+      // a star: ONE sharp gaussian pinpoint about a pixel wide (sc = cells per radian, so sig is in pixels whatever the layer), a faint halo only on the bright ones, near-white colours with a little temperature variation, and a thin 4-point glint on the few
+      // brightest. The star sits well inside its cell and everything is windowed to the cell, so nothing is clipped at a cell face. Most stars are dim: brightness is a cube of a uniform draw.
+      'vec3 starLayer(vec3 d, float sc, float dens, float px, float tw, float glint){ vec3 p = d * sc, id = floor(p), f = fract(p); float h = h3(id + 7.3); if (h < 1. - dens) return vec3(0.);\n' +
+      ' vec3 j = vec3(h3(id + 1.7), h3(id + 3.1), h3(id + 5.3)) * .3 + .35, v = f - j; float hh = h3(id + 11.9), m = h3(id + 13.1), mag = m * m * m, r = length(v), sig = min(.1, px * sc * (.7 + .5 * mag));\n' +
+      ' float win = 1. - smoothstep(.3, .5, max(abs(f.x - .5), max(abs(f.y - .5), abs(f.z - .5))));\n' +
+      ' vec3 col = hh < .1 ? vec3(1., .8, .58) : hh < .5 ? vec3(1., .97, .93) : hh < .8 ? vec3(.86, .92, 1.) : vec3(.7, .82, 1.);\n' +
+      ' float a = exp(-pow(r / sig, 2.)) + mag * .2 * exp(-pow(r / (sig * 3.), 2.));\n' +
+      ' if (glint > 0. && mag > .87) { vec3 vt = v - d * dot(v, d), u = normalize(cross(d, vec3(.02, 1., .03))), w2 = cross(d, u); float x = dot(vt, u), y = dot(vt, w2), L = sig * 7.;\n' +
+      '  a += glint * (mag - .87) * 7. * (exp(-abs(y) / (sig * .35)) * exp(-abs(x) / L) + exp(-abs(x) / (sig * .35)) * exp(-abs(y) / L)) * .5; }\n' +
+      ' return col * a * win * (.3 + 2.2 * mag) * (1. - tw + tw * sin(uT * (1.4 + hh * 3.) + hh * 80.)); }\n' +
+      // distant star clusters: three small dense knots with a soft glow, and a faint milky band (a great circle of haze, a dust lane through it and a denser star field along it)
+      'float cluster(vec3 d, vec3 c, float size){ float a = acos(clamp(dot(d, c), -1., 1.)) / size; return exp(-a * a); }\n' +
       // shooting stars: five meteors, each a great-circle streak around its own axis (head + exponential tail), built from dot products of the view direction only
       'vec3 meteors(vec3 d){ vec3 acc = vec3(0.);\n' +
       ' for (int i = 0; i < 5; i++) { float fi = float(i); vec3 p = normalize(vec3(sin(fi * 7.1 + 1.), sin(fi * 3.3) * .5 + .1, cos(fi * 5.7))); if (dot(d, p) < .45) continue;\n' +
@@ -54,11 +63,11 @@
       '  float k = mod(fi, 4.); vec3 A = k < .5 ? vec3(.06, .2, .32) : k < 1.5 ? vec3(.3, .1, .06) : k < 2.5 ? vec3(.07, .1, .26) : vec3(.14, .24, .2);\n' +
       '  vec3 B = k < .5 ? vec3(.46, .74, .82) : k < 1.5 ? vec3(.9, .54, .26) : k < 2.5 ? vec3(.46, .56, .86) : vec3(.7, .82, .64), atm = mix(B, vec3(.6, .8, 1.), .5);\n' +
       '  if (rr < 1.) { float z = sqrt(1. - rr * rr); vec3 P = vec3(xy, z), n = vec3(xy, -z); float ca = cos(fi * 1.7), sa = sin(fi * 1.7); P = vec3(P.x * ca - P.z * sa, P.y, P.x * sa + P.z * ca);\n' +
-      '   float lit = dot(n, normalize(vec3(-.62, .36, -.69))), day = smoothstep(-.015, .09, lit), surf;\n' +
-      '   if (mod(fi, 2.) < .5) { float wp = fbm(P * 3.4 + fi); surf = .5 + .5 * sin(P.y * (15. + fi * 2.) + wp * 6.); surf = mix(surf, fbm(vec3(P.x * 2.6, P.y * 17., P.z * 2.6) + fi), .45); }\n' +
+      '   float lit = dot(n, normalize(vec3(-.62, .36, -.69))), day = smoothstep(-.05, .24, lit), surf;\n' +
+      '   if (mod(fi, 2.) < .5) { float wp = fbm(P * 3.4 + fi); surf = .5 + .5 * sin(P.y * (11. + fi * 1.6) + wp * 5.); surf = mix(.5, surf, .7); surf = mix(surf, fbm(vec3(P.x * 2.6, P.y * 14., P.z * 2.6) + fi), .6); }\n' +
       '   else { float cr = vn(P * 9. + fi), mt = fbm(P * 5.5 + fi); surf = mix(mt, 1. - mt, .0) * (1. - .45 * smoothstep(.6, .72, cr) + .25 * smoothstep(.72, .78, cr)); }\n' +
       '   vec3 col = mix(A, B, smoothstep(.2, .8, surf)); float shade = .04 + .96 * day * (.28 + .72 * clamp(lit, 0., 1.));\n' +
-      '   col = col * shade + atm * pow(1. - z, 4.) * (.12 + 1.15 * clamp(lit + .3, 0., 1.)); r = vec4(col, 1.); }\n' +
+      '   col = col * shade * (.6 + .4 * z) + atm * pow(1. - z, 4.) * (.12 + 1.15 * clamp(lit + .3, 0., 1.)); r = vec4(col, 1.); }\n' +
       '  else if (r.a < .5) r.rgb += atm * (exp(-(rr - 1.) * 38.) * .55 + exp(-(rr - 1.) * 5.) * .05) * (.35 + clamp(dot(normalize(vec3(xy, 0.)), normalize(vec3(-.62, .36, 0.))) + .35, 0., 1.)); }\n' +
       ' return r; }\n' +
       'void main(){ vec3 d = normalize(vD);\n' +
@@ -69,8 +78,15 @@
       ' c *= 1. - lane * zone * .7;\n' +
       ' c = mix(c, c * vec3(1.6, .5, .6) + vec3(.3, .015, .05) * body, uCk * .6);\n' +
       ' float clus = .25 + 1.4 * smoothstep(.38, .72, vn(d * 2.4 + 1.5)), open = 1. - lane * zone * .8;\n' +
-      ' vec3 st = starLayer(d, 60., .55 * clus, .2, .35) * 2.2 + starLayer(d, 130., .5 * clus, .17, .4) * 1.8;\n' +
-      '#ifndef LITE\n st += starLayer(d, 280., .4 * clus, .16, .45) * 1.4 + starLayer(d, 30., .25, .26, .25) * 3.;\n#endif\n' +
+      ' vec3 nB = normalize(vec3(.42, .78, -.46)); float bd = dot(d, nB), band = exp(-pow(bd / .17, 2.)), bn = fbm5(d * 5.2 + 7.), bandLane = smoothstep(.52, .7, fbm5(d * 7.5 + 3.)) * band;\n' +
+      ' c += (mix(vec3(.5, .56, .85), vec3(.95, .72, .5), bn) * (.35 + .9 * bn) * .075 * band) * (1. - bandLane * .85);\n' +
+      ' float cg = cluster(d, normalize(vec3(-.55, .32, .77)), .1) + cluster(d, normalize(vec3(.8, .22, .55)), .075) + cluster(d, normalize(vec3(-.2, -.35, -.91)), .12);\n' +
+      ' c += (vec3(.55, .6, .95) * .16 + vec3(1., .8, .55) * .05) * cg;\n' +
+      '#ifndef LITE\n float w2 = fbm5(d * 2.6 + w * 1.3 + 17.), m2 = smoothstep(.45, .75, w2) * smoothstep(.18, .55, vn(d * .9 + 9.)), f2 = pow(1. - abs(fbm5(q * 1.6 + 9.) * 2. - 1.), 6.);\n' +
+      ' c += (vec3(.03, .22, .27) * m2 * .5 + vec3(.5, .1, .32) * f2 * m2 * .38) * (1. - lane * zone * .5);\n#endif\n' +
+      ' float dn = clus + band * 3.4 + cg * 2.4;\n' +
+      ' vec3 st = starLayer(d, 44., min(1., .16 * dn), .0009, .25, 1.) * 3.4 + starLayer(d, 90., min(1., .42 * dn), .0009, .35, 0.) * 1.9;\n' +
+      '#ifndef LITE\n st += starLayer(d, 190., min(1., .5 * dn), .0009, .4, 0.) * 1.5 + starLayer(d, 420., min(1., .5 * dn + cg), .0009, .45, 0.) * 1.1;\n#endif\n' +
       ' st += meteors(d);\n' +
       ' vec4 pl = planets(d); c = mix(c + st * open, pl.rgb, pl.a);\n' +
       ' c *= 1. + uCk * .25; gl_FragColor = vec4(c, 1.); }';
@@ -188,13 +204,14 @@
   }
   function msaaTick() { const rb = MS.rb; if (!rb) return; const want = MS.r.getPixelRatio() >= 1.75 || (VG.gfx && VG.gfx.settings.quality === 'low') ? 0 : (RT && RT.profile.mobile ? 2 : 4); /* phones: 2x (a half-float target is bandwidth-heavy on tilers) */ if (rb.samples !== want) { rb.samples = want; rb.dispose(); } }
 
-  VG.CENV = { enter, leave, update, get check() { return CK.v; }, get msaa() { return MS.rb ? MS.rb.samples : -1; } };
+  VG.CENV = { PACE, enter, leave, update, get check() { return CK.v; }, get msaa() { return MS.rb ? MS.rb.samples : -1; } };
 
   /* ---------- Theme 3 as a ThemeRuntime container ---------- */
   if (RT) RT.register('cosmos', {
     perf: { managed: true, throttle: {} },
     prepare: async () => { await Promise.all([VG.CX && VG.CX.preload ? VG.CX.preload() : null, VG.audioC && VG.audioC.voice ? VG.audioC.voice.preload() : null]); },   // sculpted GLB bodies listed in models/cosmos/manifest.json (procedural cel rigs otherwise)
     mount(ctx, c) {
+      { const Xs = VG.S3.S, ts0 = Xs.ts; Xs.ts = PACE; c.restore(() => { if (ts0 == null) delete Xs.ts; else Xs.ts = ts0; }); }   // the whole scene (tweens, FX, particles, rigs, camera tweens) runs at the theme's pace
       enter(ctx); c.own(G); msaaMount(ctx, c); if (VG.CX && VG.CX.mountHalos) VG.CX.mountHalos(ctx, c);
       const sp = c.pool({ scene: ctx.scene, max: 2048, additive: true, map: RT.glowTexture() }), dp = c.pool({ scene: ctx.scene, max: 512, additive: false, map: RT.puffTexture() });
       RT.fx.sparkle = sp; RT.fx.dust = dp; const SFX = VG.SFX, dust0 = SFX.dust;

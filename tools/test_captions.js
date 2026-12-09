@@ -42,8 +42,8 @@ const cdir = c => path.join(play, 'assets', 'audio', c.dir || 'cosmos/');
 const durOf = f => { const b = fs.readFileSync(f); let n = 0, o = 0; if (b.slice(0, 3).toString() === 'ID3') { const sz = ((b[6] & 127) << 21) | ((b[7] & 127) << 14) | ((b[8] & 127) << 7) | (b[9] & 127); o = 10 + sz; } /* frame walk */ const br = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], sr = [44100, 48000, 32000]; let secs = 0;
   while (o + 4 < b.length) { if (b[o] !== 0xff || (b[o + 1] & 0xe0) !== 0xe0) { o++; continue; } const ver = (b[o + 1] >> 3) & 3, lay = (b[o + 1] >> 1) & 3, bi = b[o + 2] >> 4, si = (b[o + 2] >> 2) & 3, pad = (b[o + 2] >> 1) & 1; if (ver !== 3 || lay !== 1 || !br[bi] || si > 2) { o++; continue; } const len = Math.floor(144 * br[bi] * 1000 / sr[si]) + pad; secs += 1152 / sr[si]; o += len; n++; } return secs; };
 t('Cosmos: every mapped clip file exists (own folder or a reused Amber Canyon file)', () => cosTakes.forEach(({ key, c }) => assert.ok(fs.existsSync(path.join(cdir(c), c.file)), key + ': missing ' + c.file)));
-t('Cosmos: every clip has a piece identity, and the Kings, Black Queen, White Queen, Knight, Pawns and Black Bishop are mapped', () => {
-  Object.keys(CC).forEach(k => assert.ok(cv.VOICE[k], 'no identity for ' + k)); ['white:king', 'black:king', 'white:queen', 'black:queen', 'white:knight', 'white:pawn', 'black:pawn', 'black:bishop'].forEach(k => assert.ok(CC[k] && CC[k].length, 'not mapped: ' + k));
+t('Cosmos: every clip has a piece identity, and the Kings, Queens, White Knight, White Pawn, White Rook and Black Bishop are mapped', () => {
+  Object.keys(CC).forEach(k => assert.ok(cv.VOICE[k], 'no identity for ' + k)); ['white:king', 'black:king', 'white:queen', 'black:queen', 'white:knight', 'white:pawn', 'white:rook', 'black:bishop'].forEach(k => assert.ok(CC[k] && CC[k].length, 'not mapped: ' + k)); assert.ok(!CC['black:pawn'], 'the Black Pawn has no voice line any more');
 });
 t('Cosmos: captions are Latin script, non-empty, increasing, and inside the file; start / end / strike are sane', () => cosTakes.forEach(({ key, c }) => {
   const dur = durOf(path.join(cdir(c), c.file)); assert.ok(dur > 1, key + ': unreadable mp3'); let prev = -1;
@@ -54,6 +54,6 @@ t('Cosmos: the reused lines keep their Amber Canyon wording and timing (Nani?! i
   same(CC['white:king'][0].caps.map(x => x[1]), ['I like the way you die, boy.']); same(CC['black:king'][0].caps, [[0, 'Omae wa mou shindeiru...'], [3.35, 'Nani?!']]); assert.strictEqual(CC['black:king'][0].strike, 2.95);
   same(CC['black:queen'][0].caps.map(x => x[1]), ['Kneel.', 'Beg your pardon?', 'Kneel before your queen.']); ['white:king', 'black:king', 'black:queen'].forEach(k => assert.strictEqual(CC[k][0].dir, 'western/'));
 });
-t('Cosmos: the Black Pawn file is three non-overlapping takes (rotation never repeats the last)', () => { const l = CC['black:pawn']; assert.strictEqual(l.length, 3); for (let i = 1; i < 3; i++) assert.ok(l[i].start >= l[i - 1].end, 'black pawn takes overlap'); });
+t('Cosmos: the White Rook uses the BlackPawn.mp3 file as three non-overlapping takes (rotation never repeats the last)', () => { const l = CC['white:rook']; assert.strictEqual(l.length, 3); l.forEach(c => assert.strictEqual(c.file, 'BlackPawn.mp3')); for (let i = 1; i < 3; i++) assert.ok(l[i].start >= l[i - 1].end, 'white rook takes overlap'); });
 
 console.log('\n' + pass + ' tests passed');

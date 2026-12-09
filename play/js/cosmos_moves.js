@@ -269,18 +269,18 @@
   }
 
   /* ================================ the capture ================================ */
-  const PRE = {};   // per capture kind: seconds the dash + strike took last time (the voice hold is timed from it)
+  const PRE = {}, TOT = {};   // per capture kind: seconds the dash + strike took last time (the voice hold is timed from it)
   async function playCap(A, V, B) {
     const D = beat(A), team = A.team, col = COL[team][0];
     // VOICE: the piece's recorded one-liner starts with the anticipation (audio_cosmos.js voice.cue); its strike beat sets how long the wind-up is held so the last word lands on the hit-stop
-    const VO = VG.audioC && VG.audioC.voice, tCue = performance.now(), cueP = VO ? VO.cue(A) : null, sinceCue = () => (performance.now() - tCue) / 1000;
+    const VO = VG.audioC && VG.audioC.voice, tCue = performance.now(), cueP = VO ? VO.cue(A, 2, TOT[D.kind] || 0) : null, sinceCue = () => (performance.now() - tCue) / 1000;
     // ANTICIPATION
     phase(0); face(A, V.pos); face(V, A.pos); const back = camPush(A, V, D.kind === 'rocket' || D.kind === 'crush' || D.kind === 'snare' ? .95 : .62, D.kind === 'crush' || D.kind === 'snare'); snd('charge', .9);
     colFx(col, () => X.lock(V.pos, team, D.antic + D.dash + .2));
     await chan(A, { cReady: 1, glowK: .7 }, D.antic * .45, EZ.anticip);
     await Promise.all([chan(A, { cWind: 1, glowK: 1.3 }, D.antic * .55, ease.io), chan(V, { cReady: .5 }, D.antic * .5)]);
     const strikeIn = cueP ? await cueP : 0;                       // seconds from the cue to the strike beat of the line (0 = no voice for this piece)
-    for (let i = 0; i < 90 && strikeIn - sinceCue() > (PRE[D.kind] || 1.5) + .05; i++) await wait(.1);   // hold the wind-up (glow breathing, camera pushed in) until the dash + strike (PRE: how long that took last time, 1.5 s the first time) will land on the last word
+    const tH0 = performance.now(); for (let i = 0; i < 90 && strikeIn - sinceCue() > (PRE[D.kind] || 1.5 / (S.ts || 1)) + .05; i++) await wait(.04); const heldS = (performance.now() - tH0) / 1000;   // hold the wind-up (glow breathing, camera pushed in) until the dash + strike (PRE: how long that took last time, 1.5 s the first time) will land on the last word
     // DASH_STRIKE
     phase(1); const tDash = performance.now(); const dist = A.pos.distanceTo(V.pos);
     if (dist > D.reach + .15) {
@@ -289,8 +289,8 @@
       fadeSmear(A, from); face(A, V.pos); if (D.kind !== 'swarm') { g.rotation.x = 0; g.rotation.order = 'XYZ'; }
     }
     await STRIKE[D.kind](A, V);
-    PRE[D.kind] = (performance.now() - tDash) / 1000;
-    { const left = strikeIn - sinceCue(); if (left > .05 && left < 2.6) await wait(left); }   // (the strike was a touch early: top up so the last word lands ON the hit)
+    PRE[D.kind] = (performance.now() - tDash) / 1000; TOT[D.kind] = sinceCue() - heldS;   // TOT: cue -> hit without any hold; a line shorter than that is delayed next time so its last word lands on the hit
+    { const left = strikeIn - sinceCue(); if (left > .05 && left < 2.6) await wait(left * (S.ts || 1)); }   // (the strike was a touch early: top up so the last word lands ON the hit)
     // HIT_STOP: the freeze frame on contact
     if (D.kind === 'swarm') { A.ch.group.rotation.x = 0; A.ch.group.rotation.order = 'XYZ'; }
     phase(2); S.hs = HIT_STOP; if (VG.audioC) VG.audioC.hit(D.hs > 100 ? 1.15 : .8); S.shake = Math.max(S.shake, D.hs > 100 ? .5 : .35); const c = body(V, .55); snd('impact', 1); snd(D.hs > 100 ? 'boom' : 'zap', .8, .02);
@@ -313,27 +313,37 @@
   function orbAt(A) { const b = FXO.ball; if (!b) return; const t = tipOf(A); b.visible = true; b.position.copy(t); b.scale.setScalar(.09); b.material.color.set(COL[A.team][1]).multiplyScalar(1.6); b.material.opacity = .5; b.userData.wire.color.set(COL[A.team][0]).multiplyScalar(2.2); b.userData.wire.opacity = .9; b.rotation.y += .2; }      // the Scout's spore orb in the sprinting hand
   function fadeSmear(A, from) { const m = FXO.smear; if (!m) return; const o0 = m.material.opacity; tween(.18, p => { m.material.opacity = o0 * (1 - p); }).then(() => { m.visible = false; }); }
 
+  // Aftermath: the victim burns away in smooth noise (cosmos_rigs DISS_*) while fine embers rise off the burn front, faction-tinted wisps drift up and a few thin streaks climb;
+  // a soft ground shockwave and a scorch mark open under it. White = cyan-sapphire (#5aa2ff), Black = crimson-magenta (#ff1a53).
+  const AFT = { white: { base: '#5aa2ff', hot: '#d6ecff', deep: '#1a6bff' }, black: { base: '#ff1a53', hot: '#ffd3df', deep: '#b0003a' } }, ASH = {};
+  ['white', 'black'].forEach(t => { const a = AFT[t]; ASH[t] = { n: 3, cols: [a.hot, a.base, '#ffffff', a.deep], spread: .5, up: .5, life: 2.0, size: .03, g: -.3, r: .28, k: 1.7 }; });
+  function ashAt(V, team, H, p, st) {
+    if (!pool()) return; const y = Math.max(.05, H * (1 - p) * (.55 + Math.random() * .5) + .05); _c.set(V.pos.x + (Math.random() - .5) * .38, y, V.pos.z + (Math.random() - .5) * .38); pool().emit(_c, ASH[team]);
+    if (!(st.n++ % 3)) VG.SFX.dust(_c, { n: 1, size: .55, life: 2.0, spread: .22, up: .45, col: AFT[team].base });
+    if (!(st.n % 5)) colFx(AFT[team].base, () => X.sparks(_c, 2, team, 1.3, .9, .045, { g: -.8 }));
+  }
+  function shock(V, team) { colFx(AFT[team].base, () => { X.ring(V.pos, team, .15, 2.0, .9, .05); X.ring(V.pos, team, .1, 1.3, .7, .03, true); X.scorch(V.pos, team, 1.0, 2.2); }); }
   // the victim: snaps back (cHit), slides, tilts, then dissolves in noise with motes rising; removed when gone
   const DUST = { white: { n: 9, cols: ['#ffffff', COL.white[0], COL.white[1]], spread: 2.4, up: .9, life: 1.4, size: .075, g: -.25, r: .3 }, black: { n: 9, cols: ['#ffffff', COL.black[0], COL.black[1]], spread: 2.4, up: .9, life: 1.4, size: .075, g: -.25, r: .3 } };
   async function finisher(V, A, dur) {
     if (!V || V.dead) return; const kind = beat(A).kind, heavy = kind === 'rocket' || kind === 'swarm' || kind === 'rift' || kind === 'ribbon', crush = kind === 'crush' || kind === 'snare', dark = kind === 'swarm' || kind === 'rift'; const d = _b.copy(V.pos).sub(A.pos).setY(0); if (d.lengthSq() < 1e-6) d.set(0, 0, 1); d.normalize(); const dx = d.x, dz = d.z, p0x = V.pos.x, p0z = V.pos.z, team = V.team, H = V.ch.hSq, rid = S.runId;
-    snd('dissolve', .9, .05); let last = -1;
+    snd('dissolve', .9, .05); let last = -1; const ST = { n: 0 }; shock(V, team);
     if (kind === 'ribbon') { const q = body(V, .55); colFx(COL[A.team][0], () => X.sparks(q, 30, A.team, 5, 1.1, .14, { g: 2 })); colFx('#ffe9a0', () => X.sparks(q, 14, A.team, 3.5, 1.0, .12, { g: 1.5, white: false })); if (pool()) { pool().emit(q, BURST[A.team]); pool().emit(q, BURST[A.team]); } }
     if (kind === 'swarm') { const q = body(V, .5); colFx(COL[A.team][0], () => X.sparks(q, 26, A.team, 4.5, .9, .1, { g: 5 })); VG.SFX.dust(q, { n: 10, size: .5, life: 1, spread: .5, up: .3, col: '#1d0d2b' }); }
     if (crush) {      // the crushed ball implodes: the shell collapses with it, the victim shrinks to nothing and sheds motes, then it is gone
       const g = V.ch.group, s0 = g ? g.scale.x : .3, ball = FXO.ball, c0 = COL[A.team][0], r0 = kind === 'snare' ? H * .64 : H * .32; let l2 = -1;
       await tween(Math.max(.5, dur * .7), (p, raw) => {
-        if (g) g.scale.setScalar(s0 * (1 - ease.i(p))); if (V.ch.dissolve) V.ch.dissolve(Math.min(1, p * 1.1), c0); V.yaw = (V.yaw || 0) + .5; V.yawT = V.yaw;
+        if (g) g.scale.setScalar(s0 * (1 - ease.i(p))); if (V.ch.dissolve) V.ch.dissolve(Math.min(1, p * 1.1), AFT[team].base); V.yaw = (V.yaw || 0) + .5; V.yawT = V.yaw;
         if (ball) { ball.scale.setScalar(Math.max(.001, r0 * (1 - .9 * ease.i(p)))); ball.material.opacity = .35 * (1 - p); ball.userData.wire.opacity = .8 * (1 - p); ball.rotation.y += .2; }
-        const k = Math.floor(raw * 14); if (pool() && k !== l2) { l2 = k; _c.set(V.pos.x + (Math.random() - .5) * .3, H * .15 + Math.random() * .25, V.pos.z + (Math.random() - .5) * .3); pool().emit(_c, EMO[A.team]); pool().emit(_c, DUST[A.team]); }
+        const k = Math.floor(raw * 14); if (pool() && k !== l2) { l2 = k; _c.set(V.pos.x + (Math.random() - .5) * .3, H * .15 + Math.random() * .25, V.pos.z + (Math.random() - .5) * .3); ashAt(V, team, H, p, ST); pool().emit(_c, DUST[A.team]); }
       }, ease.lin);
       colFx(c0, () => { X.flash(_c, A.team, 1.6, .3, true); X.ring(V.pos, A.team, .8, .05, .4, .08); }); if (ball) ball.visible = false;
       if (rid === S.runId && !V.dead) X.removeActor(V); return;
     }
     await tween(.25, p => { V.cHit = p; V.cReady = 0; V.pos.x = p0x + dx * (heavy ? .6 : .25) * p; V.pos.z = p0z + dz * (heavy ? .6 : .25) * p; if (V.ch.group) V.ch.group.rotation.x = -.35 * p; }, ease.o);
     await tween(dur, (p, raw) => {
-      if (V.ch.dissolve) V.ch.dissolve(Math.min(1, p * 1.05), COL[A.team][0]); if (V.ch.group) V.ch.group.rotation.x = -.35 - .25 * p;
-      const k = Math.floor(p * dur * 24); if (pool() && k !== last) { last = k; _c.set(V.pos.x + (Math.random() - .5) * .35, H * (1 - p) * (.3 + Math.random() * .7), V.pos.z + (Math.random() - .5) * .35); pool().emit(_c, EMO[A.team]); if (heavy) { _c.y += .1; pool().emit(_c, DUST[A.team]); if (dark) VG.SFX.dust(_c, { n: 2, size: .45, life: 1, spread: .3, up: .3, col: '#1d0d2b' }); } }
+      if (V.ch.dissolve) V.ch.dissolve(Math.min(1, p * 1.05), AFT[team].base); if (V.ch.group) V.ch.group.rotation.x = -.35 - .25 * p;
+      const k = Math.floor(p * dur * 24); if (pool() && k !== last) { last = k; _c.set(V.pos.x + (Math.random() - .5) * .35, H * (1 - p) * (.3 + Math.random() * .7), V.pos.z + (Math.random() - .5) * .35); ashAt(V, team, H, p, ST); if (heavy) { _c.y += .1; pool().emit(_c, DUST[A.team]); if (dark) VG.SFX.dust(_c, { n: 2, size: .45, life: 1, spread: .3, up: .3, col: '#1d0d2b' }); } }
     }, ease.lin);
     if (rid === S.runId && !V.dead) X.removeActor(V);
   }
@@ -344,8 +354,8 @@
     S.hs = .12; if (VG.audioC) VG.audioC.hit(1.4); S.shake = Math.max(S.shake, .6); snd('boom', 1.2); snd('impact', 1);
     colFx(COL[team][0], () => { X.flash(c, team, 3.4, .45, true); X.ring(a.pos, team, .2, 2.8, .8, .12); X.ring(a.pos, team, .1, 1.8, .6, .06, true); }); if (pool()) { pool().emit(c, BURST[team]); pool().emit(c, BURST[team]); }
     await chan(a, { cHit: 1, cReady: 0, glowK: 0 }, .3, ease.o); await tween(.5, p => { if (a.ch.group) a.ch.group.rotation.x = -.6 * ease.io(p); });
-    const H = a.ch.hSq; let last = -1; snd('dissolve', 1.1);
-    await tween(1.6, p => { if (a.ch.dissolve) a.ch.dissolve(p, COL[team][0]); const k = Math.floor(p * 48); if (pool() && k !== last) { last = k; _c.set(a.pos.x + (Math.random() - .5) * .4, H * (1 - p) * Math.random(), a.pos.z + (Math.random() - .5) * .4); pool().emit(_c, EMO[team]); } }, ease.lin);
+    const H = a.ch.hSq, ST = { n: 0 }; let last = -1; snd('dissolve', 1.1); shock(a, a.team);
+    await tween(1.6, p => { if (a.ch.dissolve) a.ch.dissolve(p, AFT[a.team].base); const k = Math.floor(p * 48); if (k !== last) { last = k; ashAt(a, a.team, H, p, ST); } }, ease.lin);
     if (!a.dead) X.removeActor(a);
   }
 
