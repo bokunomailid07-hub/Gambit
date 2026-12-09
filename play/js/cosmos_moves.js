@@ -224,21 +224,23 @@
     // Kings: telekinetic crush. The scepter locks on and lifts the victim into the air, the King bends over it and squeezes it into a tight spinning ball inside an energy shell, then lets it fall;
     // it hits the board and playCap's finisher (the 'crush' variant) implodes it. Every channel the victim's rig reads is restored by removeActor, so nothing else needs cleaning up.
     async crush(A, V) {
-      const team = A.team, g = V.ch.group, H = V.ch.hSq, y0 = V.yaw || 0, ball = FXO.ball, LIFT = 1.1 + H * .25, c0 = COL[team][0], c1 = COL[team][1], tip = tipOf(A); let last = -1;
+      const team = A.team, g = V.ch.group, H = V.ch.hSq, y0 = V.yaw || 0, ball = FXO.ball, LIFT = 1.1 + H * .25, c0 = COL[team][0], c1 = COL[team][1]; let last = -1;
+      // the scepter moves ~1.3 m while the cast pose blends in, so every effect reads the live tip (a fresh world position per call) instead of a snapshot; aimed at the victim's current centre, which rises during the lift
+      const tipNow = () => tipOf(A), vc = f => V.pos.clone().add(v3(0, V.zx + H * f, 0));
       const shell = (cy, r, o) => { if (!ball) return; ball.visible = true; ball.position.set(V.pos.x, cy, V.pos.z); ball.scale.setScalar(r); ball.material.color.set(c1).multiplyScalar(1.4); ball.material.opacity = o * .35; ball.userData.wire.color.set(c0).multiplyScalar(2); ball.userData.wire.opacity = o * .8; ball.rotation.y += .12; ball.rotation.x += .07; };
       snd('charge', .8); await chan(A, { cWind: 0, cCast: 1, cReady: 0 }, .32, ease.o); snd('chrono', 1);
-      colFx(c0, () => { X.beam(tip, body(V, .5), team, .45, .1); X.arcs(tip, body(V, .5), team, .45); X.flash(tip, team, .9, .2); X.ring(V.pos, team, 1.3, .2, .5, .07); });
+      { const t0 = tipNow(), q0 = vc(.5); snd('bolt', .9); colFx(c0, () => { X.beam(t0, q0, team, .45, .1); X.arcs(t0, q0, team, .45); X.flash(t0, team, .9, .2); X.ring(V.pos, team, 1.3, .2, .5, .07); }); bolt(t0, q0, team, .22, .08); }
       // 1. LIFT: the victim rises off the board, turning slowly, wrapped in rings that climb with it
       await tween(.85, (p, raw) => {
         const e = ease.io(p); V.zx = LIFT * e; V.yaw = y0 + e * PI * 1.6; V.yawT = V.yaw; V.cHit = .7 * e; if (g) g.rotation.x = -.35 * Math.sin(p * PI);
-        const k = Math.floor(raw * 7); if (k !== last) { last = k; _c.set(V.pos.x, V.zx + H * .1, V.pos.z); colFx(COL[team][k % 2], () => X.ring(_c, team, 1.0 - .3 * e, .15, .42, .05)); if (pool()) pool().emit(_c, EMO[team]); }
+        const k = Math.floor(raw * 7); if (k !== last) { last = k; _c.set(V.pos.x, V.zx + H * .1, V.pos.z); colFx(COL[team][k % 2], () => X.ring(_c, team, 1.0 - .3 * e, .15, .42, .05)); if (pool()) pool().emit(_c, EMO[team]); if (k % 2 === 0) { const t1 = tipNow(), q1 = vc(.5); snd('bolt', .35); bolt(t1, q1, team, .16, .05); colFx(c0, () => X.flash(t1, team, .45, .1)); } }
       }, ease.lin);
       // 2. SQUEEZE: the King bends over it, both hands closing; the victim is compressed into a ball, spinning faster, inside the shell
       snd('heavy', .9); S.shake = Math.max(S.shake, .22); const sq = chan(A, { cCast: .35, cStrike: 1 }, .9, ease.io), cy0 = LIFT + H * .5; last = -1;
       await tween(1.0, (p, raw) => {
         const e = ease.io(p), s = 1 - .7 * e, sp = e * e * PI * 11; V.yaw = y0 + PI * 1.6 + sp; V.yawT = V.yaw; if (g) { g.scale.set(s * (1 + .12 * e), s * (1 - .1 * e), s * (1 + .12 * e)); g.rotation.x = -.35 * (1 - e); } V.zx = LIFT + H * .5 * (1 - s) + .06 * Math.sin(raw * 30) * e;
         shell(V.zx + H * .5 * s, H * (.62 - .3 * e), .3 + .7 * e);
-        const k = Math.floor(raw * 9); if (k !== last) { last = k; _c.set(V.pos.x, V.zx + H * .5 * s, V.pos.z); colFx(COL[team][k % 2], () => X.ring(_c, team, 1.0 - .8 * e, .05, .3, .05)); if (pool()) pool().emit(_c, EMO[team]); if (k % 3 === 0) colFx(c0, () => X.arcs(tip, _c, team, .22)); }
+        const k = Math.floor(raw * 9); if (k !== last) { last = k; _c.set(V.pos.x, V.zx + H * .5 * s, V.pos.z); colFx(COL[team][k % 2], () => X.ring(_c, team, 1.0 - .8 * e, .05, .3, .05)); if (pool()) pool().emit(_c, EMO[team]); if (k % 3 === 0) { const t2 = tipNow(), q2 = _c.clone(); colFx(c0, () => X.arcs(t2, q2, team, .22)); bolt(t2, q2, team, .14, .05); } }
       }, ease.lin); await sq; snd('boom', .7);
       colFx(c1, () => { X.flash(_c, team, 1.2, .25); X.sparks(_c, 10, team, 3, .4, .05, { white: true, g: 1 }); });
       // 3. DROP: the ball falls (gravity), hits the board and bounces once; the shell flares and holds its shape for the finisher
