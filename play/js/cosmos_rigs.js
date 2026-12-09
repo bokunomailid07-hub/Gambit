@@ -1065,8 +1065,8 @@
     const ink = inkOn() ? add(tp.geo.b, M.ink, { ink: true }) : null;
     const refs = {}; Object.keys(tp.refs).forEach(n => { const r = tp.refs[n], o = new T.Object3D(); o.position.set(...r.p); o.rotation.set(...r.r); if (r.len) o.scale.setScalar(r.len); bones[tp.defs.findIndex(d => d.n === r.bone)].add(o); refs[n] = o; });
     const I = tp.I, nb = bones.length, P = tp.P, rest = tp.rest, hipsY = bones[0].position.y, hover = A.loco === 'hover' || A.loco === 'glide';
-    let glowK = -1, diss = null, trailSet = false, mixer = null; const constI = [], constQ = [], tracked = new Uint8Array(bones.length);
-    if (tp.anim) { mixer = new T.AnimationMixer(root); const clip = tp.anim.find(c => /idle/i.test(c.name)) || tp.anim[0]; mixer.clipAction(clip).play(); clip.tracks.forEach(t => { const i = tp.defs.findIndex(d => d.n === t.name.split('.')[0]); if (i < 0) return; tracked[i] = 1;
+    let glowK = -1, diss = null, trailSet = false, mixer = null; const constI = [], constQ = [], tracked = new Uint8Array(bones.length), trkI = [], trkQ = [];      // trkI / trkQ: the clip-driven bones and their CLEAN clip value (before our pose deltas), see update()
+    if (tp.anim) { mixer = new T.AnimationMixer(root); const clip = tp.anim.find(c => /idle/i.test(c.name)) || tp.anim[0]; mixer.clipAction(clip).play(); clip.tracks.forEach(t => { const i = tp.defs.findIndex(d => d.n === t.name.split('.')[0]); if (i < 0) return; if (!tracked[i]) { tracked[i] = 1; trkI.push(i); trkQ.push(bones[i].quaternion.clone()); }
       // a constant track is never rewritten by the mixer (it only writes values that changed), so deltas added to that bone would pile up frame after frame: re-assert the value ourselves each frame
       const v = t.values; let c = v.length >= 4; for (let k = 4; k < v.length && c; k++) if (Math.abs(v[k] - v[k & 3]) > 1e-6) c = false; if (c) { constI.push(i); constQ.push([v[0], v[1], v[2], v[3]]); } }); }
     const hst = { k: 1, d: 0 }, hs = tp.halos.map(h => ({ root, st: hst, bone: bones[tp.defs.findIndex(d => d.n === h.bone)], p: new T.Vector3(h.p[0], h.p[1], h.p[2]), col: h.col, size: h.size })).filter(h => h.bone);
@@ -1078,7 +1078,14 @@
       update(a, dt, t) {
         if (!a) return; if (!trailSet && a.trail) { trailSet = true; a.trail.glow.set(PAL[team].fx); }
         _w[0] = 1; for (let j = 1; j < 7; j++) _w[j] = a[CHN[j]] || 0;
-        if (mixer) { mixer.update(dt); for (let c = 0; c < constI.length; c++) { const q = constQ[c]; bones[constI[c]].quaternion.set(q[0], q[1], q[2], q[3]); } }   // authored clip first; our pose deltas are then added on top of it (clip-driven joints) or of the rest pose (the others)
+        if (mixer) {
+          // three's mixer only writes a track whose value CHANGED since its last write, and our pose deltas are added on top of the bone afterwards. On any frame where the clip value did not change (a flat stretch of the
+          // clip, a frame with dt 0 such as the hit-stop, a very short frame) the previous frame's deltas were still on the bone, so they were added a second time: the arms snapped to a bent pose for a few frames
+          // and back (the idle "popping"). So every clip-driven bone is put back to its clean clip value first, the mixer writes over it, and the result is kept as the clean value for the next frame.
+          for (let k = 0; k < trkI.length; k++) bones[trkI[k]].quaternion.copy(trkQ[k]);
+          mixer.update(dt); for (let c = 0; c < constI.length; c++) { const q = constQ[c]; bones[constI[c]].quaternion.set(q[0], q[1], q[2], q[3]); }
+          for (let k = 0; k < trkI.length; k++) trkQ[k].copy(bones[trkI[k]].quaternion);
+        }   // authored clip first; our pose deltas are then added on top of it (clip-driven joints) or of the rest pose (the others)
         for (let i = 0; i < nb; i++) { let x = 0, y = 0, z = 0; for (let j = 0; j < 7; j++) { const w = _w[j]; if (!w) continue; const p = P[j]; x += p[i * 3] * w; y += p[i * 3 + 1] * w; z += p[i * 3 + 2] * w; } if (tracked[i]) bones[i].rotation.set(bones[i].rotation.x + x, bones[i].rotation.y + y, bones[i].rotation.z + z); else bones[i].rotation.set(rest[i * 3] + x, rest[i * 3 + 1] + y, rest[i * 3 + 2] + z); }
         const sp = Math.min(1.2, a.speed || 0), g = a.gait || 0, br = Math.sin(t * 1.7 + st.ph), act = clamp(_w[1] + _w[2] + _w[3] + _w[4], 0, 1);
         // locomotion
