@@ -211,6 +211,15 @@
   .tc-g { position: absolute; font-style: normal; line-height: 1; color: rgba(255, 255, 255, .16); text-shadow: 0 6px 22px rgba(0, 0, 0, .55); }
   .tc-g.g1 { font-size: 82px; left: 6%; bottom: 30%; } .tc-g.g2 { font-size: 120px; left: 36%; bottom: 22%; color: rgba(255, 255, 255, .22); } .tc-g.g3 { font-size: 74px; right: 7%; bottom: 32%; }
   .tc-west .tc-g { color: rgba(30, 10, 8, .55); text-shadow: 0 0 22px rgba(255, 190, 110, .35); }
+  .tc-cosmos { background: radial-gradient(45% 55% at 22% 30%, rgba(26, 107, 255, .6), transparent 62%), radial-gradient(50% 60% at 82% 26%, rgba(255, 26, 83, .55), transparent 64%), radial-gradient(60% 40% at 55% 10%, rgba(120, 70, 220, .45), transparent 70%), linear-gradient(170deg, #150d33, #0b0820 55%, #04030a); }
+  .tc-cosmos .tc-art { background: radial-gradient(1.5px 1.5px at 12% 22%, #fff, transparent), radial-gradient(1px 1px at 38% 12%, #fff, transparent), radial-gradient(1.5px 1.5px at 64% 30%, #fff, transparent), radial-gradient(1px 1px at 86% 14%, #fff, transparent), radial-gradient(1px 1px at 74% 46%, #fff, transparent), radial-gradient(1.5px 1.5px at 24% 48%, #fff, transparent); }
+  .tc-cosmos .tc-art::before { content: ""; position: absolute; left: 8%; right: 8%; bottom: 8%; height: 34%; background: repeating-conic-gradient(rgba(150, 175, 240, .42) 0 25%, rgba(20, 24, 60, .35) 0 50%) 0 0 / 22% 50%; transform: perspective(160px) rotateX(58deg); border: 1px solid rgba(160, 190, 255, .6); box-shadow: 0 0 24px rgba(26, 107, 255, .45); }
+  .tc-cosmos .tc-g { color: rgba(140, 185, 255, .3); text-shadow: 0 0 22px rgba(26, 107, 255, .65); } .tc-cosmos .tc-g.g2 { color: rgba(255, 120, 150, .3); text-shadow: 0 0 22px rgba(255, 26, 83, .65); }
+  /* Theme 3 kill callout: a punchy comic-style badge at the top of the stage, never blocking input */
+  .cx-call { position: absolute; left: 50%; top: 13%; z-index: 6; transform: translate(-50%, 8px) scale(.9) skewX(-8deg); opacity: 0; pointer-events: none; padding: 6px 16px 7px; border-radius: 6px; font: 800 clamp(15px, 2.4vw, 24px)/1.1 var(--f-disp, system-ui), sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #fff; white-space: nowrap;
+    background: linear-gradient(90deg, rgba(26, 107, 255, .94), rgba(77, 148, 255, .94)); text-shadow: 0 2px 0 rgba(0, 20, 60, .6); box-shadow: 3px 3px 0 #04030a, 0 0 24px rgba(26, 107, 255, .55); transition: opacity .22s ease, transform .22s cubic-bezier(.2, 1.6, .4, 1); }
+  .cx-call[data-team="black"] { background: linear-gradient(90deg, rgba(255, 26, 83, .94), rgba(190, 0, 60, .94)); text-shadow: 0 2px 0 rgba(50, 0, 20, .6); box-shadow: 3px 3px 0 #04030a, 0 0 24px rgba(255, 26, 83, .55); }
+  .cx-call.on { opacity: 1; transform: translate(-50%, 0) scale(1) skewX(-8deg); }
   .tc-body { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 16px 18px 16px; background: linear-gradient(180deg, transparent, rgba(0, 0, 0, .72) 45%); }
   .tc-body b, .ocard b { font: 700 clamp(20px, 5vw, 26px)/1.05 var(--f-disp); letter-spacing: .05em; text-transform: uppercase; }
   .tc-body span, .ocard > span { font-size: 13.5px; color: #e3e8f4; }
@@ -246,6 +255,7 @@
     .hero-act { width: min(380px, 42vw); margin: 0; }
     .cards { grid-template-columns: 1fr 1fr; grid-auto-rows: auto; align-content: stretch; }
     .scr-theme .cards, .scr-opp .cards { grid-template-rows: 1fr; }
+    .scr-theme .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   @media (max-height: 430px) {
     .hero-title { font-size: clamp(40px, 8vw, 72px); margin: 10px 0 6px; } .hero-sub { font-size: 13px; }
@@ -306,6 +316,7 @@
         <div class="cards" id="smThemes">
           <button class="tcard tc-stone" type="button" data-v="stone"><span class="tc-art" aria-hidden="true"><i class="tc-g g1">&#9820;</i><i class="tc-g g2">&#9818;</i><i class="tc-g g3">&#9822;</i></span><span class="tc-body"><b>Arcane Citadel</b><span>Stone statues in a torchlit chamber</span><em>Lumen marble vs Umbra basalt</em></span></button>
           <button class="tcard tc-west" type="button" data-v="western"><span class="tc-art" aria-hidden="true"><i class="tc-sun"></i><i class="tc-g g1">&#9820;</i><i class="tc-g g2">&#9818;</i><i class="tc-g g3">&#9822;</i></span><span class="tc-body"><b>Amber Canyon</b><span>A frontier showdown at sunset</span><em>Swordsmen vs gunmen</em></span></button>
+          <button class="tcard tc-cosmos" type="button" data-v="cosmos"><span class="tc-art" aria-hidden="true"><i class="tc-g g1">&#9820;</i><i class="tc-g g2">&#9818;</i><i class="tc-g g3">&#9822;</i></span><span class="tc-body"><b>Multiverse Cosmos</b><span>A glass board adrift in deep space</span><em>Symbionts vs parasites</em></span></button>
         </div>
       </section>
       <section class="scr scr-load" id="scLoad" hidden aria-live="polite" aria-label="Loading">
@@ -325,6 +336,7 @@
         <div class="sheet-box">
           <header class="scr-head"><h3>Options</h3><button class="icobtn" type="button" id="opClose" aria-label="Close options"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button></header>
           <div class="oprow"><span>Sound</span><button class="tog" type="button" id="opSound" aria-pressed="false">Off</button></div>
+          <div class="oprow"><span>Music <small>Multiverse Cosmos</small></span><button class="tog" type="button" id="opMusic" aria-pressed="true">On</button></div>
           <div class="oprow"><span>Voice lines <small>Amber Canyon</small></span><button class="tog" type="button" id="opVox" aria-pressed="true">On</button></div>
           <div class="oprow"><span>Frame rate</span><div class="seg" role="group" aria-label="Frame rate" id="opFps"><button type="button" data-v="auto">Auto</button><button type="button" data-v="30">30</button><button type="button" data-v="60">60</button><button type="button" data-v="90">90</button></div></div>
           <div class="oprow"><span>Quality</span><div class="seg" role="group" aria-label="Quality" id="opQ"><button type="button" data-v="auto">Auto</button><button type="button" data-v="low">Low</button><button type="button" data-v="balanced">Mid</button><button type="button" data-v="high">High</button></div></div>
@@ -336,7 +348,7 @@
   </div>
 
   <div class="modebar" id="modeBar"><span class="lbl">Mode</span><div class="seg" role="group" aria-label="Mode"><button id="mShow" aria-pressed="true">Showcase</button><button id="mPlay" aria-pressed="false">Play chess</button></div></div>
-  <div class="modebar" id="themeBar"><span class="lbl">Theme</span><div class="seg" role="group" aria-label="Theme"><button id="tStone" aria-pressed="true">Arcane Citadel</button><button id="tWest" aria-pressed="false">Amber Canyon</button></div></div>
+  <div class="modebar" id="themeBar"><span class="lbl">Theme</span><div class="seg" role="group" aria-label="Theme"><button id="tStone" aria-pressed="true">Arcane Citadel</button><button id="tWest" aria-pressed="false">Amber Canyon</button><button id="tCosmos" aria-pressed="false">Multiverse Cosmos</button></div></div>
   <div class="modebar gfxbar"><span class="lbl">Frame rate</span><div class="seg" role="group" aria-label="Frame rate" id="gfxFps"><button data-v="auto" aria-pressed="true">Auto</button><button data-v="30" aria-pressed="false">30</button><button data-v="60" aria-pressed="false">60</button><button data-v="90" aria-pressed="false">90</button></div><span class="lbl" style="margin-left:10px">Quality</span><div class="seg" role="group" aria-label="Graphics quality" id="gfxQ"><button data-v="auto" aria-pressed="true">Auto</button><button data-v="low" aria-pressed="false">Low</button><button data-v="balanced" aria-pressed="false">Balanced</button><button data-v="high" aria-pressed="false">High</button></div><span class="gfxnote" id="gfxNote" aria-live="off"></span></div>
   <section class="gpanel" id="gamePanel" hidden aria-label="Chess game">
     <div class="gopp"><span class="lbl">Opponent</span><div class="seg" role="group" aria-label="Opponent" id="gOpp"><button data-v="cpu" aria-pressed="true">Player vs CPU</button><button data-v="duo" aria-pressed="false">2 players</button></div><span class="gprog" id="gProg"></span><span class="gbar" id="gBar" aria-hidden="true"><i></i></span><button class="btn" id="gReset">Reset progress</button></div>
@@ -428,18 +440,19 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/SkeletonUtils.js"></script>
 <!-- every local script is an ES module so they load in this order: audio, stone statues (js/statues.js), scene, sequencer, stone shatter (js/shatter_fx.js), choreography (moves.js), info, then boot -->
-<script src="mobile.js?v=4"></script><script type="module" src="audio.js?v=100"></script><script type="module" src="audio_stone.js?v=1"></script><script type="module" src="audio_western.js?v=118"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=8"></script><script src="gfx.js?v=2"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=105"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=119"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/campaign.js?v=2"></script><script type="module" src="js/savegame.js?v=1"></script><script type="module" src="js/game.js?v=102"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/themes.js?v=103"></script><script type="module" src="js/menu.js?v=3"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=4"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
+<script src="mobile.js?v=4"></script><script type="module" src="audio.js?v=100"></script><script type="module" src="audio_stone.js?v=1"></script><script type="module" src="audio_western.js?v=119"></script><script type="module" src="audio_cosmos.js?v=5"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=8"></script><script src="gfx.js?v=2"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/cosmos_rigs.js?v=47"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=105"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=119"></script><script type="module" src="js/cosmos_moves.js?v=13"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/campaign.js?v=2"></script><script type="module" src="js/savegame.js?v=2"></script><script type="module" src="js/game.js?v=102"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/cosmos_env.js?v=12"></script><script type="module" src="js/themes.js?v=105"></script><script type="module" src="js/menu.js?v=5"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=4"></script><script type="module" src="info_cosmos.js?v=2"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
 <script>
 (function () {
   const TYPES = ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn'];
   const st = { type: 'king', team: 'white', victim: 'pawn', kind: 'cap', reel: 0 };
   const $ = id => document.getElementById(id);
 
-  const west = () => !!(window.VG && VG.theme && VG.theme.id === 'western' && window.INFO_W);
-  const infoFor = (k, team) => (west() && window.INFO_W[team] && window.INFO_W[team][k]) || window.INFO[k];   // Theme 2 has its own cast per team; Theme 1 copy is info.js, unchanged
+  const tid = () => (window.VG && VG.theme ? VG.theme.id : 'stone'), CAST = () => (tid() === 'western' ? window.INFO_W : tid() === 'cosmos' ? window.INFO_C : null);
+  const west = () => !!CAST();   // Themes 2 and 3 have their own cast per team
+  const infoFor = (k, team) => { const c = CAST(); return (c && c[team] && c[team][k]) || window.INFO[k]; };   // Theme 1 copy is info.js, unchanged
   const INFO = new Proxy({}, { get: (_, k) => infoFor(k, st.team) });   // info.js is a module that runs after this script
-  const teamLbl = team => west() ? (team === 'white' ? 'White Swordsmen' : 'Black Gunmen') : VG.R.PAL[team].name;
-  const TEAMN = () => west() ? ['Swordsmen', 'Gunmen', 'white', 'black'] : ['Lumen', 'Umbra', 'blue', 'red'];
+  const teamLbl = team => tid() === 'cosmos' ? (team === 'white' ? 'White Astral Symbionts' : 'Black Abyssal Parasites') : west() ? (team === 'white' ? 'White Swordsmen' : 'Black Gunmen') : VG.R.PAL[team].name;
+  const TEAMN = () => tid() === 'cosmos' ? ['Symbionts', 'Parasites', 'sapphire', 'crimson'] : west() ? ['Swordsmen', 'Gunmen', 'white', 'black'] : ['Lumen', 'Umbra', 'blue', 'red'];
   const uri = (t, team, w, h, y, ref) => VG.scene.snapshot(t, team, w || 300, h || 360, y == null ? .6 : y, ref);
 
   function renderTabs() {
@@ -466,6 +479,7 @@
           <div class="card"><h4>Capture</h4><p>${d.kill}</p></div>
           <div class="card"><h4>VFX</h4><p>${d.vfx}</p></div>
           <div class="card"><h4>SFX</h4><p>${d.sfx}</p></div>
+          ${d.voice ? `<div class="card"><h4>Voice line</h4><p>${d.voice}</p></div>` : ''}
         </div>
         <h3>Capture cue sheet</h3>
         <div class="tablewrap"><table class="cue"><thead><tr><th>Beat</th><th>Time</th><th>VFX</th><th>SFX</th></tr></thead><tbody id="cueBody">${cuesRows}</tbody></table></div>
@@ -530,8 +544,9 @@
   function renderSpecKeep() { /* spec already shows the selected piece */ }
 
   function init() {
-    renderTabs(); renderSpec(); renderLineups(); renderSwatches();
-    document.addEventListener('vg-theme', () => setTimeout(() => { renderSpec(); renderLineups(); }, 60));   // the showcase copy + roster follow the active theme
+    const teamBtns = () => { const TN = TEAMN(); $('tWhite').textContent = TN[0] + ' · white'; $('tBlack').textContent = TN[1] + ' · black'; };   // the Team buttons follow the theme's side names
+    renderTabs(); renderSpec(); renderLineups(); renderSwatches(); teamBtns();
+    document.addEventListener('vg-theme', () => setTimeout(() => { renderSpec(); renderLineups(); teamBtns(); }, 60));   // the showcase copy + roster follow the active theme
     $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setType(b.dataset.t); });
     $('tWhite').onclick = () => setTeam('white'); $('tBlack').onclick = () => setTeam('black');
     $('bMove').onclick = () => play('move'); $('bCap').onclick = () => play('cap');

@@ -34,4 +34,26 @@ t('multi-phrase clips list their phrases in spoken order (king / queen / rook / 
   same(CLIPS['black:king'][0].caps.map(x => x[1]), ['You gotta ask yourself a question.', 'Do I feel lucky?', 'Well, do ya, punk?']); same(CLIPS['black:queen'][0].caps.map(x => x[1]), ['Kneel.', 'Beg your pardon?', 'Kneel before your queen.']);
   same(CLIPS['white:rook'][0].caps.map(x => x[1]), ['Omae wa mou shindeiru...', 'Nani?!']); same(CLIPS['black:knight'][0].caps.map(x => x[1]), ['The beast gets angry.', 'You wanna shoot me?', 'Shoot me!']);
 });
+
+/* ---------- Multiverse Cosmos (play/audio_cosmos.js, VG.audioC.voice) ---------- */
+vm.runInContext(fs.readFileSync(path.join(play, 'audio_cosmos.js'), 'utf8'), ctx, { filename: 'audio_cosmos.js' });
+const cv = win.VG.audioC.voice, CC = cv.CLIPS, cosTakes = []; Object.entries(CC).forEach(([key, list]) => list.forEach((c, i) => cosTakes.push({ key, i, c })));
+const cdir = c => path.join(play, 'assets', 'audio', c.dir || 'cosmos/');
+const durOf = f => { const b = fs.readFileSync(f); let n = 0, o = 0; if (b.slice(0, 3).toString() === 'ID3') { const sz = ((b[6] & 127) << 21) | ((b[7] & 127) << 14) | ((b[8] & 127) << 7) | (b[9] & 127); o = 10 + sz; } /* frame walk */ const br = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], sr = [44100, 48000, 32000]; let secs = 0;
+  while (o + 4 < b.length) { if (b[o] !== 0xff || (b[o + 1] & 0xe0) !== 0xe0) { o++; continue; } const ver = (b[o + 1] >> 3) & 3, lay = (b[o + 1] >> 1) & 3, bi = b[o + 2] >> 4, si = (b[o + 2] >> 2) & 3, pad = (b[o + 2] >> 1) & 1; if (ver !== 3 || lay !== 1 || !br[bi] || si > 2) { o++; continue; } const len = Math.floor(144 * br[bi] * 1000 / sr[si]) + pad; secs += 1152 / sr[si]; o += len; n++; } return secs; };
+t('Cosmos: every mapped clip file exists (own folder or a reused Amber Canyon file)', () => cosTakes.forEach(({ key, c }) => assert.ok(fs.existsSync(path.join(cdir(c), c.file)), key + ': missing ' + c.file)));
+t('Cosmos: every clip has a piece identity, and the Kings, Black Queen, White Queen, Knight, Pawns and Black Bishop are mapped', () => {
+  Object.keys(CC).forEach(k => assert.ok(cv.VOICE[k], 'no identity for ' + k)); ['white:king', 'black:king', 'white:queen', 'black:queen', 'white:knight', 'white:pawn', 'black:pawn', 'black:bishop'].forEach(k => assert.ok(CC[k] && CC[k].length, 'not mapped: ' + k));
+});
+t('Cosmos: captions are Latin script, non-empty, increasing, and inside the file; start / end / strike are sane', () => cosTakes.forEach(({ key, c }) => {
+  const dur = durOf(path.join(cdir(c), c.file)); assert.ok(dur > 1, key + ': unreadable mp3'); let prev = -1;
+  (c.caps || []).forEach(([at, text]) => { assert.ok(/^[A-Za-z0-9 .,'!?…\-]+$/.test(text) && text.trim().length >= 4, key + ': bad caption "' + text + '"'); assert.ok(Number.isFinite(at) && at > prev && at < dur, key + ': bad caption time ' + at); prev = at; });
+  const st = c.start || 0, en = c.end == null ? dur : c.end; assert.ok(st >= 0 && en <= dur + .05 && en > st + .5, key + ': start / end outside the file (' + st + ' - ' + en + ' of ' + dur.toFixed(2) + ')'); if (c.strike != null) assert.ok(c.strike > st && c.strike <= en + .01, key + ': strike outside the played range');
+}));
+t('Cosmos: the reused lines keep their Amber Canyon wording and timing (Nani?! is a tail after the strike)', () => {
+  same(CC['white:king'][0].caps.map(x => x[1]), ['I like the way you die, boy.']); same(CC['black:king'][0].caps, [[0, 'Omae wa mou shindeiru...'], [3.35, 'Nani?!']]); assert.strictEqual(CC['black:king'][0].strike, 2.95);
+  same(CC['black:queen'][0].caps.map(x => x[1]), ['Kneel.', 'Beg your pardon?', 'Kneel before your queen.']); ['white:king', 'black:king', 'black:queen'].forEach(k => assert.strictEqual(CC[k][0].dir, 'western/'));
+});
+t('Cosmos: the Black Pawn file is three non-overlapping takes (rotation never repeats the last)', () => { const l = CC['black:pawn']; assert.strictEqual(l.length, 3); for (let i = 1; i < 3; i++) assert.ok(l[i].start >= l[i - 1].end, 'black pawn takes overlap'); });
+
 console.log('\n' + pass + ' tests passed');

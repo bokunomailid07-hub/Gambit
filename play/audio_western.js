@@ -313,7 +313,7 @@ html[data-vg-theme="western"] .vx-tog{display:inline-block}.vx-right{display:fle
   function hud() {
     css(); const box = document.getElementById('stageBox'), h = box && box.querySelector('.hud'); if (!h || document.getElementById('vxTog')) return;
     const mode = document.getElementById('modeLbl'), right = document.createElement('span'); right.className = 'vx-right'; if (mode) right.appendChild(mode); h.appendChild(right);
-    const b = document.createElement('button'); b.id = 'vxTog'; b.type = 'button'; b.className = 'chip vx-tog'; b.title = 'Theme 2 recorded victory one-liners'; b.onclick = () => setOn(!voxOn); right.appendChild(b);
+    const b = document.createElement('button'); b.id = 'vxTog'; b.type = 'button'; b.className = 'chip vx-tog'; b.title = 'Recorded victory one-liners (Themes 2 and 3)'; b.onclick = () => setOn(!voxOn); right.appendChild(b);
     const live = document.createElement('div'); live.id = 'vx-live'; live.className = 'vx-sr'; live.setAttribute('aria-live', 'polite'); box.appendChild(live); setOn(voxOn);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hud); else hud();

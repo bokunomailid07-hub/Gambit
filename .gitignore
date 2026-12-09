@@ -5,3 +5,7 @@ mobile/package-lock.json
 *.jks
 *.keystore
 .claude/
+
+# reference art sheets (not for the public repo)
+tools/blender/refs/
+__pycache__/

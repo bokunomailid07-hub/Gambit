@@ -11,7 +11,7 @@
   const VG = window.VG, $ = id => document.getElementById(id), cfg = VG.config || { showcase: true }, TKEY = 'vg-theme', root = document.documentElement;
   const sleep = ms => new Promise(r => setTimeout(r, ms)), frames = n => new Promise(r => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
   const store = (() => { try { return window.localStorage; } catch (e) { return null; } })();
-  const lastTheme = () => { try { const t = store && store.getItem(TKEY); return t === 'western' || t === 'stone' ? t : 'stone'; } catch (e) { return 'stone'; } };
+  const lastTheme = () => { try { const t = store && store.getItem(TKEY); return t === 'western' || t === 'stone' || t === 'cosmos' ? t : 'stone'; } catch (e) { return 'stone'; } };
   const remember = id => { try { store && store.setItem(TKEY, id); } catch (e) { } };
   const SCR = { home: 'scHome', theme: 'scTheme', load: 'scLoad', opp: 'scOpp' };
   let screen = 'home', busy = false, armTimer = 0, armed = false, resetTimer = 0;
@@ -71,6 +71,7 @@
       if (VG.theme.id !== id) { stat('Building the arena…'); if (!(await applyTheme(id))) return false; }
       stat('Forging the pieces…'); p = Math.max(p, .84); bar(p);
       if (id === 'western' && VG.vox && VG.vox.preloadClips) { stat('Tuning voices and sound…'); await Promise.race([VG.vox.preloadClips(), sleep(6000)]); }
+      if (id === 'cosmos') stat('Charging the nebula…');   // its sound buffers were rendered and its shaders compiled while the theme mounted (js/cosmos_env.js)
       stat('Lighting the stage…'); p = Math.max(p, .94); bar(p); await frames(3);   // a few real frames of the new arena (programs compiled, shadows drawn) before it is shown
       const rest = 750 - (performance.now() - t0); if (rest > 0) await sleep(rest);   // never a flash: the loading screen stays long enough to read
       bar(1); await sleep(220); return VG.theme.id === id;
@@ -97,7 +98,7 @@
   // ---- Options ----
   const pressed = (el, on, a = 'On', b = 'Off') => { el.setAttribute('aria-pressed', String(on)); el.textContent = on ? a : b; };
   function renderOpts() {
-    pressed($('opSound'), !!(VG.audio && VG.audio.isOn())); pressed($('opVox'), !!(VG.vox && VG.vox.on));
+    pressed($('opSound'), !!(VG.audio && VG.audio.isOn())); pressed($('opVox'), !!(VG.vox && VG.vox.on)); if ($('opMusic')) { const m = !!(VG.audioC && VG.audioC.music); pressed($('opMusic'), m); $('opMusic').textContent = m ? 'On' : 'Off'; }
     const g = VG.gfx ? VG.gfx.settings : { fps: 'auto', quality: 'auto' }, hz = VG.gfx ? VG.gfx.hz : 0;
     [...$('opFps').children].forEach(b => { const v = b.dataset.v === 'auto' ? 'auto' : +b.dataset.v; b.setAttribute('aria-pressed', String(v === g.fps)); b.disabled = v !== 'auto' && !!hz && v > hz * 1.06; });
     [...$('opQ').children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === g.quality)));
@@ -110,6 +111,7 @@
     $('smOpts').onclick = openOpts; $('opClose').onclick = closeOpts;
     $('scOpts').addEventListener('click', e => { if (e.target === $('scOpts')) closeOpts(); });
     $('opSound').onclick = () => { const b = $('bSound'); if (b) b.click(); else if (VG.audio) VG.audio.isOn() ? VG.audio.disable() : VG.audio.enable(); renderOpts(); };
+    if ($('opMusic')) $('opMusic').onclick = () => { if (VG.audioC) VG.audioC.setMusic(!VG.audioC.music); renderOpts(); };
     $('opVox').onclick = () => { if (VG.vox) VG.vox.setOn(!VG.vox.on); renderOpts(); };
     $('opFps').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.disabled && VG.gfx) { VG.gfx.set({ fps: b.dataset.v }); renderOpts(); } });
     $('opQ').addEventListener('click', e => { const b = e.target.closest('button'); if (b && VG.gfx) { VG.gfx.set({ quality: b.dataset.v }); renderOpts(); } });
