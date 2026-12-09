@@ -23,7 +23,7 @@
   /* ======================================================= palette ======================================================= */
   const PAL = {
     white: { iv: '#c4c4c4', ivS: '#bbb9b3', suit: '#1d3a40', suitD: '#122429', joint: '#28343b', gold: '#d6b25a', bronze: '#8a6a3a', skin: '#e9c7ab', hair: '#a9c8ff', visor: '#06142b',
-      core: '#0f55ff', mint: '#3d86ff', rim: '#1560ff', fx: '#1560ff', fx2: '#2f7bff', name: 'Astral Symbionts' },
+      core: '#0a48ff', mint: '#2979ff', rim: '#1560ff', fx: '#1a6bff', fx2: '#5aa2ff', name: 'Astral Symbionts' },
     black: { iv: '#3b1530', ivS: '#150a12', suit: '#220c1c', suitD: '#150a12', joint: '#150a12', gold: '#5a1428', bronze: '#34102a', skin: '#24101a', hair: '#4a1030', visor: '#080305',
       core: '#ff1a53', mint: '#e6004c', rim: '#ff1a53', fx: '#ff1a53', fx2: '#e6004c', name: 'Abyssal Parasites' }
   };
@@ -38,6 +38,7 @@
        0 armour / default: 3 hard bands, a tiny glint    1 metal: 2 hard bands + a sharp bright highlight    2 cloth: soft broad ramp, wide sheen rim
        3 rubber: low-contrast matte, no highlight        4 leather: 4 bands, a broad soft sheen */
   const NK = 5, RW = 12, RAMPS = {}, RAMP_RGB = { white: [[32, 44, 60], [108, 122, 138], [164, 163, 157]], black: [[86, 52, 72], [176, 128, 150], [252, 240, 246]] };
+  const GLOW_T = { white: .84, black: 1 };      // White's sapphire reads pale once a channel passes 1.0 (tone mapping and bloom pull it toward white), so its authored glow runs a little lower and stays a saturated cobalt
   const GLOW_K = .55;   // global emission scale for every authored glow part (eyes, veins, cores, blade edges): sharp and grounded, not blown out
   const _mx = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), _sc3 = (a, k) => a.map(v => Math.min(255, v * k));
   const ramp = team => {
@@ -75,7 +76,7 @@
     + ' diffuseColor.rgb *= mix(vec3(1.0), uCxTint, max(cxA, uCxTintAll)); diffuseColor.rgb = mix(diffuseColor.rgb, uCxSuit, cxM.r * cxA); diffuseColor.rgb *= 1.0 - cxM.b * 0.7 * cxA; diffuseColor.rgb *= 1.0 - cxM.g * 0.85;'
     + ' totalEmissiveRadiance += uCxGlow * cxM.g * 1.25; }';
   const MASKU = {};
-  const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(tex && tex.userData.suit || PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core) }, uCxTint: { value: tex && tex.userData.tint ? new T.Color(...tex.userData.tint) : team === 'white' ? new T.Color(.9, 1.0, 1.08) : new T.Color(.56, .46, .5) }, uCxGlint: { value: team === 'white' ? 1 : .35 }, uCxRimS: { value: tex && tex.userData.rimS || 1 }, uCxSpec: { value: tex && tex.userData.specS != null ? tex.userData.specS : 1 }, uCxInkS: { value: tex && tex.userData.inkS || 1 }, uCxTintAll: { value: tex && tex.userData.tintAll ? 1 : 0 } }); };
+  const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(tex && tex.userData.suit || PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core).multiplyScalar(GLOW_T[team]) }, uCxTint: { value: tex && tex.userData.tint ? new T.Color(...tex.userData.tint) : team === 'white' ? new T.Color(.9, 1.0, 1.08) : new T.Color(.56, .46, .5) }, uCxGlint: { value: team === 'white' ? 1 : .35 }, uCxRimS: { value: tex && tex.userData.rimS || 1 }, uCxSpec: { value: tex && tex.userData.specS != null ? tex.userData.specS : 1 }, uCxInkS: { value: tex && tex.userData.inkS || 1 }, uCxTintAll: { value: tex && tex.userData.tintAll ? 1 : 0 } }); };
   function bodyMat(team, diss, mask) {
     const m = new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp(team), side: T.DoubleSide }); m.name = 'cx_body';   // double sided: a sculpted .glb has seams where a limb separates from the body (hand / thigh); the inside of the shell must not read as a hole
     m.onBeforeCompile = sh => {
@@ -187,7 +188,7 @@
       part(bone, geo, mat, col, p, r, s, gk) {
         if (TOTEM) return k;
         _p.set(...(p || [0, 0, 0])); _q.setFromEuler(_e.set(...(r || [0, 0, 0]))); if (typeof s === 'number') _s.setScalar(s); else _s.set(...(s || [1, 1, 1]));
-        geo = clean(geo); geo.applyMatrix4(_m.compose(_p, _q, _s)); parts[mat].push({ bone: by[bone], geo, col: _c.set(col).multiplyScalar(mat === 'g' ? (gk || 2.4) * GLOW_K : 1).clone() });
+        geo = clean(geo); geo.applyMatrix4(_m.compose(_p, _q, _s)); parts[mat].push({ bone: by[bone], geo, col: _c.set(col).multiplyScalar(mat === 'g' ? (gk || 2.4) * GLOW_K * GLOW_T[team] : 1).clone() });
         // bright cores (eyes, chest cores, gems) become halo candidates: the biggest few per archetype get a soft additive glow sprite
         if (mat === 'g' && (gk || 2.4) >= 2.8) { geo.computeBoundingSphere(); const bs = geo.boundingSphere; if (bs.radius > H * .006) hcand.push({ bone, p: [bs.center.x, bs.center.y, bs.center.z], col, size: Math.max(bs.radius * 5, H * .05) }); }
         return k;
@@ -688,7 +689,7 @@
   /* WHITE KING · Chronos Regent: cyber-monastic vestments, a floating astrolabe halo, a cosmic staff crowned with a star */
   const WK_REST = { uR: [-.05, 0, -.15], fR: [-.12, 0, .23], wR: [.17, 0, 0], uL: [0, 0, .15], fL: [-.1, 0, -.23] };      // the sculpt's arms hang (side and back views of the sheet); the right hand holds the staff upright
   STYLE.kingW = kingStyle(WK_REST);
-  ARCH['white:king'] = { H: 1.72, style: 'kingW', loco: 'hover', hoverH: .13, hoverAmp: .022, sway: .012, kcol: { 4: '#a9c8ff' }, rimS: .4, specS: 0, inkS: .55, tint: [.92, 1.0, 1.06], tintAll: true, suitCol: '#a9bccc', keep: ['wR', 'astro'], build(k) {
+  ARCH['white:king'] = { H: 1.72, style: 'kingW', loco: 'hover', hoverH: .13, hoverAmp: .022, sway: .012, kcol: { 4: '#6f9cf0' }, rimS: .4, specS: 0, inkS: .55, tint: [.92, 1.0, 1.06], tintAll: true, suitCol: '#a9bccc', keep: ['wR', 'astro'], build(k) {
     const u = k.u, P = k.P, o = { leg: .57, th: .256, sh: .244, hipW: .064, shW: .145, shY: .093, ua: .19, fa: .15, sp: .07, ch: .10, nk: .163, hd: .04 };      // fitted to the sculpt (full height 1.92): hips .98, knee .52, ankle .10, shoulder 1.43, elbow 1.10, wrist .84
     humanoid(k, o); Object.keys(WK_REST).forEach(n => { if (k.by[n]) k.by[n].rotation.set(...WK_REST[n]); });
     legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .055, tr1: .04, kr: .032, sr0: .036, sr1: .028, footL: .11, footW: .05, kneeCol: P.suit });
@@ -1079,10 +1080,15 @@
         if (A.loco === 'skitter') { tp.mite.forEach(L => { const s = Math.sin(g * 1.6 + L.ph); bones[L.a].rotation.y += s * .45 * sp * L.s; bones[L.a].rotation.z += Math.max(0, Math.cos(g * 1.6 + L.ph)) * .35 * sp * L.s; }); lift = Math.abs(Math.sin(g * 3.2)) * .012 * H * sp + br * .004 * H; }
         else if (I.tL >= 0) {
           const walkK = hover ? .25 : (A.loco === 'prowl' ? 1.2 : A.loco === 'stomp' ? .7 : 1), sw = Math.sin(g), sw2 = Math.sin(g + PI);
+          if (hover) {      // levitating: the gait phase must not reach the lower body. The legs hang together and trail a little behind the glide (a speed-driven lean, no left/right alternation), with a slow shared drift so they still feel weightless.
+            const trail = Math.min(1, sp) * .14, drift = Math.sin(t * .9 + st.ph) * .025;
+            bones[I.tL].rotation.x += trail + drift; bones[I.tR].rotation.x += trail + drift * .8; bones[I.kL].rotation.x += trail * .45; bones[I.kR].rotation.x += trail * .45;
+          } else {
           bones[I.tL].rotation.x += -sw * .55 * sp * walkK; bones[I.tR].rotation.x += -sw2 * .55 * sp * walkK; bones[I.kL].rotation.x += Math.max(0, Math.sin(g + 1.3)) * .9 * sp * walkK; bones[I.kR].rotation.x += Math.max(0, Math.sin(g + 1.3 + PI)) * .9 * sp * walkK;
+          }
           const armK = (1 - act) * sp * (hover ? .2 : .45); if (I.uL >= 0) { bones[I.uL].rotation.x += sw * armK; bones[I.uR].rotation.x += sw2 * armK; }
           lift = hover ? 0 : (Math.abs(Math.cos(g)) - .6) * .025 * H * sp * walkK;
-          bones[I.spine].rotation.x += .1 * sp * (A.loco === 'prowl' ? 2 : 1); bones[I.chest].rotation.x += br * .025; bones[I.chest].rotation.y += -sw * .08 * sp;
+          bones[I.spine].rotation.x += .1 * sp * (A.loco === 'prowl' ? 2 : 1); bones[I.chest].rotation.x += br * .025; bones[I.chest].rotation.y += -sw * .08 * sp * (hover ? .2 : 1);
           if (I.head >= 0) { bones[I.head].rotation.y += clamp(a.gazeYaw || 0, -.7, .7) * .55 * (1 - act); bones[I.head].rotation.x += br * .02; }
           if (A.loco === 'stomp') bones[I.chest].rotation.z += Math.sin(g) * .05 * sp;
         }
@@ -1090,7 +1096,7 @@
         const crouch = (_w[1] * .03 + _w[2] * .045 + _w[3] * .02) * H * (A.loco === 'prowl' || A.loco === 'leap' ? 1.6 : 1);
         bones[0].position.y = hipsY + lift - (hover ? 0 : crouch);
         root.position.y = hover ? H * ((A.hoverH || .07) + (A.hoverAmp || .018) * Math.sin(t * 1.3 + st.ph)) + (a.hover || 0) * H * .1 : (a.hover || 0) * H * .1;
-        if (A.sway) { bones[0].rotation.z += A.sway * Math.sin(t * .8 + st.ph); bones[0].rotation.x += A.sway * .7 * Math.sin(t * 1.1 + st.ph * 1.7); }      // a levitating figure drifts: a slow lean about the hips
+        if (A.sway) { const calm = 1 - .75 * Math.min(1, sp); bones[0].rotation.z += A.sway * calm * Math.sin(t * .8 + st.ph); bones[0].rotation.x += A.sway * .7 * calm * Math.sin(t * 1.1 + st.ph * 1.7); }      // the hip drift fades while gliding, so the lower body stays composed      // a levitating figure drifts: a slow lean about the hips
         // cloth / tail / tendril chains: lag behind the motion, ripple with time
         const vz = a.vz || 0, vx = a.vx || 0;
         for (let c = 0; c < tp.chains.length; c++) { const C = tp.chains[c], n = C.idx.length; for (let i = 0; i < n; i++) { const b = bones[C.idx[i]], f = (i + 1) / n; b.rotation.x += (vz * C.drag + sp * C.drag * .6) * f * (C.rx > 1.5 ? -1 : 1) + Math.sin(t * C.freq - i * .9 + st.ph) * C.amp * f * .5 + (_w[3] * .25 - _w[2] * .15) * f; b.rotation.z += (-vx * C.drag * .6 + (C.sway ? Math.sin(t * C.freq * .7 - i * .7 + st.ph) * C.sway * f : 0)) * (C.side || 1); } }
