@@ -75,7 +75,7 @@
   function frame(ts) {
     requestAnimationFrame(frame); if (VG.gfx && !VG.gfx.gate(ts)) return;   // frame-rate target: skipped ticks leave `last` alone, so dt spans the whole gap
     // dt clamped: a frame dip runs slow-motion for a moment instead of jumping; a long stall (tab / app resumed) counts as one frame
-    const gap = (ts - last) / 1000 || 0, raw = gap > .25 ? 1 / 60 : Math.min(.05, gap); last = ts; let dt = raw; if (S.hs > 0) { S.hs -= raw; dt = raw * .04; }
+    const gap = (ts - last) / 1000 || 0, raw = gap > .25 ? 1 / 60 : Math.min(.05, gap); last = ts; const pace = S.ts || 1; let dt = raw * pace; if (S.hs > 0) { S.hs -= raw; dt = raw * .04 * pace; }   // S.ts: a theme's global pace (Theme 3 runs its choreography slower); hit-stop stays in real time
     if (!VG.ready) return; S.time += dt; update(dt, raw); renderFrame();
   }
   function update(dt, raw) {
