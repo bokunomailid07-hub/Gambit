@@ -679,11 +679,12 @@
     k.ref('blade', 'hR', [0, -u(.02), 0], [0, 0, -PI / 2], u(.06)); k.ref('tip', 'hR', [0, -u(.05), u(.03)]);
   }, poses: {
     idle: {},
-    ready: { uL: [-.2, 0, .05], uR: [-.2, 0, -.05], fL: [-.15, 0, -.1], fR: [-.15, 0, .1], chest: [-.04, 0, 0], head: [-.08, 0, 0] },
-    wind: { uL: [-.45, 0, .45], uR: [-.45, 0, -.45], fL: [0, 0, -.25], fR: [0, 0, .25], chest: [-.18, 0, 0], spine: [-.06, 0, 0], head: [-.25, 0, 0] },
-    strike: { uL: [-.9, 0, -.1], uR: [-.9, 0, .1], fL: [-.3, 0, -.9], fR: [-.3, 0, .9], chest: [.2, 0, 0], spine: [.08, 0, 0], head: [.05, 0, 0] },
-    cast: { uL: [-.65, 0, .3], uR: [-.65, 0, -.3], fL: [-.4, 0, -.3], fR: [-.4, 0, .3], head: [-.25, 0, 0], chest: [-.08, 0, 0] },
-    alt: { uL: [-.4, 0, .15], uR: [-.4, 0, -.15] },
+    // the caster works the orbs with ONE hand (the right): the arm lifts and points at the victim, the torso stays upright and every other bone of the shared caster table is zeroed (the tables merge per bone)
+    ready: { uL: [0, 0, 0], uR: [-.25, 0, -.05], fL: [0, 0, 0], fR: [-.12, 0, .05], chest: [0, 0, 0], head: [-.04, 0, 0] },
+    wind: { uL: [0, 0, 0], uR: [-.75, 0, -.2], fL: [0, 0, 0], fR: [-.25, 0, .3], chest: [0, 0, 0], spine: [0, 0, 0], head: [-.05, 0, 0] },
+    strike: { uL: [0, 0, 0], uR: [-1.3, 0, -.1], fL: [0, 0, 0], fR: [-.3, 0, .7], chest: [.03, 0, 0], spine: [0, 0, 0], head: [0, 0, 0] },
+    cast: { uL: [0, 0, 0], uR: [-1.15, 0, -.15], fL: [0, 0, 0], fR: [-.5, 0, .5], chest: [0, 0, 0], head: [-.04, 0, 0] },
+    alt: { uL: [0, 0, 0], uR: [-.4, 0, -.1] },
     hit: { spine: [-.18, 0, 0], chest: [-.32, 0, .08], neck: [-.12, 0, 0], head: [-.32, .2, 0], uL: [-.3, 0, .3], uR: [-.3, 0, -.3], fL: [-.5, 0, 0], fR: [-.5, 0, 0] }
   } };
   /* WHITE KING · Chronos Regent: cyber-monastic vestments, a floating astrolabe halo, a cosmic staff crowned with a star */
@@ -769,11 +770,12 @@
     k.ref('blade', 'hR', [0, -u(.04), 0], [0, 0, -PI / 2], u(.08)); k.ref('tip', 'hR', [0, -u(.06), u(.02)]);
   }, poses: {
     idle: {},
-    ready: { uL: [-.35, 0, -.1], uR: [-.35, 0, .1], fL: [-.5, 0, 0], fR: [-.5, 0, 0], chest: [-.05, 0, 0], head: [-.1, 0, 0] },
-    wind: { uL: [-1.1, 0, -.1], uR: [-1.1, 0, .1], fL: [-.6, 0, 0], fR: [-.6, 0, 0], chest: [-.2, 0, 0], spine: [-.08, 0, 0], head: [-.3, 0, 0] },
-    strike: { uL: [-1.0, 0, -.45], uR: [-1.0, 0, .45], fL: [.1, 0, 0], fR: [.1, 0, 0], chest: [.22, 0, 0], spine: [.1, 0, 0], head: [.06, 0, 0] },
-    cast: { uL: [-.5, 0, .25], uR: [-.5, 0, -.25], fL: [-.4, 0, 0], fR: [-.4, 0, 0], head: [-.25, 0, 0], chest: [-.1, 0, 0] },
-    alt: { uL: [-.6, 0, -.1], uR: [-.6, 0, .1], fL: [-.4, 0, 0], fR: [-.4, 0, 0] },
+    // one-handed: the right hand lifts and points, then thrusts at the victim; the torso stays upright and the left arm and spine are zeroed against the shared caster table
+    ready: { uL: [0, 0, 0], uR: [-.3, 0, .1], fL: [0, 0, 0], fR: [-.4, 0, 0], chest: [0, 0, 0], head: [-.05, 0, 0] },
+    wind: { uL: [0, 0, 0], uR: [-1.0, 0, .1], fL: [0, 0, 0], fR: [-.5, 0, 0], chest: [0, 0, 0], spine: [0, 0, 0], head: [-.06, 0, 0] },
+    strike: { uL: [0, 0, 0], uR: [-1.35, 0, .05], fL: [0, 0, 0], fR: [-.15, 0, 0], chest: [.03, 0, 0], spine: [0, 0, 0], head: [0, 0, 0] },
+    cast: { uL: [0, 0, 0], uR: [-1.2, 0, .1], fL: [0, 0, 0], fR: [-.3, 0, 0], chest: [0, 0, 0], head: [-.04, 0, 0] },
+    alt: { uL: [0, 0, 0], uR: [-.6, 0, .1], fL: [0, 0, 0], fR: [-.4, 0, 0] },
     hit: { spine: [-.18, 0, 0], chest: [-.32, 0, .08], neck: [-.12, 0, 0], head: [-.32, .2, 0], uL: [-.3, 0, .3], uR: [-.3, 0, -.3], fL: [-.5, 0, 0], fR: [-.5, 0, 0] }
   } };
   /* BLACK KING · Oblivion Monarch: a crowned void entity, a nebula cape, an abyssal scepter with a magenta singularity */
@@ -808,7 +810,10 @@
     const buildP = tb => POSES.map(p => { const arr = new Float32Array(nb * 3), src = tb[p] || {}; Object.keys(src).forEach(b => { const i = ix(b); if (i >= 0) { arr[i * 3] = src[b][0]; arr[i * 3 + 1] = src[b][1]; arr[i * 3 + 2] = src[b][2]; } }); return arr; });
     tp.P = buildP(table);
     tp.rest = new Float32Array(nb * 3); tp.defs.forEach((d, i) => { tp.rest[i * 3] = d.r.x; tp.rest[i * 3 + 1] = d.r.y; tp.rest[i * 3 + 2] = d.r.z; });
-    tp.lim = A.limits ? Object.keys(A.limits).map(n => ({ i: ix(n), r: A.limits[n] })).filter(l => l.i >= 0) : null;
+    // levitating / gliding pieces (Kings, Queens, Bishops): the pelvis and legs hang and trail, they never stride or lunge, whatever a pose table or the gait asks for, so the lower body is clamped
+    // around rest (hips lean / twist, thighs, knees, ankles); an ARCH's own `limits` win over these
+    const HOVL = (A.loco === 'hover' || A.loco === 'glide') ? { hips: [[-.1, .1], [-.3, .3], [-.1, .1]], tL: [[-.24, .26], [-.2, .2], [-.2, .2]], tR: [[-.24, .26], [-.2, .2], [-.2, .2]], kL: [[-.05, .32], [-.1, .1], [-.1, .1]], kR: [[-.05, .32], [-.1, .1], [-.1, .1]], aL: [[-.2, .2], [-.1, .1], [-.1, .1]], aR: [[-.2, .2], [-.1, .1], [-.1, .1]] } : null, LIMS = Object.assign({}, HOVL, A.limits);
+    tp.lim = (HOVL || A.limits) ? Object.keys(LIMS).map(n => ({ i: ix(n), r: LIMS[n] })).filter(l => l.i >= 0) : null;
     tp.I = {}; ['hips', 'spine', 'chest', 'neck', 'head', 'uL', 'uR', 'fL', 'fR', 'tL', 'tR', 'kL', 'kR', 'aL', 'aR'].forEach(n => { tp.I[n] = ix(n); });
     tp.chains = tp.meta.chains.map(c => Object.assign({}, c, { idx: c.names.map(ix) })); tp.spin = tp.meta.spin.map(s => ({ i: ix(s.name), axis: s.axis, speed: s.speed }));
     tp.orb = A.orbs ? { i: A.orbs.bones.map(ix), r: A.orbs.r, y: A.orbs.y, w: A.orbs.w, dy: A.orbs.dy, zk: A.orbs.zk } : null;      // independent orbiting orbs (Black Bishop): positioned each frame by update()
@@ -1099,7 +1104,10 @@
         if (A.sway) { const calm = 1 - .75 * Math.min(1, sp); bones[0].rotation.z += A.sway * calm * Math.sin(t * .8 + st.ph); bones[0].rotation.x += A.sway * .7 * calm * Math.sin(t * 1.1 + st.ph * 1.7); }      // the hip drift fades while gliding, so the lower body stays composed      // a levitating figure drifts: a slow lean about the hips
         // cloth / tail / tendril chains: lag behind the motion, ripple with time
         const vz = a.vz || 0, vx = a.vx || 0;
-        for (let c = 0; c < tp.chains.length; c++) { const C = tp.chains[c], n = C.idx.length; for (let i = 0; i < n; i++) { const b = bones[C.idx[i]], f = (i + 1) / n; b.rotation.x += (vz * C.drag + sp * C.drag * .6) * f * (C.rx > 1.5 ? -1 : 1) + Math.sin(t * C.freq - i * .9 + st.ph) * C.amp * f * .5 + (_w[3] * .25 - _w[2] * .15) * f; b.rotation.z += (-vx * C.drag * .6 + (C.sway ? Math.sin(t * C.freq * .7 - i * .7 + st.ph) * C.sway * f : 0)) * (C.side || 1); } }
+        // the robe is one chain hinged at the chest, and on the robed pieces (levitating: the skirt covers the legs) a strike / wind pose or a glide would fold the whole lower body back, so those terms are softened there
+        const actK = hover ? .3 : 1, velK = hover ? .45 : 1, capK = hover ? .17 : .36;      // capK: the most one chain bone may turn from its rest, softly (the whole chain of four then bends about 40 degrees on a robe, 80 on a cape / tail)
+        for (let c = 0; c < tp.chains.length; c++) { const C = tp.chains[c], n = C.idx.length; for (let i = 0; i < n; i++) { const b = bones[C.idx[i]], f = (i + 1) / n; const dX = (vz * C.drag + sp * C.drag * .6 * velK) * f * (C.rx > 1.5 ? -1 : 1) + Math.sin(t * C.freq - i * .9 + st.ph) * C.amp * f * .5 + (_w[3] * .25 - _w[2] * .15) * f * actK, dZ = (-vx * C.drag * .6 + (C.sway ? Math.sin(t * C.freq * .7 - i * .7 + st.ph) * C.sway * f : 0)) * (C.side || 1);
+          b.rotation.x += capK * Math.tanh(dX / capK); b.rotation.z += capK * Math.tanh(dZ / capK); } }      // soft cap: a fast glide used to fold the robe over 5 rad in total along the chain
         for (let s = 0; s < tp.spin.length; s++) { const S = tp.spin[s]; bones[S.i].rotation[S.axis] += t * S.speed * (1 + act * 1.5); }
         if (tp.flm) { const th = a.cThr || 0; for (let q = 0; q < tp.flm.length; q++) { const b = bones[tp.flm[q]], fl = th > .01 ? th * (.86 + .14 * Math.sin(t * 47 + q * 2.3)) * (.9 + .1 * Math.sin(t * 31 + q)) : 0, r = .55 + .45 * Math.min(1, th * 1.4); b.scale.set(r, Math.max(.001, fl), r); } }      // thruster flames: length follows a.cThr, with a fast flicker
         // the orbs (2 on the Black Bishop, 4 on the White): bodies on a tilted ring round the chest. cWind pulls them in and speeds them up; cOrb (0..1, tweened by the strike) flies them out along the facing axis to
@@ -1112,10 +1120,11 @@
             const ang = st.orbA + n * TAU / no, sd = n % 2 ? -1 : 1, hi = no > 2 ? (n & 2 ? 1 : -1) : 0;
             let x = Math.cos(ang) * rr, y = O.y * H + Math.sin(t * 1.3 + n * 2.1 + st.ph) * .025 * H + Math.sin(ang) * .06 * H + hi * (O.dy || 0) * H, z = Math.sin(ang) * rr * (O.zk || .85);
             if (ck > 0) {
-              const ty = (a.orbY || H * .55) - hy, arc = Math.sin(ck * PI) * .32 * H, sa = st.orbS + n * TAU / no, rs = .07 * H * sw;
-              x += (sd * .05 * H * (1 - sw) + Math.cos(sa) * rs - x) * ck + sd * arc; y += (ty + Math.sin(sa) * rs - y) * ck + hi * arc * .5; z += ((a.orbReach || 2) + Math.sin(sa) * rs * .8 - z) * ck;
+              const ty = (a.orbY || H * .55) - hy, arc = Math.sin(ck * PI) * .32 * H, sa = st.orbS + n * TAU / no, rs = (a.orbRad || .07 * H) * sw, ry = a.orbRad ? rs * .42 : rs;
+              x += (sd * .05 * H * (1 - sw) + Math.cos(sa) * rs - x) * ck + sd * arc; y += (ty + Math.sin(sa) * ry - y) * ck + hi * arc * .5; z += ((a.orbReach || 2) + Math.sin(sa) * rs * .8 - z) * ck;
             }
             bones[O.i[n]].position.set(x, y, z);
+            bones[O.i[n]].scale.setScalar(1 + (a.orbRad ? 1.5 : .5) * ck);      // flying out they grow, so a circling orb reads at the camera's distance
           }
         }
       },

@@ -230,7 +230,7 @@
      Priority / anti-overlap: only ONE clip plays. cue(A, prio) with prio 2 (a kill-shot, the default) cuts whatever is playing; a lower priority (a future check / event line) never interrupts a playing line
      and waits GAP seconds after the last one. Sound off (the global mute) or Voices off (the shared HUD toggle, VG.vox.on) = no voice, the capture runs on SFX + badge as before.
      Ducking: while a clip plays the ambience drops to DUCK_AMB (-50 %, the score too) and the SFX bus to DUCK_SFX; both ease back .5 s after the clip ends.
-     A piece with no clip in CLIPS (the White Bishop / White Rook / Black Knight / Black Queen... until their files arrive) simply keeps its existing SFX + badge.
+     A piece with no clip in CLIPS (the Black Knight, Black Rook and Black Pawn until their files arrive) simply keeps its existing SFX + badge. Long recordings are cut to their first complete statement (start / end / strike), so every line stays a one-liner.
      Clip entries: file; dir (a folder under assets/audio/, default 'cosmos/'); caps: [[seconds into the FILE, 'exact spoken words'], ...] in Latin letters (transliterated, never translated);
      start / end (seconds of the file to play), strike, lag (cold beat before the clip starts), gain. Transcripts: Whisper (small / medium) checked against the clip's own timing. */
   const CLIP_DIR = 'assets/audio/', GAP = 1.5, DUCK_AMB = .5, DUCK_SCORE = .5, DUCK_SFX = .75, MAX_STANDOFF = 8.8;
@@ -252,10 +252,12 @@
     'white:queen': [{ file: 'WhiteQueen.mp3', caps: [[0, 'Ara ara...'], [1.1, 'Sayounara.'], [2.1, 'Hehe... subarashii.']], start: 0, strike: 1.95 }],
     // "I have a tight deadline." (0-1.8 s)  "Emphasis on dead." (2.4-3.25 s); the last word lands on the strike
     'white:pawn':  [{ file: 'WhitePawn.mp3', caps: [[0, 'I have a tight deadline.'], [2.4, 'Emphasis on dead.']], start: 0, end: 3.45, strike: 3.25 }],
-    // "One can appreciate in others' words without dissecting them." (0-3.3 s)  "So, on occasion, dissection is the only thing that will do." (4.55-7.85 s)
-    'white:knight': [{ file: 'WhiteKnight.mp3', caps: [[0, "One can appreciate in others' words without dissecting them."], [4.55, 'So, on occasion, dissection is the only thing that will do.']], start: 0, end: 8.0, strike: 7.9 }],
-    // "See, madness, as you know, is like gravity." (0-4.8 s)  "All it takes is a little push." (5.85-8.2 s); the file then holds a laugh (9.2-11.8 s) that is cut
-    'black:bishop': [{ file: 'BlackBishop.mp3', caps: [[0, 'See, madness, as you know, is like gravity.'], [5.85, 'All it takes is a little push.']], start: 0, end: 8.4, strike: 8.25 }],
+    // "One can appreciate in others' words without dissecting them." (0-3.25 s). The file goes on with "So, on occasion, dissection is the only thing that will do." (4.55-7.85 s): cut, the first statement is the line
+    'white:knight': [{ file: 'WhiteKnight.mp3', caps: [[0, "One can appreciate in others' words without dissecting them."]], start: 0, end: 3.45, strike: 3.3 }],
+    // "See, madness, as you know, is like gravity." (0-4.9 s). The file goes on with "All it takes is a little push." (5.85-8.2 s) and a laugh (9.2-11.8 s): both cut
+    'black:bishop': [{ file: 'BlackBishop.mp3', caps: [[0, 'See, madness, as you know, is like gravity.']], start: 0, end: 5.15, strike: 4.9 }],
+    // reused from Amber Canyon (its White Bishop line, 5.0 s, one sentence; transliterated Hindi, never translated): "Botiya nochne wala geedarr, gala phaadne se sher nahi ban jaata."
+    'white:bishop': [{ dir: 'western/', file: 'bishop_2.mp3', caps: [[0, 'Botiya nochne wala geedarr, gala phaadne se sher nahi ban jaata.']] }],
     // BlackPawn.mp3 (the file keeps its name) holds three takes; they are now the White Rook's lines. The rotation never repeats the last one
     'white:rook': [
       { file: 'BlackPawn.mp3', caps: [[.68, 'The first course, of course, will be your hands and feet sizzling on a Promethean barbecue.']], start: .55, end: 5.5, strike: 5.35 },

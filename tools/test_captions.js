@@ -56,4 +56,11 @@ t('Cosmos: the reused lines keep their Amber Canyon wording and timing (Nani?! i
 });
 t('Cosmos: the White Rook uses the BlackPawn.mp3 file as three non-overlapping takes (rotation never repeats the last)', () => { const l = CC['white:rook']; assert.strictEqual(l.length, 3); l.forEach(c => assert.strictEqual(c.file, 'BlackPawn.mp3')); for (let i = 1; i < 3; i++) assert.ok(l[i].start >= l[i - 1].end, 'white rook takes overlap'); });
 
+t('Cosmos: the White Bishop reuses the Amber Canyon bishop_2.mp3 line, and the Black Pawn still has no voice', () => {
+  const l = CC['white:bishop']; assert.ok(l && l.length === 1 && l[0].dir === 'western/' && l[0].file === 'bishop_2.mp3'); assert.ok(/geedarr/.test(l[0].caps[0][1])); assert.ok(!CC['black:pawn']);
+});
+t('Cosmos: long recordings are cut to their first complete statement (White Knight, Black Bishop): one caption, a bounded play window, the strike inside it', () => {
+  [['white:knight', 3.6], ['black:bishop', 5.3]].forEach(([key, max]) => { const l = CC[key]; assert.strictEqual(l.length, 1, key); const c = l[0]; assert.strictEqual(c.caps.length, 1, key + ' keeps only its first caption'); assert.ok(c.end != null && c.end <= max, key + ' end ' + c.end); assert.ok(c.strike <= c.end, key + ' strike inside the window'); });
+});
+
 console.log('\n' + pass + ' tests passed');
