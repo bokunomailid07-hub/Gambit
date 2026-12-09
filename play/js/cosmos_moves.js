@@ -269,26 +269,33 @@
   }
 
   /* ================================ the capture ================================ */
+  const PRE = {};   // per capture kind: seconds the dash + strike took last time (the voice hold is timed from it)
   async function playCap(A, V, B) {
     const D = beat(A), team = A.team, col = COL[team][0];
+    // VOICE: the piece's recorded one-liner starts with the anticipation (audio_cosmos.js voice.cue); its strike beat sets how long the wind-up is held so the last word lands on the hit-stop
+    const VO = VG.audioC && VG.audioC.voice, tCue = performance.now(), cueP = VO ? VO.cue(A) : null, sinceCue = () => (performance.now() - tCue) / 1000;
     // ANTICIPATION
     phase(0); face(A, V.pos); face(V, A.pos); const back = camPush(A, V, D.kind === 'rocket' || D.kind === 'crush' || D.kind === 'snare' ? .95 : .62, D.kind === 'crush' || D.kind === 'snare'); snd('charge', .9);
     colFx(col, () => X.lock(V.pos, team, D.antic + D.dash + .2));
     await chan(A, { cReady: 1, glowK: .7 }, D.antic * .45, EZ.anticip);
     await Promise.all([chan(A, { cWind: 1, glowK: 1.3 }, D.antic * .55, ease.io), chan(V, { cReady: .5 }, D.antic * .5)]);
+    const strikeIn = cueP ? await cueP : 0;                       // seconds from the cue to the strike beat of the line (0 = no voice for this piece)
+    for (let i = 0; i < 90 && strikeIn - sinceCue() > (PRE[D.kind] || 1.5) + .05; i++) await wait(.1);   // hold the wind-up (glow breathing, camera pushed in) until the dash + strike (PRE: how long that took last time, 1.5 s the first time) will land on the last word
     // DASH_STRIKE
-    phase(1); const dist = A.pos.distanceTo(V.pos);
+    phase(1); const tDash = performance.now(); const dist = A.pos.distanceTo(V.pos);
     if (dist > D.reach + .15) {
       const stand = adj(A, V.pos, D.reach), from = A.pos.clone(), g = A.ch.group, lean = D.kind === 'swarm' ? .5 : .38, blink = D.travel === 'dash' || D.travel === 'sprint' && A.type === 'knight'; snd('dash', 1); g.rotation.order = 'YXZ'; if (blink) flashAt(A, .5);
       await go(A, stand, D.dash, EZ.dash, (p, raw) => { g.rotation.x = lean * Math.min(1, raw * 6); smear(A, from, 1 - p * .3); if (pool() && p > .1) { _a.set(A.pos.x, A.ch.hSq * .45, A.pos.z); pool().emit(_a, EMO[team]); } if (D.kind === 'snare') orbAt(A); });
       fadeSmear(A, from); face(A, V.pos); if (D.kind !== 'swarm') { g.rotation.x = 0; g.rotation.order = 'XYZ'; }
     }
     await STRIKE[D.kind](A, V);
+    PRE[D.kind] = (performance.now() - tDash) / 1000;
+    { const left = strikeIn - sinceCue(); if (left > .05 && left < 2.6) await wait(left); }   // (the strike was a touch early: top up so the last word lands ON the hit)
     // HIT_STOP: the freeze frame on contact
     if (D.kind === 'swarm') { A.ch.group.rotation.x = 0; A.ch.group.rotation.order = 'XYZ'; }
     phase(2); S.hs = HIT_STOP; S.shake = Math.max(S.shake, D.hs > 100 ? .5 : .35); const c = body(V, .55); snd('impact', 1); snd(D.hs > 100 ? 'boom' : 'zap', .8, .02);
     colFx(col, () => { X.flash(c, team, 2.2, .3, true); X.ring(V.pos, team, .2, 1.6, .5, .1); X.sparks(c, 14, team, 4, .5, .07, { white: true, g: 3 }); }); if (pool()) pool().emit(c, BURST[team]);
-    callout(A); A.glowK = 2;
+    if (!(VO && VO.impact(A))) callout(A); A.glowK = 2;   // a voiced finisher shows its caption card instead of the callout badge
     // FINISHER_DISSOLVE: the victim reels and dissolves; the attacker settles and takes the square
     phase(3);
     const fall = finisher(V, A, D.diss); if (D.kind === 'rift') riftCleave(V, A, D.diss * .9);

@@ -193,7 +193,7 @@
   /* ---------- Theme 3 as a ThemeRuntime container ---------- */
   if (RT) RT.register('cosmos', {
     perf: { managed: true, throttle: {} },
-    prepare: async () => { if (VG.CX && VG.CX.preload) await VG.CX.preload(); },   // sculpted GLB bodies listed in models/cosmos/manifest.json (procedural cel rigs otherwise)
+    prepare: async () => { await Promise.all([VG.CX && VG.CX.preload ? VG.CX.preload() : null, VG.audioC && VG.audioC.voice ? VG.audioC.voice.preload() : null]); },   // sculpted GLB bodies listed in models/cosmos/manifest.json (procedural cel rigs otherwise)
     mount(ctx, c) {
       enter(ctx); c.own(G); msaaMount(ctx, c); if (VG.CX && VG.CX.mountHalos) VG.CX.mountHalos(ctx, c);
       const sp = c.pool({ scene: ctx.scene, max: 2048, additive: true, map: RT.glowTexture() }), dp = c.pool({ scene: ctx.scene, max: 512, additive: false, map: RT.puffTexture() });
