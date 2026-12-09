@@ -24,7 +24,7 @@
     'white:queen':  { travel: 'glide',   kind: 'ribbon',      reach: 1.05, antic: .6, dash: .3,  hs: 100, diss: 1.25, call: ['By the light of a new star.', 'Supernova.', 'Kneel to the dawn.'] },
     'white:king':   { travel: 'hover',   kind: 'crush',       reach: 3.0, antic: .8,  dash: .36, hs: 120, diss: 1.0, call: ['Time folds.', 'Crushed to a moment.', 'The clock stops.'] },
     'black:pawn':   { travel: 'skitter', kind: 'swarm',       reach: .75, antic: .4,  dash: .2,  hs: 75,  diss: 1.0, call: ['Skrrrk!', 'Consumed.', 'Feed.'] },
-    'black:knight': { travel: 'sprint',  kind: 'pounce',      reach: .9,  antic: .45, dash: .3,  hs: 95,  diss: 1.0, call: ['Torn through the rift.', 'Prey.', 'No shadow is safe.'] },
+    'black:knight': { travel: 'sprint',  kind: 'shred',      reach: .9,  antic: .45, dash: .3,  hs: 95,  diss: 1.0, call: ['Torn through the rift.', 'Prey.', 'No shadow is safe.'] },
     'black:bishop': { travel: 'hover',   kind: 'orbs',        reach: 3.0, antic: .65, dash: .45, hs: 85,  diss: 1.2, call: ['Unravel.', 'Entropy always wins.', 'Come apart.'] },
     'black:rook':   { travel: 'stomp',   kind: 'rocket',      reach: 9,   antic: .7,  dash: .32, hs: 110, diss: 1.1, call: ['Collapse.', 'Event horizon.', 'Nothing escapes.'] },
     'black:queen':  { travel: 'glide',   kind: 'rift',        reach: 1.25, antic: .65, dash: .34, hs: 100, diss: 1.3, call: ['Eclipsed.', 'Bow to the dark.', 'Six hands, one end.'] },
@@ -183,6 +183,17 @@
       snd('slash', .8, .03); colFx('#ffe9a0', () => X.slash(body(V, .5), A.team, 1.4, 1.1, .28));
     },
     async bite(A, V) { snd('chitter', .8); await chan(A, { cWind: 0, cStrike: 1 }, .1, ease.i); colFx(COL[A.team][0], () => X.slash(body(V, .4), A.team, .9, .2, .22)); },
+    // Black Knight, Rift Shred: the sprint ends on top of the victim and every limb goes to work: the claws and the scythe-limbs cut in rapid alternation (eight cuts, each with its own crescent, sparks and a flinch of the victim), then both blade pairs cross in one wide X
+    async shred(A, V) {
+      const team = A.team, ang = [-.7, 2.3, .9, -1.4, 1.9, .3, -2.1, 1.2]; A.zx = 0;
+      for (let i = 0; i < 8; i++) {
+        const c = chan(A, i % 2 ? { cStrike: 0, cAlt: 1, cWind: 0 } : { cStrike: 1, cAlt: 0, cWind: 0 }, .075, ease.i); snd('slash', .7 + .03 * i);
+        await wait(.04); const q = body(V, .3 + Math.random() * .3); q.x += (Math.random() - .5) * .25; q.z += (Math.random() - .5) * .25;
+        colFx(COL[team][i % 2], () => { X.slash(q, team, .72 + .05 * i, ang[i], .2); X.sparks(q, 4, team, 2.2, .35, .05, { white: true, g: 3 }); }); chan(V, { cHit: .45 + .3 * (i % 2) }, .05, ease.o); await c;
+      }
+      snd('slash', 1.1); await chan(A, { cStrike: 1, cAlt: 1 }, .09, ease.i);
+      colFx(COL[team][0], () => { X.slash(body(V, .6), team, 1.35, -.75, .3); X.slash(body(V, .55), team, 1.35, .75 + PI / 2, .3); X.sparks(body(V, .5), 10, team, 3.5, .5, .06, { white: true, g: 3 }); });
+    },
     async pounce(A, V) { const p0 = A.pos.clone(), t = adj(A, V.pos, .55); snd('dash', .9); await tween(.22, p => { A.pos.x = lerp(p0.x, t.x, p); A.pos.z = lerp(p0.z, t.z, p); A.zx = Math.sin(p * PI) * .55; A.cWind = 1 - p; A.cStrike = p; }, ease.io); A.zx = 0; colFx(COL[A.team][0], () => { X.slash(body(V, .6), A.team, 1.3, -.7, .28); X.slash(body(V, .5), A.team, 1.1, .9, .28); }); },
     async bolt(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .08, ease.i); snd('bolt', .9); const p = tipOf(A); colFx(COL[A.team][1], () => X.flash(p, A.team, .8, .15)); await bolt(p, body(V, .55), A.team, .16, .07); },
     async beam(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); snd('beam', 1); const p = tipOf(A), q = body(V, .55); colFx(COL[A.team][0], () => { X.beam(p, q, A.team, .45, .12); X.arcs(p, q, A.team, .4); }); await wait(.16); },
@@ -297,7 +308,7 @@
     colFx(col, () => X.lock(V.pos, team, D.antic + D.dash + .2));
     await chan(A, { cReady: 1, glowK: .7 }, D.antic * .45, EZ.anticip);
     await Promise.all([chan(A, { cWind: 1, glowK: 1.3 }, D.antic * .55, ease.io), chan(V, { cReady: .5 }, D.antic * .5)]);
-    const strikeIn = cueP ? await cueP : 0;                       // seconds from the cue to the strike beat of the line (0 = no voice for this piece)
+    const strikeIn = cueP ? await Promise.race([cueP, new Promise(r => setTimeout(() => r(0), 2500))]).catch(() => 0) : 0;                       // seconds from the cue to the strike beat of the line (0 = no voice for this piece)
     const tH0 = performance.now(); for (let i = 0; i < 90 && strikeIn - sinceCue() > (PRE[D.kind] || 1.5 / (S.ts || 1)) + .05; i++) await wait(.04); const heldS = (performance.now() - tH0) / 1000;   // hold the wind-up (glow breathing, camera pushed in) until the dash + strike (PRE: how long that took last time, 1.5 s the first time) will land on the last word
     // DASH_STRIKE
     phase(1); const tDash = performance.now(); const dist = A.pos.distanceTo(V.pos);
@@ -306,7 +317,7 @@
       await go(A, stand, D.dash, EZ.dash, (p, raw) => { g.rotation.x = lean * Math.min(1, raw * 6); smear(A, from, 1 - p * .3); if (pool() && p > .1) { _a.set(A.pos.x, A.ch.hSq * .45, A.pos.z); pool().emit(_a, EMO[team]); } if (D.kind === 'snare') orbAt(A); });
       fadeSmear(A, from); face(A, V.pos); if (D.kind !== 'swarm') { g.rotation.x = 0; g.rotation.order = 'XYZ'; }
     }
-    await STRIKE[D.kind](A, V);
+    try { await STRIKE[D.kind](A, V); } catch (e) { console.error('[cosmos] strike failed, finishing anyway', e); }      // a failed strike must not stall the sequence: the hit, the dissolve and the settle still run
     PRE[D.kind] = (performance.now() - tDash) / 1000; TOT[D.kind] = sinceCue() - heldS;   // TOT: cue -> hit without any hold; a line shorter than that is delayed next time so its last word lands on the hit
     { const left = strikeIn - sinceCue(); if (left > .05 && left < 2.6) await wait(left * (S.ts || 1)); }   // (the strike was a touch early: top up so the last word lands ON the hit)
     // HIT_STOP: the freeze frame on contact
@@ -350,7 +361,7 @@
   // the victim: snaps back (cHit), slides, tilts, then dissolves in noise with motes rising; removed when gone
   const DUST = { white: { n: 9, cols: ['#ffffff', COL.white[0], COL.white[1]], spread: 2.4, up: .9, life: 1.4, size: .075, g: -.25, r: .3 }, black: { n: 9, cols: ['#ffffff', COL.black[0], COL.black[1]], spread: 2.4, up: .9, life: 1.4, size: .075, g: -.25, r: .3 } };
   async function finisher(V, A, dur) {
-    if (!V || V.dead) return; const kind = beat(A).kind, heavy = kind === 'rocket' || kind === 'swarm' || kind === 'rift' || kind === 'ribbon', crush = kind === 'crush' || kind === 'snare', dark = kind === 'swarm' || kind === 'rift'; const d = _b.copy(V.pos).sub(A.pos).setY(0); if (d.lengthSq() < 1e-6) d.set(0, 0, 1); d.normalize(); const dx = d.x, dz = d.z, p0x = V.pos.x, p0z = V.pos.z, team = V.team, H = V.ch.hSq, rid = S.runId;
+    if (!V || V.dead) return; const kind = beat(A).kind, heavy = kind === 'rocket' || kind === 'swarm' || kind === 'rift' || kind === 'ribbon' || kind === 'shred', crush = kind === 'crush' || kind === 'snare', dark = kind === 'swarm' || kind === 'rift' || kind === 'shred'; const d = _b.copy(V.pos).sub(A.pos).setY(0); if (d.lengthSq() < 1e-6) d.set(0, 0, 1); d.normalize(); const dx = d.x, dz = d.z, p0x = V.pos.x, p0z = V.pos.z, team = V.team, H = V.ch.hSq, rid = S.runId;
     snd('dissolve', .9, .05); let last = -1; const ST = { n: 0 }; shock(V, team);
     if (kind === 'orbs') {      // the black hole swallows what is left of the victim and closes with a pulse; dark dust falls back
       const hole = FXO.hole, g = V.ch.group, s0 = hole ? hole.scale.x : .4, q = body(V, .55); colFx(COL[A.team][1], () => { X.flash(q, A.team, 1.4, .3, true); X.sparks(q, 18, A.team, 3, .8, .06, { g: 1 }); }); VG.SFX.dust(q, { n: 10, size: .5, life: 1.4, spread: .7, up: .2, col: '#1d0d2b' });
@@ -358,6 +369,7 @@
       if (hole) hole.visible = false; if (rid === S.runId && !V.dead) X.removeActor(V); return;
     }
     if (kind === 'ribbon') { const q = body(V, .55); colFx(COL[A.team][0], () => X.sparks(q, 30, A.team, 5, 1.1, .14, { g: 2 })); colFx('#ffe9a0', () => X.sparks(q, 14, A.team, 3.5, 1.0, .12, { g: 1.5, white: false })); if (pool()) { pool().emit(q, BURST[A.team]); pool().emit(q, BURST[A.team]); } }
+    if (kind === 'shred') { const q = body(V, .5); colFx(COL[A.team][0], () => { for (let i = 0; i < 5; i++) X.slash(body(V, .25 + i * .1), A.team, .9 + .1 * i, i * 1.26 - .6, .35); X.sparks(q, 30, A.team, 5, 1, .08, { white: true, g: 4 }); }); VG.SFX.dust(q, { n: 8, size: .5, life: 1, spread: .5, up: .3, col: '#1d0d2b' }); }
     if (kind === 'swarm') { const q = body(V, .5); colFx(COL[A.team][0], () => X.sparks(q, 26, A.team, 4.5, .9, .1, { g: 5 })); VG.SFX.dust(q, { n: 10, size: .5, life: 1, spread: .5, up: .3, col: '#1d0d2b' }); }
     if (crush) {      // the crushed ball implodes: the shell collapses with it, the victim shrinks to nothing and sheds motes, then it is gone
       const g = V.ch.group, s0 = g ? g.scale.x : .3, ball = FXO.ball, c0 = COL[A.team][0], r0 = kind === 'snare' ? H * .64 : H * .32; let l2 = -1;
