@@ -591,7 +591,8 @@
     idle: { syL: [.05, 0, 0], syR: [.05, 0, 0], szL: [.08, 0, 0], szR: [.08, 0, 0], swL: [.1, 0, 0], swR: [.1, 0, 0], tL: [-.35, 0, 0], tR: [-.35, 0, 0], kL: [.25, 0, 0], kR: [.25, 0, 0], aL: [.1, 0, 0], aR: [.1, 0, 0] },
     ready: { syL: [.22, 0, -.15], syR: [.22, 0, .15], szL: [.22, 0, 0], szR: [.22, 0, 0], swL: [.28, 0, 0], swR: [.28, 0, 0] },
     wind: { syL: [-.22, 0, -.22], syR: [-.22, 0, .22], szL: [-.2, 0, 0], szR: [-.2, 0, 0], swL: [-.3, 0, 0], swR: [-.3, 0, 0] },
-    strike: { syL: [.55, 0, .08], syR: [.55, 0, -.08], szL: [.45, 0, 0], szR: [.45, 0, 0], swL: [.5, 0, 0], swR: [.5, 0, 0] }
+    strike: { syL: [.55, 0, .08], syR: [.55, 0, -.08], szL: [.45, 0, 0], szR: [.45, 0, 0], swL: [.5, 0, 0], swR: [.5, 0, 0] },
+    alt: { syL: [-.1, 0, -.25], syR: [.6, 0, .2], szL: [-.1, 0, 0], szR: [.5, 0, 0], swL: [-.15, 0, 0], swR: [.55, 0, 0] }      // the shred alternates the sides: with the left claw, the right scythe-limb cuts and the left one cocks back
   },
   /* the sculpt already stands in the sheet's stance (upright torso, digitigrade legs, arms hanging with the claws forward): the procedural idle (torso pitched forward, thighs and knees folded) would apply the lean twice */
   glbPoses: { idle: { spine: [.03, 0, 0], chest: [.025, 0, 0], neck: [0, 0, 0], head: [.02, 0, 0], tL: [-.05, 0, 0], tR: [-.05, 0, 0], kL: [.05, 0, 0], kR: [.05, 0, 0], aL: [.02, 0, 0], aR: [.02, 0, 0], uL: [-.06, 0, .1], uR: [-.06, 0, -.1], fL: [-.25, 0, 0], fR: [-.25, 0, 0] } },
@@ -622,7 +623,7 @@
     const u = k.u, P = k.P; k.bone(name, parent, x, y, z, rx, 0, 0);
     k.g(name, G.cone(u(r), u(len), 8), col, 2.2, [0, -u(len) / 2, 0], [PI, 0, 0]); k.g(name, G.cone(u(r * .5), u(len * .62), 6), P.core, 3.4, [0, -u(len) * .31, 0], [PI, 0, 0]); k.g(name, G.cone(u(r * 1.5), u(len * .3), 8), col, 1.4, [0, -u(len) * .15, 0], [PI, 0, 0]);
   }
-  const ROOK_FLY = { cast: { uL: [-1.5, 0, .1], uR: [-1.5, 0, -.1], fL: [-.12, 0, 0], fR: [-.12, 0, 0], chest: [.12, 0, 0], head: [-.12, 0, 0], tL: [.3, 0, 0], tR: [.42, 0, 0], kL: [.55, 0, 0], kR: [.7, 0, 0] } };   // both open palms thrust forward, legs trailing
+  const ROOK_FLY = { cast: { uL: [-1.5, 0, .1], uR: [-1.5, 0, -.1], fL: [-.12, 0, 0], fR: [-.12, 0, 0], chest: [.12, 0, 0], head: [-.12, 0, 0], tL: [.3, 0, 0], tR: [.3, 0, 0], kL: [.5, 0, 0], kR: [.5, 0, 0] } };   // both open palms thrust forward, legs trailing together (the same on both sides: no kick)
 
   // Kings (both): the scepter aims at the victim on cast (right arm out, wR swings the staff from hanging to pointing along the arm) and both hands close on the squeeze (strike): the King bends over the crush
   const KING_PO = {
@@ -639,7 +640,7 @@
       arm.forEach(b => { const a = idle[b] || [0, 0, 0], d = T0[p][b] || [0, 0, 0]; out[p][b] = [a[0] + d[0] - rest[b][0], a[1] + d[1] - rest[b][1], a[2] + d[2] - rest[b][2]]; }); });
     return out;
   };
-  ARCH['white:rook'] = { H: 1.45, style: 'brawler', loco: 'stomp', rimS: .45, specS: 0, inkS: 1, tint: [.86, .95, 1.02], suitCol: '#33485f', poses: ROOK_FLY, flames: ['flmBL', 'flmBR', 'flmDL', 'flmDR'], keep: ['flmBL', 'flmBR', 'flmDL', 'flmDR', 'ringS0', 'ringS1', 'ringW', 'ringF0', 'ringF1', 'ringK0', 'ringK1'], build(k) {
+  ARCH['white:rook'] = { H: 1.45, style: 'brawler', loco: 'stomp', legsLock: true, rimS: .45, specS: 0, inkS: 1, tint: [.86, .95, 1.02], suitCol: '#33485f', poses: ROOK_FLY, flames: ['flmBL', 'flmBR', 'flmDL', 'flmDR'], keep: ['flmBL', 'flmBR', 'flmDL', 'flmDR', 'ringS0', 'ringS1', 'ringW', 'ringF0', 'ringF1', 'ringK0', 'ringK1'], build(k) {
     const u = k.u, P = k.P, o = { leg: .5235, th: .2414, sh: .2103, hipW: .138, shW: .141, shY: .145, ua: .152, fa: .2, sp: .083, ch: .083, nk: .186, hd: .03 };      // fitted to the sheet (H 1.45 with the head spikes): hip joint .73, knee .38, ankle .075, chest 1.0, shoulder (.205, 1.21), elbow .99, wrist .70
     humanoid(k, o);
     ['L', 'R'].forEach(S => { const s = S === 'L' ? 1 : -1; k.by['u' + S].rotation.set(0, 0, s * .22); k.by['f' + S].rotation.set(0, 0, s * .1); });      // the sculpt's arms hang a little away from the body: that is the REST pose legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .075, tr1: .065, kr: .055, sr0: .065, sr1: .06, footL: .16, footW: .09, thighCol: P.ivS, kneeCol: P.suitD });
@@ -730,7 +731,7 @@
     strike: { chest: [.4, 0, 0], head: [.35, 0, 0], jawL: [0, -.35, 0], jawR: [0, .35, 0] }, cast: { head: [-.4, 0, 0] }, alt: {}, hit: { chest: [-.4, 0, .2], head: [-.4, 0, 0] }
   } };
   /* BLACK ROOK · Singularity Juggernaut: an obsidian exo-mech with a micro black hole in its chest (accretion ring), exhaust vents, hydraulic fists */
-  ARCH['black:rook'] = { H: 1.5, style: 'brawler', loco: 'stomp', poses: ROOK_FLY, flames: ['flmBL', 'flmBR', 'flmDL', 'flmDR'], keep: ['flmBL', 'flmBR', 'flmDL', 'flmDR', 'ringCore'], build(k) {
+  ARCH['black:rook'] = { H: 1.5, style: 'brawler', loco: 'stomp', legsLock: true, poses: ROOK_FLY, flames: ['flmBL', 'flmBR', 'flmDL', 'flmDR'], keep: ['flmBL', 'flmBR', 'flmDL', 'flmDR', 'ringCore'], build(k) {
     const u = k.u, P = k.P, o = { leg: .52, th: .2267, sh: .2133, hipW: .113, shW: .173, shY: .153, ua: .175, fa: .1887, sp: .08, ch: .08, nk: .187, hd: .03 };      // fitted to the sheet (H 1.5 with the vents): hip joint .75, knee .41, ankle .09, chest 1.02, shoulder (.26, 1.25), elbow (.34, 1.0), wrist (.38, .72)
     humanoid(k, o);
     ['L', 'R'].forEach(S => { const s = S === 'L' ? 1 : -1; k.by['u' + S].rotation.set(0, 0, s * .31); k.by['f' + S].rotation.set(0, 0, -s * .17); });      // the gauntlets hang away from the body: that is the REST pose legs(k, { leg: o.leg, th: o.th, sh: o.sh, tr0: .07, tr1: .06, kr: .055, sr0: .07, sr1: .065, footL: .17, footW: .1, kneeCol: P.suit });
@@ -1084,18 +1085,18 @@
         let lift = 0;
         if (A.loco === 'skitter') { tp.mite.forEach(L => { const s = Math.sin(g * 1.6 + L.ph); bones[L.a].rotation.y += s * .45 * sp * L.s; bones[L.a].rotation.z += Math.max(0, Math.cos(g * 1.6 + L.ph)) * .35 * sp * L.s; }); lift = Math.abs(Math.sin(g * 3.2)) * .012 * H * sp + br * .004 * H; }
         else if (I.tL >= 0) {
-          const walkK = hover ? .25 : (A.loco === 'prowl' ? 1.2 : A.loco === 'stomp' ? .7 : 1), sw = Math.sin(g), sw2 = Math.sin(g + PI);
-          if (hover) {      // levitating: the gait phase must not reach the lower body. The legs hang together and trail a little behind the glide (a speed-driven lean, no left/right alternation), with a slow shared drift so they still feel weightless.
+          const lockL = hover || A.legsLock, walkK = hover ? .25 : (A.loco === 'prowl' ? 1.2 : A.loco === 'stomp' ? .7 : 1), sw = Math.sin(g), sw2 = Math.sin(g + PI);
+          if (lockL) {      // levitating (or a thruster flier, legsLock): the gait phase must not reach the lower body. The legs hang together and trail a little behind the glide (a speed-driven lean, no left/right alternation), with a slow shared drift so they still feel weightless.
             const trail = Math.min(1, sp) * .14, drift = Math.sin(t * .9 + st.ph) * .025;
             bones[I.tL].rotation.x += trail + drift; bones[I.tR].rotation.x += trail + drift * .8; bones[I.kL].rotation.x += trail * .45; bones[I.kR].rotation.x += trail * .45;
           } else {
           bones[I.tL].rotation.x += -sw * .55 * sp * walkK; bones[I.tR].rotation.x += -sw2 * .55 * sp * walkK; bones[I.kL].rotation.x += Math.max(0, Math.sin(g + 1.3)) * .9 * sp * walkK; bones[I.kR].rotation.x += Math.max(0, Math.sin(g + 1.3 + PI)) * .9 * sp * walkK;
           }
-          const armK = (1 - act) * sp * (hover ? .2 : .45); if (I.uL >= 0) { bones[I.uL].rotation.x += sw * armK; bones[I.uR].rotation.x += sw2 * armK; }
-          lift = hover ? 0 : (Math.abs(Math.cos(g)) - .6) * .025 * H * sp * walkK;
-          bones[I.spine].rotation.x += .1 * sp * (A.loco === 'prowl' ? 2 : 1); bones[I.chest].rotation.x += br * .025; bones[I.chest].rotation.y += -sw * .08 * sp * (hover ? .2 : 1);
+          const armK = (1 - act) * sp * (lockL ? .2 : .45); if (I.uL >= 0) { bones[I.uL].rotation.x += sw * armK; bones[I.uR].rotation.x += sw2 * armK; }
+          lift = lockL ? 0 : (Math.abs(Math.cos(g)) - .6) * .025 * H * sp * walkK;
+          bones[I.spine].rotation.x += .1 * sp * (A.loco === 'prowl' ? 2 : 1); bones[I.chest].rotation.x += br * .025; bones[I.chest].rotation.y += -sw * .08 * sp * (lockL ? .2 : 1);
           if (I.head >= 0) { bones[I.head].rotation.y += clamp(a.gazeYaw || 0, -.7, .7) * .55 * (1 - act); bones[I.head].rotation.x += br * .02; }
-          if (A.loco === 'stomp') bones[I.chest].rotation.z += Math.sin(g) * .05 * sp;
+          if (A.loco === 'stomp' && !A.legsLock) bones[I.chest].rotation.z += Math.sin(g) * .05 * sp;
         }
         if (tp.lim) for (let q = 0; q < tp.lim.length; q++) { const L = tp.lim[q], b = bones[L.i], o = L.i * 3; b.rotation.set(clamp(b.rotation.x, rest[o] + L.r[0][0], rest[o] + L.r[0][1]), clamp(b.rotation.y, rest[o + 1] + L.r[1][0], rest[o + 1] + L.r[1][1]), clamp(b.rotation.z, rest[o + 2] + L.r[2][0], rest[o + 2] + L.r[2][1])); }
         const crouch = (_w[1] * .03 + _w[2] * .045 + _w[3] * .02) * H * (A.loco === 'prowl' || A.loco === 'leap' ? 1.6 : 1);
