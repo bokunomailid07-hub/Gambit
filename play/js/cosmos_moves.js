@@ -9,7 +9,7 @@
    Callouts never block: the badge is shown on impact and fades on its own timer while the sequence continues. */
 (function () {
   const VG = window.VG, X = VG.S3, S = X.S, T = X.T, v3 = X.v3, { tween, wait, ease, lerp } = X, orb = X.orb, RT = VG.ThemeRuntime;
-  const phase = VG.SEQ._phase, face = VG.SEQ._face, PI = Math.PI;
+  const phase = VG.SEQ._phase, face = VG.SEQ._face, PI = Math.PI, TAU = Math.PI * 2;
   const AC = () => VG.audioC || null, snd = (n, g, d) => { const a = AC(); if (a) a.sfx(n, g, d); };
   const COL = { white: ['#1a6bff', '#5aa2ff'], black: ['#ff1a53', '#e6004c'] };   // Astral Symbionts: deep sapphire blue (cores read through bolt / flash white); Abyssal Parasites: crimson-red magenta
 
@@ -53,8 +53,8 @@
   const colFx = (c, fn) => { const o = S.fxCol; S.fxCol = c; try { return fn(); } finally { S.fxCol = o; } };
   const body = (V, f = .56) => V.pos.clone().add(v3(0, V.ch.hSq * f, 0));
   const adj = (A, P, back) => { const d = P.clone().sub(A.pos).setY(0), L = d.length(); return L < 1e-4 ? A.pos.clone() : A.pos.clone().addScaledVector(d.normalize(), Math.max(0, L - back)); };
-  const CH = ['cReady', 'cWind', 'cStrike', 'cCast', 'cHit', 'cAlt', 'glowK', 'hover', 'cOrb', 'orbSwirl', 'cThr'];
-  const reset = A => { CH.forEach(k => { A[k] = 0; }); A.zx = 0; if (FXO.ball) FXO.ball.visible = false; if (FXO.rift) FXO.rift.visible = false; if (FXO.ribbon) FXO.ribbon.visible = false; if (A.ch && A.ch.group) { A.ch.group.rotation.order = 'XYZ'; A.ch.group.rotation.set(0, 0, 0); } };
+  const CH = ['cReady', 'cWind', 'cStrike', 'cCast', 'cHit', 'cAlt', 'glowK', 'hover', 'cOrb', 'orbSwirl', 'orbRad', 'cThr'];
+  const reset = A => { CH.forEach(k => { A[k] = 0; }); A.zx = 0; if (FXO.ball) FXO.ball.visible = false; if (FXO.hole) FXO.hole.visible = false; if (FXO.rift) FXO.rift.visible = false; if (FXO.ribbon) FXO.ribbon.visible = false; if (A.ch && A.ch.group) { A.ch.group.rotation.order = 'XYZ'; A.ch.group.rotation.set(0, 0, 0); } };
   // tween several actor channels from their current values to targets (keys resolved once, nothing allocated per frame)
   function chan(A, tgt, dur, e) { const ks = Object.keys(tgt), f = ks.map(k => A[k] || 0), to = ks.map(k => tgt[k]); return tween(dur, p => { for (let i = 0; i < ks.length; i++) A[ks[i]] = f[i] + (to[i] - f[i]) * p; }, e || ease.io); }
   function go(A, B, dur, e, tick) { const x0 = A.pos.x, z0 = A.pos.z, x1 = B.x, z1 = B.z; return tween(dur, (p, raw) => { A.pos.x = x0 + (x1 - x0) * p; A.pos.z = z0 + (z1 - z0) * p; if (tick) tick(p, raw); }, e || ease.io); }
@@ -69,7 +69,7 @@
   const pool = () => RT && RT.fx.sparkle;
 
   /* ================================ smear ribbon + callout badge (made once per mount) ================================ */
-  const FXO = { smear: null, ball: null, rift: null, ribbon: null, call: null, callT: 0, callIdx: {} };
+  const FXO = { smear: null, ball: null, hole: null, rift: null, ribbon: null, call: null, callT: 0, callIdx: {} };
   function mount(ctx, c) {
     const cv = document.createElement('canvas'); cv.width = 128; cv.height = 16; const x = cv.getContext('2d'), g = x.createLinearGradient(0, 0, 128, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.75, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,1)'); x.fillStyle = g; x.fillRect(0, 0, 128, 16);
     const tex = new T.CanvasTexture(cv);
@@ -78,12 +78,18 @@
     // the King's crush: one energy shell (a soft additive sphere with a wire lattice) that wraps the victim while it is squeezed; made once, recoloured per team
     const bg = new T.IcosahedronGeometry(1, 2), bm = new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false }), bw = new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, wireframe: true });
     const ball = new T.Mesh(bg, bm); ball.add(new T.Mesh(bg, bw)); ball.userData.wire = bw; ball.visible = false; ball.frustumCulled = false; ball.renderOrder = 8; ctx.scene.add(ball); c.own(ball); FXO.ball = ball;
+    // the Black Bishop's black hole: an opaque black sphere, a billboarded additive spiral disc and a thin photon ring; one group, made once, scaled / recoloured by holeFx()
+    const sc = document.createElement('canvas'); sc.width = sc.height = 256; const sx = sc.getContext('2d'); sx.translate(128, 128); sx.lineCap = 'round';
+    for (let arm = 0; arm < 6; arm++) { sx.beginPath(); for (let i = 0; i <= 90; i++) { const t = i / 90, r = 30 + t * 96, an = arm * TAU / 6 + t * 3.4; i ? sx.lineTo(Math.cos(an) * r, Math.sin(an) * r) : sx.moveTo(Math.cos(an) * r, Math.sin(an) * r); } sx.strokeStyle = 'rgba(255,255,255,.5)'; sx.lineWidth = 5 + arm % 2 * 3; sx.stroke(); }
+    sx.setTransform(1, 0, 0, 1, 0, 0); sx.globalCompositeOperation = 'destination-in'; const sg = sx.createRadialGradient(128, 128, 36, 128, 128, 128); sg.addColorStop(0, 'rgba(0,0,0,1)'); sg.addColorStop(.55, 'rgba(0,0,0,.8)'); sg.addColorStop(1, 'rgba(0,0,0,0)'); sx.fillStyle = sg; sx.fillRect(0, 0, 256, 256);
+    const hole = new T.Group(), hCore = new T.Mesh(new T.SphereGeometry(1, 24, 16), new T.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 1 })), hSpin = new T.Mesh(new T.PlaneGeometry(4.6, 4.6), new T.MeshBasicMaterial({ map: new T.CanvasTexture(sc), color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide })), hRing = new T.Mesh(new T.TorusGeometry(1.14, .05, 8, 64), new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false }));
+    hCore.renderOrder = 8; hSpin.renderOrder = 9; hRing.renderOrder = 9; hole.add(hCore, hSpin, hRing); hole.userData = { core: hCore, spin: hSpin, ring: hRing }; hole.visible = false; hole.frustumCulled = false; ctx.scene.add(hole); c.own(hole); FXO.hole = hole;
     // the Black Queen's dimensional rift: one tall additive gash (a vertical gradient strip, bright core), opened and closed by riftCleave(); the White Queen's solar ribbon: one additive arc swept through the victim
     const rc = document.createElement('canvas'); rc.width = 64; rc.height = 8; const rx = rc.getContext('2d'), rg = rx.createLinearGradient(0, 0, 64, 0); rg.addColorStop(0, 'rgba(255,255,255,0)'); rg.addColorStop(.38, 'rgba(255,255,255,.35)'); rg.addColorStop(.5, 'rgba(255,255,255,1)'); rg.addColorStop(.62, 'rgba(255,255,255,.35)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); rx.fillStyle = rg; rx.fillRect(0, 0, 64, 8);
     const rift = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: new T.CanvasTexture(rc), color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide })); rift.visible = false; rift.frustumCulled = false; rift.renderOrder = 8; ctx.scene.add(rift); c.own(rift); FXO.rift = rift;
     const rib = new T.Mesh(new T.TorusGeometry(1, .05, 6, 56, PI * 1.15), new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false })); rib.visible = false; rib.frustumCulled = false; rib.renderOrder = 8; ctx.scene.add(rib); c.own(rib); FXO.ribbon = rib;
     const host = document.getElementById('stageBox') || document.body, el = document.createElement('div'); el.className = 'cx-call'; el.setAttribute('aria-live', 'polite'); host.appendChild(el); FXO.call = el;
-    c.restore(() => { el.remove(); FXO.call = null; FXO.smear = null; FXO.ball = null; FXO.rift = null; FXO.ribbon = null; clearTimeout(FXO.callT); });
+    c.restore(() => { el.remove(); FXO.call = null; FXO.smear = null; FXO.ball = null; FXO.hole = null; FXO.rift = null; FXO.ribbon = null; clearTimeout(FXO.callT); });
   }
   function smear(A, from, k) {
     const m = FXO.smear; if (!m) return; const dx = A.pos.x - from.x, dz = A.pos.z - from.z, L = Math.hypot(dx, dz); if (L < .05 || k <= 0) { m.visible = false; return; }
@@ -181,27 +187,35 @@
     async bolt(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .08, ease.i); snd('bolt', .9); const p = tipOf(A); colFx(COL[A.team][1], () => X.flash(p, A.team, .8, .15)); await bolt(p, body(V, .55), A.team, .16, .07); },
     async beam(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); snd('beam', 1); const p = tipOf(A), q = body(V, .55); colFx(COL[A.team][0], () => { X.beam(p, q, A.team, .45, .12); X.arcs(p, q, A.team, .4); }); await wait(.16); },
     async tendril(A, V) { await chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); snd('beam', .9); const q = body(V, .55); const L = A.ch.anchor('chest'); colFx(COL[A.team][1], () => X.arcs(L, q, A.team, .5)); colFx(COL[A.team][0], () => X.beam(tipOf(A), q, A.team, .4, .08)); await wait(.18); },
-    // the Black Bishop's two void orbs break orbit, arc out to either side of the victim and converge on it; the strike resolves on contact, then the orbs drift home
+    // BISHOPS: one hand points and the orbs leave their orbit, fly to the victim and revolve around it (cOrb flies them out, orbSwirl whirls them about the point orbReach / orbY, orbRad is the circle's radius).
+    // The two factions then part ways: the White Bishop's four spore-prisms close in and the victim is ground to fine dust (finisher 'vortex'); the Black Bishop's two void orbs open a black hole on the
+    // victim and pull it in on a tightening spiral (finisher 'orbs' collapses the hole).
     async orbs(A, V) {
-      const q = body(V, .55); A.orbReach = Math.max(.6, A.pos.distanceTo(V.pos) - .1); A.orbY = q.y; snd('charge', .6);
-      await chan(A, { cWind: 0, cStrike: 1 }, .14, ease.i); snd('beam', .9);
-      colFx(COL[A.team][1], () => X.flash(A.ch.anchor('chest'), A.team, .7, .15));
-      await chan(A, { cOrb: 1 }, .34, ease.i);
-      colFx(COL[A.team][0], () => { X.arcs(A.ch.anchor('chest'), q, A.team, .35); X.scorch(V.pos, A.team, .7, 1.0); });
-      chan(A, { cOrb: 0 }, .9, ease.io);
+      const team = A.team, q = body(V, .55), cx = V.pos.x, cz = V.pos.z, r0 = .66, y0 = V.yaw || 0, g = V.ch.group, H = V.ch.hSq; A.orbReach = Math.max(.6, A.pos.distanceTo(V.pos)); A.orbY = q.y; A.orbRad = r0; snd('charge', .6);
+      await chan(A, { cWind: 0, cCast: 1 }, .22, ease.o); snd('beam', .8); colFx(COL[team][1], () => X.flash(A.ch.anchor('hand'), team, .6, .14));
+      await Promise.all([chan(A, { cOrb: 1, orbSwirl: 1 }, .55, ease.io), chan(V, { cReady: .6 }, .4)]);      // the orbs circle the victim
+      snd('chrono', .9); const hole = FXO.hole; _c.copy(q); let lastR = -1;
+      colFx(COL[team][1], () => { X.flash(_c, team, 1.0, .25); X.ring(_c, team, 1.2, .1, .5, .07); });
+      if (hole) { hole.visible = true; hole.position.copy(_c); hole.userData.core.material.opacity = 1; hole.userData.spin.material.color.set(COL[team][0]).multiplyScalar(2.6); hole.userData.ring.material.color.set(COL[team][1]).multiplyScalar(2.4); }
+      const hFx = (e, f) => { if (!hole) return; holeAt(hole, cx, q.y, cz); hole.scale.setScalar(Math.max(.001, f)); hole.userData.spin.material.opacity = .85 * Math.min(1, e * 3); hole.userData.ring.material.opacity = .9 * Math.min(1, e * 3); hole.userData.spin.rotation.z -= .09; };
+      // the hole grows behind the victim while it is dragged round and in
+      await tween(1.25, (p, raw) => {
+        const e = ease.io(p), r = .62 * (1 - .93 * e), th = e * PI * 3.4; A.orbRad = r0 * (1 - .8 * e); hFx(Math.min(1, p * 1.6), .1 + .38 * ease.o(Math.min(1, p * 1.4)));
+        V.pos.x = cx + Math.cos(th) * r * (1 - e); V.pos.z = cz + Math.sin(th) * r * (1 - e); V.zx = .18 * Math.sin(Math.min(1, p * 1.5) * PI * .5); V.yaw = y0 + e * PI * 8; V.yawT = V.yaw; V.cHit = .6 * e; if (g) g.scale.setScalar(1 - .88 * e * e);
+        const k = Math.floor(raw * 8); if (k !== lastR) { lastR = k; _a.set(V.pos.x, q.y, V.pos.z); colFx(COL[team][k % 2], () => X.ring(_c, team, 1.0 - .8 * e, .05, .3, .05)); if (pool()) pool().emit(_a, EMO[team]); }
+      }, ease.lin);
+      if (g) g.scale.setScalar(.12); V.pos.x = cx; V.pos.z = cz;
     },
-    // the White Bishop's four spore-prisms break orbit, converge in mid-air into one whirling singularity and pull the victim in on a tightening spiral (Uzumaki); the strike resolves when it reaches the core
     async vortex(A, V) {
-      const dx = V.pos.x - A.pos.x, dz = V.pos.z - A.pos.z, d = Math.hypot(dx, dz) || 1, gz = Math.max(.9, d * .6), gx = A.pos.x + dx / d * gz, gzz = A.pos.z + dz / d * gz, q = body(V, .55), team = A.team;
-      A.orbReach = gz; A.orbY = q.y; snd('charge', .7); await chan(A, { cWind: 0, cCast: 1 }, .16, ease.i);
-      await chan(A, { cOrb: 1 }, .42, ease.io); snd('chrono', .9); _c.set(gx, q.y, gzz);
-      colFx(COL[team][1], () => { X.flash(_c, team, 1.1, .3); X.ring(_c, team, 1.4, .1, .6, .08); });
-      const sw = chan(A, { orbSwirl: 1 }, .3, ease.o), r0 = Math.hypot(V.pos.x - gx, V.pos.z - gzz), th0 = Math.atan2(V.pos.z - gzz, V.pos.x - gx), y0 = V.yaw || 0; let lastR = -1;
-      await tween(.95, (p, raw) => {
-        const e = ease.io(p), r = r0 * (1 - .96 * e), th = th0 + e * PI * 3.6; V.pos.x = gx + Math.cos(th) * r; V.pos.z = gzz + Math.sin(th) * r; V.zx = .28 * e; V.yaw = y0 + e * PI * 7; V.yawT = V.yaw; if (V.ch.group) V.ch.group.scale.setScalar(1 - .45 * e);
-        const k = Math.floor(raw * 6); if (k !== lastR) { lastR = k; colFx(COL[team][k % 2], () => X.ring(_c, team, 1.1 - .8 * e, .05, .32, .05)); if (pool()) { pool().emit(_c, EMO[team]); } }
-      }, ease.lin); await sw;
-      V.zx = .28; chan(A, { cOrb: 0, orbSwirl: 0 }, 1.0, ease.io);
+      const team = A.team, q = body(V, .55), r0 = .62, H = V.ch.hSq, y0 = V.yaw || 0; A.orbReach = Math.max(.6, A.pos.distanceTo(V.pos)); A.orbY = q.y; A.orbRad = r0; snd('charge', .7);
+      await chan(A, { cWind: 0, cCast: 1 }, .22, ease.o); snd('chrono', .8);
+      await Promise.all([chan(A, { cOrb: 1, orbSwirl: 1 }, .55, ease.io), chan(V, { cReady: .5 }, .4)]);      // the four prisms circle the victim
+      colFx(COL[team][1], () => { X.flash(q, team, .8, .22); X.ring(V.pos, team, 1.3, .1, .6, .08); }); let lastR = -1;
+      // they tighten and speed up; the victim is held in the air, trembling, as its surface starts to crack with light
+      await tween(1.1, (p, raw) => {
+        const e = ease.io(p); A.orbRad = r0 * (1 - .7 * e); V.zx = .22 * Math.sin(Math.min(1, p * 1.4) * PI * .5); V.cHit = .55 * e; V.yaw = y0 + Math.sin(raw * 38) * .05 * e; V.yawT = V.yaw; if (V.ch.dissolve && p > .55) V.ch.dissolve((p - .55) / .45 * .22, AFT[V.team].base);
+        const k = Math.floor(raw * 8); if (k !== lastR) { lastR = k; _c.set(V.pos.x, q.y, V.pos.z); colFx(COL[team][k % 2], () => X.ring(_c, team, 1.0 - .7 * e, .05, .3, .05)); if (pool()) pool().emit(_c, EMO[team]); }
+      }, ease.lin);
     },
     // Rooks, "Iron Man" kill: boots and back vents ignite and lift the body, it pitches forward and flies at the target along an angled line with both open palms thrust ahead, then both palms fire
     // faction-coloured heat rays into the victim (the impact / dissolve that follows scatters it as dust). playCap then calls rocketLand() to bring the attacker down on the victim's square.
@@ -256,6 +270,8 @@
   };
 
   // the rift: a tall gash (vertical strip, tilted) at the victim, opened in .18 s, held while the victim is swallowed, then closed. One mesh, no allocation per frame.
+  // the black hole sits just BEHIND the victim (along the camera ray) and faces the camera, so the victim stays visible while it is dragged into it
+  function holeAt(h, x, y, z) { _b.set(x, y, z).sub(X.camera.position).normalize(); h.position.set(x + _b.x * .55, y + _b.y * .55, z + _b.z * .55); h.quaternion.copy(X.camera.quaternion); }
   function riftCleave(V, A, dur) {
     const m = FXO.rift; if (!m) return; const team = A.team, H = V.ch.hSq, cam = X.camera, x = V.pos.x, z = V.pos.z, tilt = -.55; m.visible = true; m.material.color.set(COL[team][0]).multiplyScalar(2.4);
     snd('chrono', .9); colFx(COL[team][1], () => X.ring(V.pos, team, 1.2, .1, .5, .06));
@@ -286,7 +302,7 @@
     // DASH_STRIKE
     phase(1); const tDash = performance.now(); const dist = A.pos.distanceTo(V.pos);
     if (dist > D.reach + .15) {
-      const stand = adj(A, V.pos, D.reach), from = A.pos.clone(), g = A.ch.group, lean = D.kind === 'swarm' ? .5 : .38, blink = D.travel === 'dash' || D.travel === 'sprint' && A.type === 'knight'; snd('dash', 1); g.rotation.order = 'YXZ'; if (blink) flashAt(A, .5);
+      const stand = adj(A, V.pos, D.reach), from = A.pos.clone(), g = A.ch.group, lean = D.kind === 'swarm' ? .5 : (D.travel === 'hover' || D.travel === 'glide') ? .05 : .38, blink = D.travel === 'dash' || D.travel === 'sprint' && A.type === 'knight'; snd('dash', 1); g.rotation.order = 'YXZ'; if (blink) flashAt(A, .5);
       await go(A, stand, D.dash, EZ.dash, (p, raw) => { g.rotation.x = lean * Math.min(1, raw * 6); smear(A, from, 1 - p * .3); if (pool() && p > .1) { _a.set(A.pos.x, A.ch.hSq * .45, A.pos.z); pool().emit(_a, EMO[team]); } if (D.kind === 'snare') orbAt(A); });
       fadeSmear(A, from); face(A, V.pos); if (D.kind !== 'swarm') { g.rotation.x = 0; g.rotation.order = 'XYZ'; }
     }
@@ -301,7 +317,7 @@
     // FINISHER_DISSOLVE: the victim reels and dissolves; the attacker settles and takes the square
     phase(3);
     const fall = finisher(V, A, D.diss); if (D.kind === 'rift') riftCleave(V, A, D.diss * .9);
-    await Promise.all([chan(A, { cStrike: 0, cAlt: 0, cWind: 0, cCast: 0, cReady: .4, glowK: .3 }, .45), wait(.3), D.kind === 'swarm' ? backOff(A, V) : null]);
+    await Promise.all([chan(A, { cStrike: 0, cAlt: 0, cWind: 0, cCast: 0, cReady: .4, glowK: .3, cOrb: 0, orbSwirl: 0 }, D.kind === 'orbs' || D.kind === 'vortex' ? .9 : .45), wait(.3), D.kind === 'swarm' ? backOff(A, V) : null]);
     back(); if (D.kind === 'rocket') await rocketLand(A, B); else await travel(A, B, D.travel === 'leap' || D.travel === 'prowl' || D.travel === 'dash' ? 'sprint' : D.travel);
     await chan(A, { cReady: 0, glowK: 0 }, .25); await fall; reset(A);
   }
@@ -324,12 +340,23 @@
     if (!(st.n++ % 3)) VG.SFX.dust(_c, { n: 1, size: .55, life: 2.0, spread: .22, up: .45, col: AFT[team].base });
     if (!(st.n % 5)) colFx(AFT[team].base, () => X.sparks(_c, 2, team, 1.3, .9, .045, { g: -.8 }));
   }
+  // White Bishop aftermath: fine cosmic dust, many tiny pale motes that drift outward and settle slowly (no embers, no wisps)
+  const DUSTA = {}; ['white', 'black'].forEach(t => { DUSTA[t] = { n: 6, cols: ['#ffffff', '#dbe8fb', AFT[t].base, '#9fb4cf'], spread: 1.4, up: .3, life: 2.8, size: .016, g: .1, r: .3, k: 1.2 }; });
+  function dustAt(V, team, H, p, st) {
+    if (!pool()) return; const y = Math.max(.05, H * (1 - p) * (.3 + Math.random() * .7) + .05); _c.set(V.pos.x + (Math.random() - .5) * .4, y, V.pos.z + (Math.random() - .5) * .4); pool().emit(_c, DUSTA[team]);
+    if (!(st.n++ % 2)) VG.SFX.dust(_c, { n: 1, size: .5, life: 2.4, spread: .55, up: .12, col: '#cfdcf0' });
+  }
   function shock(V, team) { colFx(AFT[team].base, () => { X.ring(V.pos, team, .15, 2.0, .9, .05); X.ring(V.pos, team, .1, 1.3, .7, .03, true); X.scorch(V.pos, team, 1.0, 2.2); }); }
   // the victim: snaps back (cHit), slides, tilts, then dissolves in noise with motes rising; removed when gone
   const DUST = { white: { n: 9, cols: ['#ffffff', COL.white[0], COL.white[1]], spread: 2.4, up: .9, life: 1.4, size: .075, g: -.25, r: .3 }, black: { n: 9, cols: ['#ffffff', COL.black[0], COL.black[1]], spread: 2.4, up: .9, life: 1.4, size: .075, g: -.25, r: .3 } };
   async function finisher(V, A, dur) {
     if (!V || V.dead) return; const kind = beat(A).kind, heavy = kind === 'rocket' || kind === 'swarm' || kind === 'rift' || kind === 'ribbon', crush = kind === 'crush' || kind === 'snare', dark = kind === 'swarm' || kind === 'rift'; const d = _b.copy(V.pos).sub(A.pos).setY(0); if (d.lengthSq() < 1e-6) d.set(0, 0, 1); d.normalize(); const dx = d.x, dz = d.z, p0x = V.pos.x, p0z = V.pos.z, team = V.team, H = V.ch.hSq, rid = S.runId;
     snd('dissolve', .9, .05); let last = -1; const ST = { n: 0 }; shock(V, team);
+    if (kind === 'orbs') {      // the black hole swallows what is left of the victim and closes with a pulse; dark dust falls back
+      const hole = FXO.hole, g = V.ch.group, s0 = hole ? hole.scale.x : .4, q = body(V, .55); colFx(COL[A.team][1], () => { X.flash(q, A.team, 1.4, .3, true); X.sparks(q, 18, A.team, 3, .8, .06, { g: 1 }); }); VG.SFX.dust(q, { n: 10, size: .5, life: 1.4, spread: .7, up: .2, col: '#1d0d2b' });
+      await tween(Math.max(.5, dur * .5), p => { if (g) g.scale.setScalar(Math.max(.001, .12 * (1 - p))); if (hole) { holeAt(hole, q.x, q.y, q.z); hole.scale.setScalar(Math.max(.001, s0 * (1 + .25 * Math.sin(p * PI)) * (1 - ease.i(p)))); hole.userData.spin.rotation.z -= .12; hole.userData.spin.material.opacity = .85 * (1 - p); hole.userData.ring.material.opacity = .9 * (1 - p); } }, ease.lin);
+      if (hole) hole.visible = false; if (rid === S.runId && !V.dead) X.removeActor(V); return;
+    }
     if (kind === 'ribbon') { const q = body(V, .55); colFx(COL[A.team][0], () => X.sparks(q, 30, A.team, 5, 1.1, .14, { g: 2 })); colFx('#ffe9a0', () => X.sparks(q, 14, A.team, 3.5, 1.0, .12, { g: 1.5, white: false })); if (pool()) { pool().emit(q, BURST[A.team]); pool().emit(q, BURST[A.team]); } }
     if (kind === 'swarm') { const q = body(V, .5); colFx(COL[A.team][0], () => X.sparks(q, 26, A.team, 4.5, .9, .1, { g: 5 })); VG.SFX.dust(q, { n: 10, size: .5, life: 1, spread: .5, up: .3, col: '#1d0d2b' }); }
     if (crush) {      // the crushed ball implodes: the shell collapses with it, the victim shrinks to nothing and sheds motes, then it is gone
@@ -342,10 +369,11 @@
       colFx(c0, () => { X.flash(_c, A.team, 1.6, .3, true); X.ring(V.pos, A.team, .8, .05, .4, .08); }); if (ball) ball.visible = false;
       if (rid === S.runId && !V.dead) X.removeActor(V); return;
     }
-    await tween(.25, p => { V.cHit = p; V.cReady = 0; V.pos.x = p0x + dx * (heavy ? .6 : .25) * p; V.pos.z = p0z + dz * (heavy ? .6 : .25) * p; if (V.ch.group) V.ch.group.rotation.x = -.35 * p; }, ease.o);
+    const still = kind === 'vortex';      // held in the air by the orbs: no knock-back, it just comes apart
+    await tween(.25, p => { if (still) { V.cReady = 0; return; } V.cHit = p; V.cReady = 0; V.pos.x = p0x + dx * (heavy ? .6 : .25) * p; V.pos.z = p0z + dz * (heavy ? .6 : .25) * p; if (V.ch.group) V.ch.group.rotation.x = -.35 * p; }, ease.o);
     await tween(dur, (p, raw) => {
-      if (V.ch.dissolve) V.ch.dissolve(Math.min(1, p * 1.05), AFT[team].base); if (V.ch.group) V.ch.group.rotation.x = -.35 - .25 * p;
-      const k = Math.floor(p * dur * 24); if (pool() && k !== last) { last = k; _c.set(V.pos.x + (Math.random() - .5) * .35, H * (1 - p) * (.3 + Math.random() * .7), V.pos.z + (Math.random() - .5) * .35); ashAt(V, team, H, p, ST); if (heavy) { _c.y += .1; pool().emit(_c, DUST[A.team]); if (dark) VG.SFX.dust(_c, { n: 2, size: .45, life: 1, spread: .3, up: .3, col: '#1d0d2b' }); } }
+      if (V.ch.dissolve) V.ch.dissolve(Math.min(1, p * 1.05), AFT[team].base); if (V.ch.group && !still) V.ch.group.rotation.x = -.35 - .25 * p; if (still) V.zx = Math.max(0, (V.zx || 0) - .004);
+      const k = Math.floor(p * dur * 24); if (pool() && k !== last) { last = k; _c.set(V.pos.x + (Math.random() - .5) * .35, H * (1 - p) * (.3 + Math.random() * .7), V.pos.z + (Math.random() - .5) * .35); (still ? dustAt : ashAt)(V, team, H, p, ST); if (heavy) { _c.y += .1; pool().emit(_c, DUST[A.team]); if (dark) VG.SFX.dust(_c, { n: 2, size: .45, life: 1, spread: .3, up: .3, col: '#1d0d2b' }); } }
     }, ease.lin);
     if (rid === S.runId && !V.dead) X.removeActor(V);
   }
