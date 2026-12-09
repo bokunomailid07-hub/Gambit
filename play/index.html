@@ -211,10 +211,10 @@
   .tc-g { position: absolute; font-style: normal; line-height: 1; color: rgba(255, 255, 255, .16); text-shadow: 0 6px 22px rgba(0, 0, 0, .55); }
   .tc-g.g1 { font-size: 82px; left: 6%; bottom: 30%; } .tc-g.g2 { font-size: 120px; left: 36%; bottom: 22%; color: rgba(255, 255, 255, .22); } .tc-g.g3 { font-size: 74px; right: 7%; bottom: 32%; }
   .tc-west .tc-g { color: rgba(30, 10, 8, .55); text-shadow: 0 0 22px rgba(255, 190, 110, .35); }
-  .tc-cosmos { background: radial-gradient(45% 55% at 22% 30%, rgba(0, 240, 255, .55), transparent 62%), radial-gradient(50% 60% at 82% 26%, rgba(255, 0, 127, .55), transparent 64%), radial-gradient(60% 40% at 55% 10%, rgba(158, 0, 255, .5), transparent 70%), linear-gradient(170deg, #1a0d33, #0b0820 55%, #04030a); }
+  .tc-cosmos { background: radial-gradient(45% 55% at 22% 30%, rgba(26, 107, 255, .6), transparent 62%), radial-gradient(50% 60% at 82% 26%, rgba(255, 26, 83, .55), transparent 64%), radial-gradient(60% 40% at 55% 10%, rgba(120, 70, 220, .45), transparent 70%), linear-gradient(170deg, #150d33, #0b0820 55%, #04030a); }
   .tc-cosmos .tc-art { background: radial-gradient(1.5px 1.5px at 12% 22%, #fff, transparent), radial-gradient(1px 1px at 38% 12%, #fff, transparent), radial-gradient(1.5px 1.5px at 64% 30%, #fff, transparent), radial-gradient(1px 1px at 86% 14%, #fff, transparent), radial-gradient(1px 1px at 74% 46%, #fff, transparent), radial-gradient(1.5px 1.5px at 24% 48%, #fff, transparent); }
-  .tc-cosmos .tc-art::before { content: ""; position: absolute; left: 8%; right: 8%; bottom: 8%; height: 34%; background: linear-gradient(180deg, #2a1d36, #0c0812); clip-path: polygon(0 12%, 18% 0, 46% 6%, 72% 0, 100% 10%, 88% 52%, 64% 100%, 36% 92%, 12% 60%); box-shadow: 0 0 30px rgba(255, 106, 74, .5); }
-  .tc-cosmos .tc-g { color: rgba(170, 255, 240, .28); text-shadow: 0 0 22px rgba(0, 240, 255, .55); } .tc-cosmos .tc-g.g2 { color: rgba(255, 120, 200, .3); text-shadow: 0 0 22px rgba(255, 0, 127, .6); }
+  .tc-cosmos .tc-art::before { content: ""; position: absolute; left: 8%; right: 8%; bottom: 8%; height: 34%; background: repeating-conic-gradient(rgba(150, 175, 240, .42) 0 25%, rgba(20, 24, 60, .35) 0 50%) 0 0 / 22% 50%; transform: perspective(160px) rotateX(58deg); border: 1px solid rgba(160, 190, 255, .6); box-shadow: 0 0 24px rgba(26, 107, 255, .45); }
+  .tc-cosmos .tc-g { color: rgba(140, 185, 255, .3); text-shadow: 0 0 22px rgba(26, 107, 255, .65); } .tc-cosmos .tc-g.g2 { color: rgba(255, 120, 150, .3); text-shadow: 0 0 22px rgba(255, 26, 83, .65); }
   /* Theme 3 kill callout: a punchy comic-style badge at the top of the stage, never blocking input */
   .cx-call { position: absolute; left: 50%; top: 13%; z-index: 6; transform: translate(-50%, 8px) scale(.9) skewX(-8deg); opacity: 0; pointer-events: none; padding: 6px 16px 7px; border-radius: 6px; font: 800 clamp(15px, 2.4vw, 24px)/1.1 var(--f-disp, system-ui), sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #fff; white-space: nowrap;
     background: linear-gradient(90deg, rgba(26, 107, 255, .94), rgba(77, 148, 255, .94)); text-shadow: 0 2px 0 rgba(0, 20, 60, .6); box-shadow: 3px 3px 0 #04030a, 0 0 24px rgba(26, 107, 255, .55); transition: opacity .22s ease, transform .22s cubic-bezier(.2, 1.6, .4, 1); }
@@ -316,7 +316,7 @@
         <div class="cards" id="smThemes">
           <button class="tcard tc-stone" type="button" data-v="stone"><span class="tc-art" aria-hidden="true"><i class="tc-g g1">&#9820;</i><i class="tc-g g2">&#9818;</i><i class="tc-g g3">&#9822;</i></span><span class="tc-body"><b>Arcane Citadel</b><span>Stone statues in a torchlit chamber</span><em>Lumen marble vs Umbra basalt</em></span></button>
           <button class="tcard tc-west" type="button" data-v="western"><span class="tc-art" aria-hidden="true"><i class="tc-sun"></i><i class="tc-g g1">&#9820;</i><i class="tc-g g2">&#9818;</i><i class="tc-g g3">&#9822;</i></span><span class="tc-body"><b>Amber Canyon</b><span>A frontier showdown at sunset</span><em>Swordsmen vs gunmen</em></span></button>
-          <button class="tcard tc-cosmos" type="button" data-v="cosmos"><span class="tc-art" aria-hidden="true"><i class="tc-g g1">&#9820;</i><i class="tc-g g2">&#9818;</i><i class="tc-g g3">&#9822;</i></span><span class="tc-body"><b>Multiverse Cosmos</b><span>An asteroid arena in a nebula rift</span><em>Symbionts vs parasites</em></span></button>
+          <button class="tcard tc-cosmos" type="button" data-v="cosmos"><span class="tc-art" aria-hidden="true"><i class="tc-g g1">&#9820;</i><i class="tc-g g2">&#9818;</i><i class="tc-g g3">&#9822;</i></span><span class="tc-body"><b>Multiverse Cosmos</b><span>A glass board adrift in deep space</span><em>Symbionts vs parasites</em></span></button>
         </div>
       </section>
       <section class="scr scr-load" id="scLoad" hidden aria-live="polite" aria-label="Loading">
@@ -439,7 +439,7 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/SkeletonUtils.js"></script>
 <!-- every local script is an ES module so they load in this order: audio, stone statues (js/statues.js), scene, sequencer, stone shatter (js/shatter_fx.js), choreography (moves.js), info, then boot -->
-<script src="mobile.js?v=4"></script><script type="module" src="audio.js?v=100"></script><script type="module" src="audio_stone.js?v=1"></script><script type="module" src="audio_western.js?v=119"></script><script type="module" src="audio_cosmos.js?v=2"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=8"></script><script src="gfx.js?v=2"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/cosmos_rigs.js?v=47"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=105"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=119"></script><script type="module" src="js/cosmos_moves.js?v=12"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/campaign.js?v=2"></script><script type="module" src="js/savegame.js?v=2"></script><script type="module" src="js/game.js?v=102"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/cosmos_env.js?v=11"></script><script type="module" src="js/themes.js?v=104"></script><script type="module" src="js/menu.js?v=4"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=4"></script><script type="module" src="info_cosmos.js?v=1"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
+<script src="mobile.js?v=4"></script><script type="module" src="audio.js?v=100"></script><script type="module" src="audio_stone.js?v=1"></script><script type="module" src="audio_western.js?v=119"></script><script type="module" src="audio_cosmos.js?v=2"></script><script type="module" src="js/statues.js?v=97"></script><script type="module" src="js/theme_runtime.js?v=8"></script><script src="gfx.js?v=2"></script><script type="module" src="js/western_rigs.js?v=139"></script><script type="module" src="js/cosmos_rigs.js?v=47"></script><script type="module" src="js/board_stone.js?v=99"></script><script type="module" src="js/chamber.js?v=95"></script><script type="module" src="scene3d.js?v=105"></script><script type="module" src="seq3d.js?v=95"></script><script type="module" src="js/shatter_fx.js?v=95"></script><script type="module" src="js/sparkle_fx.js?v=102"></script><script type="module" src="moves.js?v=95"></script><script type="module" src="western_moves.js?v=119"></script><script type="module" src="js/cosmos_moves.js?v=12"></script><script type="module" src="js/chess_rules.js?v=95"></script><script type="module" src="js/campaign.js?v=2"></script><script type="module" src="js/savegame.js?v=2"></script><script type="module" src="js/game.js?v=102"></script><script type="module" src="js/western_env.js?v=108"></script><script type="module" src="js/cosmos_env.js?v=11"></script><script type="module" src="js/themes.js?v=105"></script><script type="module" src="js/menu.js?v=4"></script><script type="module" src="info.js?v=95"></script><script type="module" src="info_western.js?v=4"></script><script type="module" src="info_cosmos.js?v=2"></script><script type="module">window.__vgBoot && window.__vgBoot();</script>
 <script>
 (function () {
   const TYPES = ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn'];
@@ -451,7 +451,7 @@
   const infoFor = (k, team) => { const c = CAST(); return (c && c[team] && c[team][k]) || window.INFO[k]; };   // Theme 1 copy is info.js, unchanged
   const INFO = new Proxy({}, { get: (_, k) => infoFor(k, st.team) });   // info.js is a module that runs after this script
   const teamLbl = team => tid() === 'cosmos' ? (team === 'white' ? 'White Astral Symbionts' : 'Black Abyssal Parasites') : west() ? (team === 'white' ? 'White Swordsmen' : 'Black Gunmen') : VG.R.PAL[team].name;
-  const TEAMN = () => tid() === 'cosmos' ? ['Symbionts', 'Parasites', 'cyan', 'magenta'] : west() ? ['Swordsmen', 'Gunmen', 'white', 'black'] : ['Lumen', 'Umbra', 'blue', 'red'];
+  const TEAMN = () => tid() === 'cosmos' ? ['Symbionts', 'Parasites', 'sapphire', 'crimson'] : west() ? ['Swordsmen', 'Gunmen', 'white', 'black'] : ['Lumen', 'Umbra', 'blue', 'red'];
   const uri = (t, team, w, h, y, ref) => VG.scene.snapshot(t, team, w || 300, h || 360, y == null ? .6 : y, ref);
 
   function renderTabs() {
@@ -478,6 +478,7 @@
           <div class="card"><h4>Capture</h4><p>${d.kill}</p></div>
           <div class="card"><h4>VFX</h4><p>${d.vfx}</p></div>
           <div class="card"><h4>SFX</h4><p>${d.sfx}</p></div>
+          ${d.voice ? `<div class="card"><h4>Voice line</h4><p>${d.voice}</p></div>` : ''}
         </div>
         <h3>Capture cue sheet</h3>
         <div class="tablewrap"><table class="cue"><thead><tr><th>Beat</th><th>Time</th><th>VFX</th><th>SFX</th></tr></thead><tbody id="cueBody">${cuesRows}</tbody></table></div>
@@ -542,8 +543,9 @@
   function renderSpecKeep() { /* spec already shows the selected piece */ }
 
   function init() {
-    renderTabs(); renderSpec(); renderLineups(); renderSwatches();
-    document.addEventListener('vg-theme', () => setTimeout(() => { renderSpec(); renderLineups(); }, 60));   // the showcase copy + roster follow the active theme
+    const teamBtns = () => { const TN = TEAMN(); $('tWhite').textContent = TN[0] + ' · white'; $('tBlack').textContent = TN[1] + ' · black'; };   // the Team buttons follow the theme's side names
+    renderTabs(); renderSpec(); renderLineups(); renderSwatches(); teamBtns();
+    document.addEventListener('vg-theme', () => setTimeout(() => { renderSpec(); renderLineups(); teamBtns(); }, 60));   // the showcase copy + roster follow the active theme
     $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setType(b.dataset.t); });
     $('tWhite').onclick = () => setTeam('white'); $('tBlack').onclick = () => setTeam('black');
     $('bMove').onclick = () => play('move'); $('bCap').onclick = () => play('cap');
