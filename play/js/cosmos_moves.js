@@ -298,7 +298,8 @@
   }
 
   /* ================================ the capture ================================ */
-  const PRE = {}, TOT = {};   // per capture kind: seconds the dash + strike took last time (the voice hold is timed from it)
+  const PRE = {}, TOT = {   // per capture kind: seconds the dash + strike took last time (the voice hold is timed from it); TOT: seconds from the cue to the hit, which a line shorter than it waits out
+    vortex: 7.4, orbs: 7.8, crush: 9.3, snare: 4.7, ribbon: 2.6 };   // seeded with measured values (one square, showcase distance) so even the FIRST capture of these kinds lands the line on the hit; every capture then replaces its own
   async function playCap(A, V, B) {
     const D = beat(A), team = A.team, col = COL[team][0];
     // VOICE: the piece's recorded one-liner starts with the anticipation (audio_cosmos.js voice.cue); its strike beat sets how long the wind-up is held so the last word lands on the hit-stop
@@ -309,7 +310,7 @@
     await chan(A, { cReady: 1, glowK: .7 }, D.antic * .45, EZ.anticip);
     await Promise.all([chan(A, { cWind: 1, glowK: 1.3 }, D.antic * .55, ease.io), chan(V, { cReady: .5 }, D.antic * .5)]);
     const strikeIn = cueP ? await Promise.race([cueP, new Promise(r => setTimeout(() => r(0), 2500))]).catch(() => 0) : 0;                       // seconds from the cue to the strike beat of the line (0 = no voice for this piece)
-    const tH0 = performance.now(); for (let i = 0; i < 90 && strikeIn - sinceCue() > (PRE[D.kind] || 1.5 / (S.ts || 1)) + .05; i++) await wait(.04); const heldS = (performance.now() - tH0) / 1000;   // hold the wind-up (glow breathing, camera pushed in) until the dash + strike (PRE: how long that took last time, 1.5 s the first time) will land on the last word
+    const tH0 = performance.now(); for (let i = 0; i < 90 && strikeIn - sinceCue() > (PRE[D.kind] || (TOT[D.kind] ? Math.max(.5, TOT[D.kind] - D.antic / (S.ts || 1)) : 1.5 / (S.ts || 1))) + .05; i++) await wait(.04); const heldS = (performance.now() - tH0) / 1000;   // hold the wind-up (glow breathing, camera pushed in) until the dash + strike (PRE: how long that took last time, 1.5 s the first time) will land on the last word
     // DASH_STRIKE
     phase(1); const tDash = performance.now(); const dist = A.pos.distanceTo(V.pos);
     if (dist > D.reach + .15) {

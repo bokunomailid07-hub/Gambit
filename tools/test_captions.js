@@ -54,10 +54,11 @@ t('Cosmos: the reused lines keep their Amber Canyon wording and timing (Nani?! i
   same(CC['white:king'][0].caps.map(x => x[1]), ['I like the way you die, boy.']); same(CC['black:king'][0].caps, [[0, 'Omae wa mou shindeiru...'], [3.35, 'Nani?!']]); assert.strictEqual(CC['black:king'][0].strike, 2.95);
   same(CC['black:queen'][0].caps.map(x => x[1]), ['Kneel.', 'Beg your pardon?', 'Kneel before your queen.']); ['white:king', 'black:king', 'black:queen'].forEach(k => assert.strictEqual(CC[k][0].dir, 'western/'));
 });
-t('Cosmos: the White Rook uses the BlackPawn.mp3 file as three non-overlapping takes (rotation never repeats the last)', () => { const l = CC['white:rook']; assert.strictEqual(l.length, 3); l.forEach(c => assert.strictEqual(c.file, 'BlackPawn.mp3')); for (let i = 1; i < 3; i++) assert.ok(l[i].start >= l[i - 1].end, 'white rook takes overlap'); });
-
-t('Cosmos: the White Bishop reuses the Amber Canyon bishop_2.mp3 line, and the Black Pawn still has no voice', () => {
-  const l = CC['white:bishop']; assert.ok(l && l.length === 1 && l[0].dir === 'western/' && l[0].file === 'bishop_2.mp3'); assert.ok(/geedarr/.test(l[0].caps[0][1])); assert.ok(!CC['black:pawn']);
+t('Cosmos: the roster mapping is exactly as specified (files and captions), and the Black Pawn has no voice', () => {
+  const want = { 'white:king': ['gunslinger_2.mp3', ['I like the way you die, boy.']], 'black:king': ['ronin_1.mp3', ['Omae wa mou shindeiru...', 'Nani?!']], 'black:queen': ['bandicam 2026-12-02 17-55-11-920.mp3', ['Kneel.', 'Beg your pardon?', 'Kneel before your queen.']],
+    'white:bishop': ['WhiteBishop.mp3', ['Speak of the devil, and he shall appear.']], 'white:rook': ['WhiteRook.mp3', ['You fight like a younger man, with nothing held back.', 'Admirable, but mistaken.']],
+    'black:knight': ['BlackKnight.mp3', ['You wanted the animal, Colonel.', 'You got it.']], 'black:rook': ['BlackRook.mp3', ['From now on,', 'the world will suffer pain.']] };
+  Object.entries(want).forEach(([k, [f, caps]]) => { assert.strictEqual(CC[k].length, 1, k); assert.strictEqual(CC[k][0].file, f, k); same(CC[k][0].caps.map(x => x[1]), caps); }); assert.ok(!CC['black:pawn']); assert.strictEqual(CC['black:king'][0].strike, 2.95); assert.strictEqual(CC['black:king'][0].caps[1][0], 3.35);
 });
 t('Cosmos: long recordings are cut to their first complete statement (White Knight, Black Bishop): one caption, a bounded play window, the strike inside it', () => {
   [['white:knight', 3.6], ['black:bishop', 5.3]].forEach(([key, max]) => { const l = CC[key]; assert.strictEqual(l.length, 1, key); const c = l[0]; assert.strictEqual(c.caps.length, 1, key + ' keeps only its first caption'); assert.ok(c.end != null && c.end <= max, key + ' end ' + c.end); assert.ok(c.strike <= c.end, key + ' strike inside the window'); });

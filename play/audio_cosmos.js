@@ -230,7 +230,7 @@
      Priority / anti-overlap: only ONE clip plays. cue(A, prio) with prio 2 (a kill-shot, the default) cuts whatever is playing; a lower priority (a future check / event line) never interrupts a playing line
      and waits GAP seconds after the last one. Sound off (the global mute) or Voices off (the shared HUD toggle, VG.vox.on) = no voice, the capture runs on SFX + badge as before.
      Ducking: while a clip plays the ambience drops to DUCK_AMB (-50 %, the score too) and the SFX bus to DUCK_SFX; both ease back .5 s after the clip ends.
-     A piece with no clip in CLIPS (the Black Knight, Black Rook and Black Pawn until their files arrive) simply keeps its existing SFX + badge. Long recordings are cut to their first complete statement (start / end / strike), so every line stays a one-liner.
+     A piece with no clip in CLIPS (the Black Pawn) simply keeps its existing SFX + badge. Long recordings are cut to their first complete statement (start / end / strike), so every line stays a one-liner.
      Clip entries: file; dir (a folder under assets/audio/, default 'cosmos/'); caps: [[seconds into the FILE, 'exact spoken words'], ...] in Latin letters (transliterated, never translated);
      start / end (seconds of the file to play), strike, lag (cold beat before the clip starts), gain. Transcripts: Whisper (small / medium) checked against the clip's own timing. */
   const CLIP_DIR = 'assets/audio/', GAP = 1.5, DUCK_AMB = .5, DUCK_SCORE = .5, DUCK_SFX = .75, MAX_STANDOFF = 8.8;
@@ -256,13 +256,14 @@
     'white:knight': [{ file: 'WhiteKnight.mp3', caps: [[0, "One can appreciate in others' words without dissecting them."]], start: 0, end: 3.45, strike: 3.3 }],
     // "See, madness, as you know, is like gravity." (0-4.9 s). The file goes on with "All it takes is a little push." (5.85-8.2 s) and a laugh (9.2-11.8 s): both cut
     'black:bishop': [{ file: 'BlackBishop.mp3', caps: [[0, 'See, madness, as you know, is like gravity.']], start: 0, end: 5.15, strike: 4.9 }],
-    // reused from Amber Canyon (its White Bishop line, 5.0 s, one sentence; transliterated Hindi, never translated): "Botiya nochne wala geedarr, gala phaadne se sher nahi ban jaata."
-    'white:bishop': [{ dir: 'western/', file: 'bishop_2.mp3', caps: [[0, 'Botiya nochne wala geedarr, gala phaadne se sher nahi ban jaata.']] }],
-    // BlackPawn.mp3 (the file keeps its name) holds three takes; they are now the White Rook's lines. The rotation never repeats the last one
-    'white:rook': [
-      { file: 'BlackPawn.mp3', caps: [[.68, 'The first course, of course, will be your hands and feet sizzling on a Promethean barbecue.']], start: .55, end: 5.5, strike: 5.35 },
-      { file: 'BlackPawn.mp3', caps: [[5.68, 'It makes a clear ringing sound when struck.']], start: 5.55, end: 8.75, strike: 8.6 },
-      { file: 'BlackPawn.mp3', caps: [[11.04, "You've thought of everything."]], start: 10.9, end: 12.15, strike: 12.05 }]
+    // "Speak of the devil, and he shall appear." Speech .9-2.35 s ("Speak of the devil,") and 3.1-4.3 s ("and he shall appear."); a "What?" (4.55-4.9 s) follows and is cut
+    'white:bishop': [{ file: 'WhiteBishop.mp3', caps: [[.9, 'Speak of the devil, and he shall appear.']], start: .8, end: 4.45, strike: 4.3 }],
+    // "You fight like a younger man, with nothing held back." (0-3.5 s)  "Admirable, but mistaken." (4.2-7.2 s); the last word lands on the strike
+    'white:rook': [{ file: 'WhiteRook.mp3', caps: [[0, 'You fight like a younger man, with nothing held back.'], [4.2, 'Admirable, but mistaken.']], start: 0, end: 7.4, strike: 7.2 }],
+    // "You wanted the animal, Colonel." (0-1.7 s)  a beat  "You got it." (3.45-4.3 s, the strike)
+    'black:knight': [{ file: 'BlackKnight.mp3', caps: [[0, 'You wanted the animal, Colonel.'], [3.45, 'You got it.']], start: 0, strike: 4.3 }],
+    // "From now on," (0-.75 s)  a long pause  "the world will suffer pain." (2.75-4.4 s, the strike)
+    'black:rook': [{ file: 'BlackRook.mp3', caps: [[0, 'From now on,'], [2.75, 'the world will suffer pain.']], start: 0, end: 4.6, strike: 4.4 }]
   };
   const VLOG = (() => { try { return /[?&]voxlog\b/.test(location.search) || localStorage.getItem('vg-voxlog') === 'on'; } catch (e) { return false; } })();
   const vlog = (...a) => { if (VLOG) try { console.log('[vox:cosmos]', ...a); } catch (e) { } };
@@ -339,6 +340,7 @@ html[data-vg-theme="cosmos"] .vx-tog{display:inline-block}`;
     return { len, strikeIn, off, t0 };
   }
   const pick = (key, n) => { let i = Math.floor(Math.random() * n); if (n > 1 && i === lastIdx[key]) i = (i + 1) % n; lastIdx[key] = i; return i; };
+  // (sIn below falls back to the clip's measured last word when a clip has neither strike nor end: that case used to be NaN, so the second capture of a Bishop / King / Black Queen threw in setValueAtTime and stalled)
   async function cue(A, prio = 2, want = 0) {   // want: seconds the choreography needs from the cue to its hit; a shorter line waits (a cold beat) so its last word still lands on the hit
     const key = A && (A.team + ':' + A.type), V = VOICE[key], pool = CLIPS[key], k = K(); plan = null; if (!V || !pool || !pool.length) return 0;
     if (!(mounted && AU.isOn() && voicesOn() && k && k.ctx)) { vlog('voice not played (sound / voices off)', key); return 0; }
@@ -347,7 +349,7 @@ html[data-vg-theme="cosmos"] .vx-tog{display:inline-block}`;
     if (prio < 2 && now - lastEnd < GAP) { vlog('skipped (cooldown)', key); return 0; }
     hush(); const my = token, c = pool[pick(key, pool.length)], data = await Promise.race([loadClip(c), new Promise(r => setTimeout(() => r(null), 350))]); if (my !== token) return 0;   // a clip still undecoded after 350 ms is skipped: the capture never waits on a fetch
     if (!data) { vlog('clip unavailable', c.file); return 0; }
-    const sIn = (c.strike != null ? c.strike : c.end) - (c.start || 0), lag = want > 0 ? Math.min(4, Math.max(c.lag || 0, want - sIn - .05)) : (c.lag || 0), r = playClip(c, data, .05 + lag); if (!r) return 0; curPrio = prio; duck(true);
+    const sIn = (c.strike != null ? c.strike : c.end != null ? c.end : data.e) - (c.start != null ? c.start : Math.max(0, data.s - .12)), lag = want > 0 ? Math.min(4, Math.max(c.lag || 0, want - sIn - .05)) : (c.lag || 0), r = playClip(c, data, .05 + lag); if (!r) return 0; curPrio = prio; duck(true);
     plan = { key, A, V, c, len: r.len, strikeIn: r.strikeIn + lag, c0: k.ctx.currentTime, token: my, caps: !!(c.caps && c.caps.length), tail: false, el: null };
     const total = r.len + lag + .05; relT = setTimeout(() => { if (token === my) { lastEnd = K().ctx.currentTime; duck(false); curPrio = 0; } }, (total + .1) * 1000);
     if (plan.caps) {
