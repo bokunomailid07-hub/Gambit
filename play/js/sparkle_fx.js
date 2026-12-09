@@ -79,7 +79,18 @@
     const dir = V.pos.clone().sub(from).setY(0).normalize(), p0 = V.pos.clone(); return X.tween(dur, p => { const e = ease.o(p); V.pos.x = p0.x + dir.x * dist * e; V.pos.z = p0.z + dir.z * dist * e; V.stag = Math.sin(Math.min(1, p * 1.3) * Math.PI * .5); V.lean = -.0; });
   }
   /* the see-through twin of a piece material (same shader hooks, so it shares the rim / toon program family); also used by the theme pre-warm to compile these variants before the first capture */
-  function fadeClone(old) { const c = old.clone(); c.onBeforeCompile = old.onBeforeCompile; c.customProgramCacheKey = old.customProgramCacheKey; c.transparent = true; c.userData.rtOwned = true; return c; }
+  function fadeClone(old) {
+    const c = old.clone(), base = old.customProgramCacheKey ? old.customProgramCacheKey() : (old.onBeforeCompile ? old.onBeforeCompile.toString() : ''), prev = old.onBeforeCompile;
+    const dU = { uDY: { value: 1e4 }, uDH: { value: .3 }, uDC: { value: new T.Color(1, .7, .3) } };   // dissolve front (world y), burn-band height, burn colour; 1e4 = inactive
+    c.userData.dU = dU;
+    c.onBeforeCompile = (sh, r) => { prev && prev(sh, r); Object.assign(sh.uniforms, dU);
+      sh.vertexShader = 'varying vec3 vDW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vDW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'varying vec3 vDW; uniform float uDY, uDH; uniform vec3 uDC;\n' + DF_NOISE + sh.fragmentShader.replace('#include <dithering_fragment>', DF_FRAG + '\n#include <dithering_fragment>'); };
+    c.customProgramCacheKey = () => base + '|dissolve'; c.transparent = true; c.userData.rtOwned = true; return c;
+  }
+  /* smooth (non-blocky) value noise for the dissolve front: two octaves, cubic interpolation, so the edge is a soft ragged curve, never cells */
+  const DF_NOISE = 'float dfH(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }\nfloat dfN(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(dfH(i), dfH(i + vec3(1,0,0)), f.x), mix(dfH(i + vec3(0,1,0)), dfH(i + vec3(1,1,0)), f.x), f.y), mix(mix(dfH(i + vec3(0,0,1)), dfH(i + vec3(1,0,1)), f.x), mix(dfH(i + vec3(0,1,1)), dfH(i + vec3(1,1,1)), f.x), f.y), f.z); }\n';
+  const DF_FRAG = 'if (uDY < 5000.0) { float dn = dfN(vDW * 7.0) * .65 + dfN(vDW * 17.0) * .35; float de = (vDW.y - uDY) / uDH + (dn - .5) * .9; if (de > 0.0) discard; float dr = smoothstep(-1.0, 0.0, de); gl_FragColor.rgb += uDC * dr * dr * 2.2 + vec3(1.0, .96, .85) * smoothstep(-.18, 0.0, de) * .8; }';
   const ghostMaterial = (col = '#7fe9ff') => new T.MeshBasicMaterial({ color: hdr(col, 1.6), transparent: true, opacity: .5, blending: T.AdditiveBlending, depthWrite: false });
   /* clean knock-out: the figure fades top-down in a shower of stars. Resolves when finished; the actor stays hidden afterwards */
   function dissolve(V, o = {}) {
@@ -87,10 +98,11 @@
     V.group.traverse(m => { if (m.isMesh) { m.material = Array.isArray(m.material) ? m.material.map(cl) : cl(m.material); meshes.push(m); } else if (m.isSprite) m.visible = false; });
     const box = new T.Box3().setFromObject(V.group), h = Math.max(.5, box.max.y - box.min.y), dur = o.dur || 1.0, cols = o.cols || COLS; let acc = 0;
     return new Promise(res => X.addFx({ max: dur, upd: (dt, k) => {
-      const front = box.max.y - k * 1.3 * h;   // the dissolve front sweeps from the head down to the boots
-      // o.obliterate (Theme 2 kings / bishops): the whole figure bursts to light at once instead of sweeping down; the default sweep above is unchanged
-      meshes.forEach(m => { m.getWorldPosition(_p); const op = o.obliterate ? clamp(1 - Math.max(0, k - .1) * 2.4, 0, 1) : clamp(1 - (_p.y - front) / (h * .25), 0, 1); if (Array.isArray(m.material)) m.material.forEach(q => { q.opacity = op; }); else m.material.opacity = op; });
-      acc += dt; if (acc > (o.obliterate ? .012 : .03) && k < .95) { acc = 0; const m = meshes[Math.floor(Math.random() * meshes.length)]; if (m) { m.getWorldPosition(_p); burst(_p.clone(), o.obliterate ? { n: 12, cols, spread: 2.2, up: 2.2, life: 1.1, size: .16, r: .12, g: .8 } : { n: 6, cols, spread: .8, up: 1.2, life: .9, size: .13, r: .06, g: 1.4 }); } }
+      const front = box.max.y + h * .3 - k * 1.7 * h;   // the dissolve front sweeps from the head down to the boots (per pixel, in the material: a ragged soft edge with a burn band)
+      // o.obliterate (Theme 2 kings / bishops): the whole figure bursts to light at once instead of sweeping down
+      meshes.forEach(m => { (Array.isArray(m.material) ? m.material : [m.material]).forEach(q => { if (o.obliterate) { q.opacity = clamp(1 - Math.max(0, k - .1) * 2.4, 0, 1); return; } const U = q.userData.dU; if (U) { U.uDY.value = front; U.uDH.value = h * .22; U.uDC.value.set(cols[0]); } else q.opacity = clamp(1 - k * 1.4, 0, 1); }); });
+      if (!o.obliterate && dt > 0) { const n = Math.min(4, 1 + Math.floor(dt * 90)); for (let q = 0; q < n; q++) { _p.set(box.min.x + Math.random() * (box.max.x - box.min.x), front + Math.random() * h * .06, box.min.z + Math.random() * (box.max.z - box.min.z)); if (_p.y > box.min.y && _p.y < box.max.y + .1) burst(_p.clone(), { n: 2, cols, spread: .35, up: .9, life: 1.1, size: .055, r: .02, g: .25 }); } }
+      acc += dt; if (acc > (o.obliterate ? .012 : .09) && k < .95) { acc = 0; const m = meshes[Math.floor(Math.random() * meshes.length)]; if (m) { m.getWorldPosition(_p); burst(_p.clone(), o.obliterate ? { n: 12, cols, spread: 2.2, up: 2.2, life: 1.1, size: .16, r: .12, g: .8 } : { n: 6, cols, spread: .8, up: 1.2, life: .9, size: .13, r: .06, g: 1.4 }); } }
       V.group.scale.setScalar(1 + k * (o.obliterate ? .2 : .04));
     }, done: () => { V.group.visible = false; res(); } }));
   }
