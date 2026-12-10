@@ -313,14 +313,16 @@
   /* ---------- swap in / out ---------- */
   function enter(ctx) {
     if (!G) build(ctx); else if (!G.parent) ctx.scene.add(G); if (!E.env) E.env = envMap(ctx.renderer, E.sunDir); const sc = ctx.scene;   // (a disposed world is re-attached; its PMREM probe is rebuilt)
-    saved = { fog: sc.fog, env: sc.environment, bg: ctx.bgScene.background, exp: ctx.S.grade.exposure.value, bloom: [ctx.S.grade.bloom.strength, ctx.S.grade.bloom.radius, ctx.S.grade.bloom.threshold], hl: ENV.hlCols };
+    if (!ENV.base) ENV.base = { fog: sc.fog, env: sc.environment, bg: ctx.bgScene.background, exp: ctx.S.grade.exposure.value, bloom: [ctx.S.grade.bloom.strength, ctx.S.grade.bloom.radius, ctx.S.grade.bloom.threshold], hl: ENV.hlCols };   // Theme 1's scene state, captured once by whichever theme is entered from it (a 2 <-> 3 switch mounts the new theme before the old one leaves, so a per-theme copy would restore the OTHER theme's state)
+    saved = ENV.base;
     ctx.stoneObjs.forEach(o => { o.visible = false; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = false; E0.dust.visible = false; }
     G.visible = true; WIND.on = 1; sc.fog = new T.FogExp2(FOG, .0084); sc.environment = E.env; ctx.bgScene.background = new T.Color('#2a1626');
     ctx.S.grade.exposure.value = 1.0; ctx.S.grade.bloom.strength = .5; ctx.S.grade.bloom.radius = .55; ctx.S.grade.bloom.threshold = 1.0;
     ENV.hlCols = { colors: { capture: '#ff2a60', select: '#fff0a8', check: '#ff2a2a', last: '#ffcf6a', move: '#2fe6ff' }, k: { capture: 2.3, select: 1.2, check: 2.6, last: .8, move: 1.7 } };
   }
   function leave(ctx) {
-    if (!G || !saved) return; const sc = ctx.scene; G.visible = false; WIND.on = 0; ctx.stoneObjs.forEach(o => { o.visible = true; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = true; E0.dust.visible = true; }
+    if (!G || !saved) return; const sc = ctx.scene; G.visible = false; WIND.on = 0; const RTc = VG.ThemeRuntime; if (RTc && RTc.current && RTc.current !== RTc.get('western') && RTc.current.id !== 'stone') return;   // another theme is already mounted and owns the chamber, fog, sky colour and grade: leave them alone
+    ENV.base = null; ctx.stoneObjs.forEach(o => { o.visible = true; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = true; E0.dust.visible = true; }
     sc.fog = saved.fog; sc.environment = saved.env; ctx.bgScene.background = saved.bg; ctx.S.grade.exposure.value = saved.exp; ctx.S.grade.bloom.strength = saved.bloom[0]; ctx.S.grade.bloom.radius = saved.bloom[1]; ctx.S.grade.bloom.threshold = saved.bloom[2]; ENV.hlCols = saved.hl;
   }
   function update(S, dt, t, camera) {
