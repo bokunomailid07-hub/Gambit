@@ -156,7 +156,8 @@
   /* ---------- swap in / out ---------- */
   function enter(ctx) {
     if (!G) build(ctx); else if (!G.parent) ctx.scene.add(G); const sc = ctx.scene;
-    saved = { fog: sc.fog, env: sc.environment, bg: ctx.bgScene.background, exp: ctx.S.grade.exposure.value, bloom: [ctx.S.grade.bloom.strength, ctx.S.grade.bloom.radius, ctx.S.grade.bloom.threshold], hl: ENV.hlCols };
+    if (!ENV.base) ENV.base = { fog: sc.fog, env: sc.environment, bg: ctx.bgScene.background, exp: ctx.S.grade.exposure.value, bloom: [ctx.S.grade.bloom.strength, ctx.S.grade.bloom.radius, ctx.S.grade.bloom.threshold], hl: ENV.hlCols };   // Theme 1's scene state, shared with Theme 2 (see western_env.js enter)
+    saved = ENV.base;
     ctx.stoneObjs.forEach(o => { o.visible = false; }); const E0 = ctx.S.env; if (E0) { if (E0.haze) E0.haze.visible = false; if (E0.dust) E0.dust.visible = false; }
     G.visible = true; sc.fog = new T.FogExp2('#080a1c', .011); sc.environment = null; ctx.bgScene.background = new T.Color('#05030c');
     ctx.S.grade.exposure.value = .95; ctx.S.grade.bloom.strength = .4; ctx.S.grade.bloom.radius = .4; ctx.S.grade.bloom.threshold = 1.15;
@@ -164,7 +165,8 @@
     CK.v = 0;
   }
   function leave(ctx) {
-    if (!G || !saved) return; const sc = ctx.scene; G.visible = false; ctx.stoneObjs.forEach(o => { o.visible = true; }); const E0 = ctx.S.env; if (E0) { if (E0.haze) E0.haze.visible = true; if (E0.dust) E0.dust.visible = true; }
+    if (!G || !saved) return; const sc = ctx.scene; G.visible = false; const RTc = VG.ThemeRuntime; if (RTc && RTc.current && RTc.current !== RTc.get('cosmos') && RTc.current.id !== 'stone') return;   // switching to another theme: it already set the scene state
+    ENV.base = null; ctx.stoneObjs.forEach(o => { o.visible = true; }); const E0 = ctx.S.env; if (E0) { if (E0.haze) E0.haze.visible = true; if (E0.dust) E0.dust.visible = true; }
     sc.fog = saved.fog; sc.environment = saved.env; ctx.bgScene.background = saved.bg; ctx.S.grade.exposure.value = saved.exp; ctx.S.grade.bloom.strength = saved.bloom[0]; ctx.S.grade.bloom.radius = saved.bloom[1]; ctx.S.grade.bloom.threshold = saved.bloom[2]; ENV.hlCols = saved.hl;
     const U = VG.CX && VG.CX.U; if (U) { U.rimK.value = 1; U.rim.white.value.set(VG.CX.PAL.white.rim); U.rim.black.value.set(VG.CX.PAL.black.rim); }
   }
