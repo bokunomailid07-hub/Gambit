@@ -27,6 +27,9 @@
   const hang = g => { g.translate(0, -g.parameters.height / 2, 0); return g; };
   const cyl = (rt, rb, h, seg) => hang(new T.CylinderGeometry(rt, rb, h, seg || 14));
   const sph = (r, ws, hs) => new T.SphereGeometry(r, ws || 14, hs || 10);
+  /* a surface of revolution from (radius, y) points: torsos get a real waist / chest / shoulder slope instead of a flat-topped cylinder */
+  const loft = (pts, seg) => new T.LatheGeometry(pts.map(q => new T.Vector2(q[0], q[1])), seg || 20);
+  const TORSO = [[.001, -.23], [.14, -.22], [.15, -.12], [.168, -.02], [.176, .06], [.168, .12], [.138, .16], [.085, .182], [.05, .19], [.001, .19]];
   const caps = (r, len) => new T.CapsuleGeometry(r, len, 4, 10);
   const box = (w, h, d) => new T.BoxGeometry(w, h, d);
   function ext(pts, depth, bev) { const s = new T.Shape(); pts.forEach((p, i) => (i ? s.lineTo(p[0], p[1]) : s.moveTo(p[0], p[1]))); const g = new T.ExtrudeGeometry(s, { depth, bevelEnabled: bev > 0, bevelThickness: bev, bevelSize: bev, bevelSegments: 2, curveSegments: 10 }); g.translate(0, 0, -depth / 2); return g; }
@@ -103,12 +106,12 @@
     return { group: g, anchors: A };
   }
   function buildViolinist() {
-    const J = skeleton(), hairC = toon('#e4e7ee'), coat = toon('#18181c'), coatD = toon('#0f0f12'), vest = toon('#3c3529'), shirt = toon('#2b2a31'), trou = toon('#17171b'), boot = toon('#0d0d10', {}), metal = toon('#8c919b'), skin = '#d9b79d';
+    const J = skeleton(), hairC = toon('#e4e7ee'), coat = toon('#26262d'), coatD = toon('#15151a'), vest = toon('#3c3529'), shirt = toon('#2b2a31'), trou = toon('#17171b'), boot = toon('#0d0d10', {}), metal = toon('#8c919b'), skin = '#d9b79d';
     const H = hand(J, 'L', 1, skin, '#101013', true), H2 = hand(J, 'R', -1, skin, '#101013', false); const rig = { id: 'violinist', J, fingers: { L: H.fingers, R: H2.fingers }, thumbs: { L: H.thumb, R: H2.thumb }, props: {}, parts: {} };
     const A = face(J, { skin, eye: '#25e07c', eyeGlow: 1.15, hair: '#cfd3dc', browTilt: .2, mouthX: 0 }); rig.anchors = A;
     // torso
     put(J.hips, cyl(.15, .16, .15, 18), trou, { p: [0, .04, 0], s: [1, 1, .72], name: 'pelvis' }); put(J.spine, cyl(.138, .15, .16, 18), vest, { p: [0, .06, 0], s: [1, 1, .72] });
-    put(J.chest, cyl(.172, .14, .42, 18), coat, { p: [0, .19, 0], s: [1, 1, .72], name: 'coatChest' }); put(J.chest, box(.15, .3, .012), vest, { p: [0, .06, .118], noInk: 1 });
+    put(J.chest, loft(TORSO), coat, { s: [1, 1, .72], name: 'coatChest' }); put(J.chest, box(.15, .3, .012), vest, { p: [0, .06, .118], noInk: 1 });
     [-1, 1].forEach(sd => { put(J.chest, ext([[0, .13], [sd * .1, .2], [sd * .125, .1], [sd * .09, -.05], [sd * .01, -.07]], .014, .004), coat, { p: [0, .06, .122], name: 'lapel' }); });
     [[.045, .17], [.045, .1], [.045, .03], [-.045, .17], [-.045, .1], [-.045, .03], [.045, -.04], [-.045, -.04]].forEach(b => put(J.chest, sph(.0075, 8, 6), metal, { p: [b[0], b[1] + .02, .135], s: [1, 1, .6], noInk: 1 }));   // double-breasted buttons
     put(J.neck, cyl(.044, .05, .1, 12), skin === '' ? shirt : toon(skin), { p: [0, .02, 0], noInk: 1 }); put(J.neck, new T.TorusGeometry(.062, .02, 8, 16), shirt, { p: [0, -.01, 0], r: [PI / 2, 0, 0], s: [1, 1, 1.2] }); put(J.neck, sph(.024, 8, 6), shirt, { p: [0, -.035, .06] });   // cravat
@@ -119,7 +122,7 @@
     put(J.spine, cyl(.15, .15, .03, 18), toon('#0b0b0d'), { p: [0, .04, 0], s: [1.03, 1, .75] }); put(J.spine, box(.03, .028, .012), metal, { p: [0, .025, .115], noInk: 1 });
     // coat skirt: 5 panels hinged at the hips so the legs never poke through and the Stage 3 gait can swing them; hem at mid-calf
     const SK = [['skirtF', -PI / 4, PI / 2], ['skirtL', PI / 4, PI / 2], ['skirtBL', 3 * PI / 4, PI / 4 - .03], ['skirtBR', PI + .03, PI / 4 - .03], ['skirtR', 5 * PI / 4, PI / 2]];
-    SK.forEach(a => { const p = grp(J.hips, a[0], 0, .0, 0); rig.parts[a[0]] = p; put(p, hang(new T.CylinderGeometry(.168, .262, .6, 14, 1, true, a[1], a[2])), toon('#18181c', { side: T.DoubleSide }), { s: [1, 1, .8], name: a[0] + 'Mesh' }); });
+    SK.forEach(a => { const p = grp(J.hips, a[0], 0, .0, 0); rig.parts[a[0]] = p; put(p, hang(new T.CylinderGeometry(.168, .262, .6, 14, 1, true, a[1], a[2])), toon('#26262d', { side: T.DoubleSide }), { s: [1, 1, .8], name: a[0] + 'Mesh' }); });
     put(J.hips, box(.025, .6, .004), coatD, { p: [0, -.3, .21], noInk: 1 });   // centre-front seam
     // arms: leather sleeves with strap cuffs; the right glove is a full glove, the left leaves the finger tips bare (violin hand)
     [['L', 1], ['R', -1]].forEach(([s, sd]) => {
@@ -129,7 +132,7 @@
       put(ft, cyl(.05, .058, .13, 12), boot, { p: [0, .05, 0] }); put(ft, caps(.05, .13), boot, { p: [0, -.03, .06], r: [PI / 2, 0, 0], s: [1, 1.15, .78] }); put(ft, box(.1, .022, .27), toon('#080809'), { p: [0, -.07, .06], noInk: 1 });
     });
     // hair: silver swept back, a messy bun with a tie, short side locks (3-segment pivots, hair0..2) and a beard + moustache
-    const hd = J.head; put(hd, sph(.099, 18, 12, 0), hairC, { p: [0, .075, -.012], s: [1.02, 1.06, 1.06], name: 'hairCap' });
+    const hd = J.head; put(hd, new T.SphereGeometry(.101, 20, 14, 0, PI * 2, 0, 1.95), hairC, { p: [0, .07, -.014], r: [-.5, 0, 0], s: [1.03, 1.06, 1.06], name: 'hairCap' });
     [[-1, 0], [1, 0]].forEach(([sd]) => { const a = grp(hd, 'hairSide' + (sd > 0 ? 'L' : 'R'), sd * .09, .12, .0); put(a, caps(.018, .08), hairC, { p: [0, -.04, -.01], r: [.1, 0, sd * .1], noInk: 1 }); const b = grp(a, 'hairSideB' + (sd > 0 ? 'L' : 'R'), 0, -.09, -.01); put(b, caps(.014, .07), hairC, { p: [0, -.035, -.005], r: [.15, 0, 0], noInk: 1 }); });
     const bun = grp(hd, 'bun', 0, .17, -.09); put(bun, sph(.05, 12, 9), hairC, { name: 'bunBall' }); put(bun, new T.TorusGeometry(.04, .006, 6, 14), toon('#1a1a1e'), { r: [PI / 2, 0, 0], noInk: 1, p: [0, -.03, 0] });
     rig.parts.bun = bun; for (let i = 0; i < 3; i++) { const st = grp(hd, 'hairBack' + i, (i - 1) * .035, .12, -.085); put(st, caps(.014, .16), hairC, { p: [0, -.09, -.02], r: [.25, 0, (i - 1) * .1], noInk: 1 }); }
@@ -159,11 +162,11 @@
     return { group: g, anchors: L };
   }
   function buildGuitarist() {
-    const J = skeleton(), hairC = toon('#dfe2e9'), jack = toon('#141417'), jackD = toon('#0c0c0e'), tee = toon('#3a2a2c'), jean = toon('#2d3544'), skinHex = '#e7c6ad', boot = toon('#2f2a25'), metal = toon('#aab0ba');
+    const J = skeleton(), hairC = toon('#dfe2e9'), jack = toon('#1f1f24'), jackD = toon('#0c0c0e'), tee = toon('#3a2a2c'), jean = toon('#2d3544'), skinHex = '#e7c6ad', boot = toon('#2f2a25'), metal = toon('#aab0ba');
     const HL = hand(J, 'L', 1, skinHex, '#171518', true), HR = hand(J, 'R', -1, skinHex, '#171518', true); const rig = { id: 'guitarist', J, fingers: { L: HL.fingers, R: HR.fingers }, thumbs: { L: HL.thumb, R: HR.thumb }, props: {}, parts: {} };
     rig.anchors = face(J, { skin: skinHex, eye: '#222', hair: '#cfd3dc', browTilt: -.1, lip: '#b07a70' });
     // torso: short spiked leather jacket over a torn tee
-    put(J.hips, cyl(.15, .16, .15, 18), jean, { p: [0, .04, 0], s: [1, 1, .7] }); put(J.spine, cyl(.135, .148, .16, 18), tee, { p: [0, .06, 0], s: [1, 1, .7] }); put(J.chest, cyl(.172, .14, .42, 18), jack, { p: [0, .19, 0], s: [1, 1, .74], name: 'jacketChest' });
+    put(J.hips, cyl(.15, .16, .15, 18), jean, { p: [0, .04, 0], s: [1, 1, .7] }); put(J.spine, cyl(.135, .148, .16, 18), tee, { p: [0, .06, 0], s: [1, 1, .7] }); put(J.chest, loft(TORSO), jack, { s: [1, 1, .74], name: 'jacketChest' });
     put(J.chest, box(.12, .28, .01), tee, { p: [0, .08, .118], noInk: 1 }); [-1, 1].forEach(sd => put(J.chest, ext([[0, .14], [sd * .115, .21], [sd * .135, .06], [sd * .1, -.1], [sd * .01, -.06]], .016, .004), jack, { p: [0, .06, .124], name: 'lapel' }));
     [-1, 1].forEach(sd => { const col = grp(J.chest, 'collar' + (sd > 0 ? 'L' : 'R'), sd * .06, .16, .05); put(col, ext([[0, 0], [sd * .06, .01], [sd * .07, .09], [sd * .015, .06]], .012, .003), jack, { r: [-.1, 0, 0] }); });
     put(J.neck, cyl(.044, .05, .1, 12), toon(skinHex), { p: [0, .02, 0], noInk: 1 });
@@ -182,7 +185,7 @@
       put(ft, cyl(.056, .064, .14, 12), boot, { p: [0, .06, 0] }); put(ft, caps(.055, .13), boot, { p: [0, -.03, .06], r: [PI / 2, 0, 0], s: [1, 1.15, .8] }); put(ft, box(.11, .03, .28), toon('#0b0a09'), { p: [0, -.068, .06], noInk: 1 });
     });
     // head: long silver hair as pivot strands (3 per side, 2 segments each, for the Stage 2 sway), round red shades, a cigarette in the mouth corner
-    const hd = J.head; put(hd, sph(.099, 18, 12), hairC, { p: [0, .075, -.014], s: [1.04, 1.07, 1.08], name: 'hairCap' });
+    const hd = J.head; put(hd, new T.SphereGeometry(.102, 20, 14, 0, PI * 2, 0, 1.95), hairC, { p: [0, .07, -.016], r: [-.5, 0, 0], s: [1.05, 1.07, 1.08], name: 'hairCap' });
     [-1, 1].forEach(sd => [0, 1, 2].forEach(i => { const a = grp(hd, 'hair' + (sd > 0 ? 'L' : 'R') + i, sd * (.075 + i * .012), .125 - i * .02, -.02 - i * .016); put(a, caps(.021, .13), hairC, { p: [0, -.075, 0], r: [.05, 0, sd * .06], name: 'hairA' }); const b = grp(a, 'hairB' + (sd > 0 ? 'L' : 'R') + i, 0, -.15, 0); put(b, caps(.017, .16 - i * .02), hairC, { p: [0, -.085, 0], r: [.1, 0, sd * .05], noInk: 1 }); }));
     for (let i = 0; i < 4; i++) { const a = grp(hd, 'hairBack' + i, (i - 1.5) * .045, .13, -.09); put(a, caps(.025, .2), hairC, { p: [0, -.12, -.01], r: [.2, 0, (i - 1.5) * .08], noInk: 1 }); }
     put(hd, box(.075, .075, .02), hairC, { p: [0, .16, .06], r: [.55, 0, 0], noInk: 1 });   // fringe

@@ -2,19 +2,19 @@
 <style>html,body{margin:0;background:#cfc7b4}canvas{display:block}</style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="../play/js/l5_rigs.js"></script>
-<script>
+<body><script>
 /* Dev harness for the Level 5 kit (js/l5_rigs.js): window.L5P.show(id, pose, azDeg, elDeg, dist, ink) renders one view. Not part of the game. */
 const T = THREE, L5 = VG.L5, W = +new URLSearchParams(location.search).get('w') || 520, H = +new URLSearchParams(location.search).get('h') || 760;
-const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.setClearColor('#cfc7b4'); r.outputEncoding = T.sRGBEncoding; document.body.appendChild(r.domElement);
+const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.setClearColor('#cfc7b4'); document.body.appendChild(r.domElement);
 const sc = new T.Scene(), cam = new T.PerspectiveCamera(26, W / H, .1, 50);
-sc.add(new T.HemisphereLight('#ffffff', '#8c8470', .85)); const key = new T.DirectionalLight('#fff3dd', 1.5); key.position.set(3, 5, 4); sc.add(key); const rim = new T.DirectionalLight('#ffd9a8', 1.1); rim.position.set(-4, 3, -4); sc.add(rim);
+sc.add(new T.HemisphereLight('#fff6e8', '#6b5f55', .55)); const key = new T.DirectionalLight('#fff0d8', 1.05); key.position.set(3, 5, 4); sc.add(key); const rim = new T.DirectionalLight('#ffc890', .7); rim.position.set(-4, 3, -4); sc.add(rim);
 const rigs = {}; let cur = null;
 const B = L5.basis, v = (a, b) => [a, b];
 /* pose tables (stage 1: rest stands and the prop-holding poses that prove the anchors; the finisher poses come in stage 3) */
 const POSES = {
   violinist: {
     rest(rg) { const V = rg.props.violin, Bw = rg.props.bow, J = rg.J;
-      L5.snap(V, 'neckGrip', J.handL, [0, -.055, .02], B([0, .25, 1], [-1, 0, 0])); L5.snap(Bw, 'frogGrip', J.handR, [0, -.05, .02], B([0, -.92, .38], [1, 0, 0]));
+      L5.snap(V, 'neckGrip', J.handL, [0, -.055, .02], B([0, 1, -.18], [-1, 0, 0])); L5.snap(Bw, 'frogGrip', J.handR, [0, -.05, .02], B([0, -.92, .38], [1, 0, 0]));
       return { hip: { p: [0, 0, 0] }, head: [.04, 0, 0], footL: { p: [.11, 0, 0], yaw: -.1 }, footR: { p: [-.11, 0, 0], yaw: .1 }, handL: { p: [.23, -.55, .06], q: [0, 0, 0] }, handR: { p: [-.2, -.47, .08], q: [0, 0, 0] }, curlL: .75, curlR: .75 }; },
     play(rg) { const V = rg.props.violin, Bw = rg.props.bow, J = rg.J;
       L5.snap(V, 'chin', J.head, [.05, -.05, .035], B([.22, -.16, .96], [-.05, 1, .12])); L5.snap(Bw, 'contact', V.group, [0, -.012, .045], B([-1, .05, 0], [0, 0, -1]));
