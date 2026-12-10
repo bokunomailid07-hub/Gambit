@@ -243,6 +243,7 @@
     });
     J.root.updateMatrixWorld(true);
     if (rig.strap) updateStrap(rig);
+    if (rig.glbSync) rig.glbSync();
   }
 
   /* guitar strap: a fixed-topology ribbon (N segments, vertex buffer rewritten in place, no allocation) from the guitar's upper pin over the left shoulder and across the back to its tail pin */
@@ -254,7 +255,7 @@
   const _sp = v3(0, 0, 0), _nx = v3(0, 0, 0);
   function updateStrap(rig) {
     const S = rig.strap, g = rig.props.guitar, J = rig.J, rinv = _m.copy(J.root.matrixWorld).invert(), pts = S.pts;
-    g.anchors.strapTop.getWorldPosition(pts[0]); J.chest.localToWorld(pts[1].set(.15, .2, .0)); J.chest.localToWorld(pts[2].set(-.02, .2, -.14)); g.anchors.strapTail.getWorldPosition(pts[3]);   // pin, over the shoulder, across the back, tail pin
+    g.anchors.strapTop.getWorldPosition(pts[0]); J.chest.localToWorld(pts[1].copy(rig.strapPts ? rig.strapPts[0] : _sp.set(.15, .2, .0))); J.chest.localToWorld(pts[2].copy(rig.strapPts ? rig.strapPts[1] : _sp.set(-.02, .2, -.14))); g.anchors.strapTail.getWorldPosition(pts[3]);   // pin, over the shoulder, across the back, tail pin
     for (let i = 0; i < 4; i++) pts[i].applyMatrix4(rinv); const pa = S.mesh.geometry.attributes.position, w = .028;
     for (let i = 0; i <= S.N; i++) { S.curve.getPoint(i / S.N, _sp); S.curve.getTangent(i / S.N, _nx); _nx.cross(v3(0, 0, 1)).normalize().multiplyScalar(w); if (_nx.lengthSq() < 1e-8) _nx.set(w, 0, 0); pa.setXYZ(i * 2, _sp.x - _nx.x, _sp.y - _nx.y, _sp.z - _nx.z); pa.setXYZ(i * 2 + 1, _sp.x + _nx.x, _sp.y + _nx.y, _sp.z + _nx.z); }
     pa.needsUpdate = true;
@@ -262,45 +263,69 @@
   function setInk(rig, on) { rig.J.root.traverse(o => { if (o.userData && o.userData.ink) o.visible = !!on; }); }
 
   /* ---------- sculpted .glb slot-in (Full / Mobile tiers) ----------
-     The generated bodies (play/assets/l5/<id>_<tier>.glb) are skinned to a 17-joint armature whose rest positions equal the procedural skeleton above. Their joint AXES differ, so the
-     game does not use the file's bones: attachGLB() builds a new SkinnedMesh from the file's geometry + skin weights and binds it to the procedural pivots (same names), with the
-     bind inverses taken from the pivots at rest. solve() then drives the sculpt exactly as it drove the procedural body (single source, no mixer). The procedural body meshes are
-     hidden, the file's props replace the procedural ones, and the prop anchors are the values MEASURED on the generated meshes (the empties in the file are placeholders). */
-  const GLB_PROPS = {   // measured on the full exports (bbox + width profiles); violin is scaled x1.2 (the sculpt is 0.49 m long)
-    violin: { node: 'violin', scale: 1.2, anchors: { neckGrip: [0, .145, 0], chin: [-.06, -.2, .0], bridge: [0, -.06, .022], scroll: [0, .278, 0], tail: [0, -.29, 0] } },
-    bow: { node: 'bow', scale: 1, anchors: { frogGrip: [0, .05, 0], contact: [0, .34, .012], tip: [0, .72, 0] } },
-    guitar: { node: 'guitar', scale: 1, anchors: { neckGrip: [0, .15, 0], strumGrip: [0, -.2, .03], strapTop: [0, .3, -.01], strapTail: [0, -.5, 0], jack: [.15, -.33, .0] } }
-  };
-  const glbCache = {};
+     play/assets/l5/<id>_<tier>.glb: a skinned body on a 17-joint armature (the joint names of skeleton() above, but with the arm joints fitted to the sculpt, so the file's bone axes and arm
+     rests differ from ours), the props as separate meshes with anchor empties (<prop>_<anchor>), the cigarette, face decals, and _SKIRT / _HAIR vertex masks.
+     The procedural rig stays as an INVISIBLE proxy: solve() does the IK and the pose tables exactly as before, and glbSync() retargets every solved joint onto the file's bones
+     (q_bone = restWorld(parent)^-1 * q_joint * restWorld(bone), so the file's bone orientations do not matter), moves the file's props to the proxy props, and the proxy props take their
+     anchors from the file's empties. Still a pure function of the pose: the only state is the cosmetic sway (L5.update). */
+  const SWAY_F = `
+      vec3 transformed = vec3( position );
+      float sk = _skirt * uK.x, hr = _hair * uK.y;
+      float wob = sin(uT * 2.1 + position.y * 9.0) * .5 + sin(uT * 3.7 + position.x * 13.0) * .25;
+      transformed += uSwing * (sk + hr * 1.4);
+      transformed.x += wob * (sk * .010 + hr * .016); transformed.z += wob * (sk * .012 + hr * .010); transformed.y -= (sk + hr) * length(uSwing) * .35;`;
+  function swayMaterial(U) {   // toon + vertex colours + the masked skirt / hair sway (r147 lower-cases custom glTF attributes: _skirt, _hair)
+    const t = new T.MeshToonMaterial({ vertexColors: true, gradientMap: RAMP, side: T.DoubleSide });
+    t.onBeforeCompile = s => { Object.assign(s.uniforms, U); s.vertexShader = 'attribute float _skirt; attribute float _hair; uniform float uT; uniform vec3 uSwing; uniform vec2 uK;\n' + s.vertexShader.replace('#include <begin_vertex>', SWAY_F); };
+    t.customProgramCacheKey = () => 'l5sway'; return t;
+  }
   function inkSkinned(mesh) {
     const m = new T.MeshBasicMaterial({ color: '#0b0a0e', side: T.BackSide });
     m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', '#include <skinning_vertex>\n transformed += normalize(objectNormal) * .0035;'); };
     m.customProgramCacheKey = () => 'l5inkskin';
     const k = new T.SkinnedMesh(mesh.geometry, m); k.bind(mesh.skeleton, mesh.bindMatrix); k.userData.ink = 1; k.frustumCulled = false; return k;
   }
+  const glbCache = {}, _gm = new T.Matrix4(), _gq = new T.Quaternion(), _gv = new T.Vector3();
   function attachGLB(rig, gltf, tier) {
-    const J = rig.J; let body = null; const found = {};
-    gltf.scene.traverse(o => { if (o.isSkinnedMesh) body = o; else if (o.isMesh) found[o.name.replace(/_(full|mobile)$/, '')] = o; });
-    if (!body) throw new Error('L5 glb: no skinned body');
-    J.root.traverse(o => { if (o.isMesh) o.visible = false; });   // the procedural body (and its ink) goes; the strap is switched back on below
-    const bones = body.skeleton.bones.map(b => { if (!J[b.name]) throw new Error('L5 glb: unknown joint ' + b.name); return J[b.name]; });
-    J.root.updateMatrixWorld(true);
-    const mat = toon('#8c8c8c', { vertexColors: true, side: T.DoubleSide }), sm = new T.SkinnedMesh(body.geometry, mat);
-    sm.name = 'sculpt'; sm.frustumCulled = false; sm.castShadow = true; J.root.add(sm); sm.updateMatrixWorld(true);
-    sm.bind(new T.Skeleton(bones), sm.matrixWorld);
-    sm.add(inkSkinned(sm));
-    Object.keys(GLB_PROPS).forEach(k => {
-      const spec = GLB_PROPS[k], src = found[spec.node]; if (!rig.props[k] || !src) return;
-      const g = new T.Group(); g.name = k; const geo = src.geometry.clone(); if (spec.scale !== 1) geo.scale(spec.scale, spec.scale, spec.scale);
-      const m = new T.Mesh(geo, geo.attributes.color ? toon('#8c8c8c', { vertexColors: true, side: T.DoubleSide }) : toon(k === 'bow' ? '#5a2c1a' : '#333')); m.castShadow = true; g.add(m);
-      const ink = new T.Mesh(geo, INK); ink.userData.ink = 1; g.add(ink);
-      const A = {}; Object.keys(spec.anchors).forEach(n => { const a = spec.anchors[n]; A[n] = grp(g, n, a[0], a[1], a[2]); });
-      rig.props[k] = { group: g, anchors: A };
+    const J = rig.J, root = gltf.scene, byName = {}, bones = {}; root.traverse(o => { byName[o.name] = o; if (o.isBone) bones[o.name] = o; });
+    J.root.traverse(o => { if (o.isMesh && !(rig.strap && o === rig.strap.mesh)) o.visible = false; });   // the procedural body is only a pose proxy now
+    J.root.add(root); J.root.updateMatrixWorld(true);
+    const U = { uT: { value: 0 }, uSwing: { value: new T.Vector3() }, uK: { value: new T.Vector2(1, 1) } }, sway = swayMaterial(U), plain = toon('#ffffff', { vertexColors: true, side: T.DoubleSide });
+    let body = null;
+    root.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; o.castShadow = true;
+      if (o.geometry.attributes.color) { const sw = o.isSkinnedMesh && o.geometry.attributes._skirt; o.material = sw ? sway : plain; if (sw) body = o; }
+      else if (o.material && o.material.emissive) o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity, 1.4); });
+    if (body) body.add(inkSkinned(body));
+    const rq = new T.Quaternion().copy(J.root.getWorldQuaternion(new T.Quaternion())).invert(), restW = {}, parW = {};
+    Object.keys(bones).forEach(n => { restW[n] = bones[n].getWorldQuaternion(new T.Quaternion()).premultiply(rq); parW[n] = bones[n].parent.getWorldQuaternion(new T.Quaternion()).premultiply(rq); });
+    /* props: the proxy prop keeps its group; its anchors take the position / rotation of the file's empties (measured on the sculpt by the pipeline), expressed in the prop mesh's frame */
+    const nodes = {};
+    Object.keys(rig.props).forEach(k => {
+      const node = byName[k + '_' + tier]; if (!node) return; node.updateMatrixWorld(true); const inv = new T.Matrix4().copy(node.matrixWorld).invert(), pr = rig.props[k];
+      Object.keys(pr.anchors).forEach(n => { const e = byName[k + '_' + n]; if (!e) return; e.updateMatrixWorld(true); _gm.multiplyMatrices(inv, e.matrixWorld).decompose(pr.anchors[n].position, pr.anchors[n].quaternion, _gv); });
+      nodes[k] = node;
     });
-    if (rig.strap && rig.strap.mesh) rig.strap.mesh.visible = true;
-    rig.glb = tier; return rig;
+    if (byName.cigarette && bones.head) bones.head.attach(byName.cigarette);   // the cigarette rides the head bone; cigarette_lip / cigarette_ember stay as its children
+    if (rig.strap && byName.strap_shoulder && byName.strap_back) { rig.strapPts = ['strap_shoulder', 'strap_back'].map(n => J.chest.worldToLocal(byName[n].getWorldPosition(new T.Vector3()))); }
+    const restPos = bones.hips.position.clone(), hq = parW.hips.clone().invert();
+    rig.glb = { tier, root, bones, byName, U };
+    rig.glbSync = () => {
+      J.root.updateMatrixWorld(true);
+      for (const n in J) { const b = bones[n]; if (b) b.quaternion.copy(parW[n]).invert().multiply(J[n].quaternion).multiply(restW[n]); }
+      _gv.copy(J.hips.position); _gv.y -= DIM.hips; bones.hips.position.copy(restPos).add(_gv.applyQuaternion(hq));
+      root.updateMatrixWorld(true);
+      Object.keys(nodes).forEach(k => { const n = nodes[k], g = rig.props[k].group; g.updateMatrixWorld(true); _gm.copy(n.parent.matrixWorld).invert().multiply(g.matrixWorld).decompose(n.position, n.quaternion, n.scale); n.updateMatrixWorld(true); });
+    };
+    rig.glbSync(); return rig;
   }
-  /* async: builds the procedural rig (the joints / props / strap the poses need) and swaps the body for the sculpt. Falls back to the procedural body if the file is missing. */
+  /* cosmetic secondary motion for the masked skirt / hair: call once per frame after solve, with the frame dt. Swing opposes the hips' velocity (damped spring), plus a slow wobble. Cheap: three uniforms. */
+  function update(rig, dt) {
+    const G = rig.glb; if (!G) return; const hp = rig.J.hips.getWorldPosition(_gv); dt = Math.max(1e-3, Math.min(dt || .016, .05));
+    if (!G.prev) { G.prev = hp.clone(); G.sw = new T.Vector3(); } const vel = hp.clone().sub(G.prev).divideScalar(dt); G.prev.copy(hp);
+    const tgt = vel.multiplyScalar(-.05); tgt.x = clamp(tgt.x, -.1, .1); tgt.y = 0; tgt.z = clamp(tgt.z, -.1, .1); G.sw.lerp(tgt, 1 - Math.exp(-dt * 7));
+    G.U.uT.value += dt; G.U.uSwing.value.copy(G.sw); const k = G.tier === 'mobile' ? .8 : 1; G.U.uK.value.set(k, k);
+  }
+  /* async: builds the proxy rig and swaps in the sculpt. Falls back to the procedural body if the file is missing or the loader is absent. */
   function loadGLB(id, tier, base) {
     tier = tier || (matchMedia('(pointer:coarse)').matches ? 'mobile' : 'full'); base = base || '../play/assets/l5/';
     const rig = VG.L5.build(id), url = base + id + '_' + tier + '.glb';
@@ -310,5 +335,5 @@
   }
 
   const BUILD = { violinist: buildViolinist, guitarist: buildGuitarist };
-  VG.L5 = { loadGLB, attachGLB, basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
+  VG.L5 = { loadGLB, attachGLB, update, basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
 })();
