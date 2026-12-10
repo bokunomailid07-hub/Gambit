@@ -1,4 +1,4 @@
-"""Void Gambit - Level 5 (Violinist / Metal Guitarist) production pipeline: raw image-to-3D meshes -> rigged, decimated .glb (Full and Mobile).
+"""Void Gambit - Level 5 (Violinist / Metal Guitarist / Vampire) production pipeline: raw image-to-3D meshes -> rigged, decimated .glb (Full and Mobile).
 
 Runs inside Blender 5.x (live through the MCP:  exec(open('.../l5_pipeline.py').read(), {'__file__': '.../l5_pipeline.py'})  and then  run('violinist') / run('guitarist')).
 Input : tools/raw_glb/level5_raw/<violinist|guitarist|violin|guitar>_raw.glb  (Hunyuan3D-2mini, single image, no texture) and the cut-out views in tools/raw_glb/inputs/level5/crops/
@@ -7,15 +7,16 @@ Output: play/assets/l5/<id>_full.glb and <id>_mobile.glb. Each file holds: the s
         neckGrip, strumGrip, strapTop, strapTail, jack), and vertex colours (COLOR_0) projected from the reference view.
 Conventions: Blender Z up, character faces -Y (glTF +Z, as l5_rigs.js), its LEFT hand is +X, feet on z = 0, 1 unit = 1 m. Joint positions are the DIM table of l5_rigs.js (the game's own rig).
 """
-import bpy, bmesh, math, os, json
+import bpy, bmesh, math, os, json, re
 import numpy as np
 from mathutils import Vector, Matrix
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(globals().get('__file__', 'C:/Users/bokun/Documents/Gambit/tools/blender/l5_pipeline.py')), '..', '..'))
 RAW = os.path.join(ROOT, 'tools', 'raw_glb', 'level5_raw'); CROPS = os.path.join(ROOT, 'tools', 'raw_glb', 'inputs', 'level5', 'crops'); OUT = os.path.join(ROOT, 'play', 'assets', 'l5')
 DIM = dict(hips=.93, spine=.08, chest=.22, neck=.16, head=.07, shW=.205, shY=.11, upper=.29, fore=.27, hipW=.09, hipY=-.035, thigh=.42, shin=.40, ankle=.075)
-BODY_H = {'violinist': 1.66, 'guitarist': 1.66}                      # total height incl. hair; the rig stands 1.63 m before hair
+BODY_H = {'violinist': 1.66, 'guitarist': 1.66, 'vampire': 1.75}                      # total height incl. hair; the rig stands 1.63 m before hair
 TRIS = {'full': dict(body=14000, prop=3000), 'mobile': dict(body=4500, prop=1000)}
+TRIS_V = {'full': dict(body=16600, prop=0), 'mobile': dict(body=5200, prop=0)}      # the Vampire carries no prop: the whole budget goes to the body (decals and fangs add a few hundred)
 
 
 def log(*a): print('[l5]', *a, flush=True)
@@ -48,7 +49,7 @@ def keep_islands(o, min_frac=.01):
                     if g.index not in seen: seen.add(g.index); st.append(g)
         isl.append(cur)
     big = max(len(i) for i in isl); kill = [f for i in isl if len(i) < big * min_frac for f in i]
-    bmesh.ops.delete(bm, geom=kill, context='FACES'); bm.to_mesh(o.data); bm.free(); o.data.update(); return len(isl)
+    bmesh.ops.delete(bm, geom=kill, context='FACES_ONLY'); bm.to_mesh(o.data); bm.free(); o.data.update(); return len(isl)
 
 
 def cut_box(o, pred):
@@ -81,9 +82,10 @@ def smooth_shade(o):
 
 
 # ------------------------------------------------------------------------------------------------ armature
-def joint_table():
-    """world positions (x, y, z) of every bone head of l5_rigs.js skeleton() in Blender axes (x = three x, y = -three z, z = three y); the rig is symmetric about x = 0"""
-    D = DIM; hips = D['hips']; spine = hips + D['spine']; chest = spine + D['chest']; neck = chest + D['neck']; head = neck + D['head']; J = {'hips': (0, 0, hips), 'spine': (0, 0, spine), 'chest': (0, 0, chest), 'neck': (0, 0, neck), 'head': (0, 0, head)}
+def joint_table(k=1.0):
+    """world positions (x, y, z) of every bone head of l5_rigs.js skeleton() in Blender axes (x = three x, y = -three z, z = three y); the rig is symmetric about x = 0.
+    k scales every DIM length (the Vampire is 1.75 m, the others 1.66 m: k = 1.75 / 1.66)."""
+    D = {n: v * k for n, v in DIM.items()}; hips = D['hips']; spine = hips + D['spine']; chest = spine + D['chest']; neck = chest + D['neck']; head = neck + D['head']; J = {'hips': (0, 0, hips), 'spine': (0, 0, spine), 'chest': (0, 0, chest), 'neck': (0, 0, neck), 'head': (0, 0, head)}
     for s, sd in (('L', 1), ('R', -1)):
         ua = (sd * D['shW'], 0, chest + D['shY']); fa = (ua[0], 0, ua[2] - D['upper']); hd = (ua[0], 0, fa[2] - D['fore'])
         th = (sd * D['hipW'], 0, hips + D['hipY']); sh = (th[0], 0, th[2] - D['thigh']); ft = (th[0], 0, sh[2] - D['shin'])
@@ -107,28 +109,29 @@ PARENT = {'hips': None, 'spine': 'hips', 'chest': 'spine', 'neck': 'chest', 'hea
 for _s in 'LR': PARENT.update({'uA' + _s: 'chest', 'fA' + _s: 'uA' + _s, 'hand' + _s: 'fA' + _s, 'th' + _s: 'hips', 'sh' + _s: 'th' + _s, 'ft' + _s: 'sh' + _s})
 
 
-def build_armature(J, name='L5rig'):
+def build_armature(J, name='L5rig', parent=None, tips=None):
     arm = bpy.data.armatures.new(name); ao = bpy.data.objects.new(name, arm); bpy.context.scene.collection.objects.link(ao); bpy.context.view_layer.update(); sel_only(ao); bpy.ops.object.mode_set(mode='EDIT')
-    kids = {}
-    for b, p in PARENT.items():
+    PAR = parent or PARENT; tips = tips or {}; kids = {}
+    for b, p in PAR.items():
         if p: kids.setdefault(p, []).append(b)
     eb = {}
-    for b in PARENT:
+    for b in PAR:
         e = arm.edit_bones.new(b); e.head = Vector(J[b]); k = kids.get(b)
-        if k: tail = Vector(J[k[0]])
+        if b in tips: tail = Vector(tips[b])
+        elif k: tail = Vector(J[k[0]])
         elif b == 'head': tail = Vector(J[b]) + Vector((0, 0, .17))
         elif b.startswith('hand'): tail = Vector(J[b]) + Vector((0, 0, -.09))
         elif b.startswith('ft'): tail = Vector(J[b]) + Vector((0, -.12, -.075))
         else: tail = Vector(J[b]) + Vector((0, 0, -.05))
         if (tail - e.head).length < 1e-4: tail = e.head + Vector((0, 0, -.05))
         e.tail = tail; eb[b] = e
-    for b, p in PARENT.items():
+    for b, p in PAR.items():
         if p: eb[b].parent = eb[p]; eb[b].use_connect = False
     bpy.ops.object.mode_set(mode='OBJECT'); return ao
 
 
 # ------------------------------------------------------------------------------------------------ colours projected from the reference view
-def project_colours(o, crop, face_dir=-1, head_z=None, lift=(.78, 1.25)):
+def project_colours(o, crop, face_dir=-1, head_z=None, lift=(.78, 1.25), feat_rows=.16, glove_fix=False):
     """Orthographic projection of the crop onto the mesh along Y: the crop's figure bounding box is mapped onto the mesh's x / z extent (the generator built the mesh from this very view).
     Only surfaces that FACE the camera take the image. The back and the sides are not in the picture, so they get a colour from what is known: the median front colour of the same height band
     (jacket, coat, trousers), and in the head region the hair colour (so the face - red shades, eyes, beard - can never be smeared over the back of the head or the bun). Finally a gamma / gain lift
@@ -154,6 +157,8 @@ def project_colours(o, crop, face_dir=-1, head_z=None, lift=(.78, 1.25)):
     nf = -nrm[:, 1] if face_dir < 0 else nrm[:, 1]
     zrel = co[:, 2]; head0 = (hi[2] - .24) if head_z is None else head_z
     w = smooth_step((nf - .15) / .55); w = np.where(zrel > head0, smooth_step((nf - .30) / .40), w)       # the head turns away sooner: the sides of the skull are hair, not face
+    if glove_fix:                                                                                   # the Vampire's black gloves hang at the sides of the red coat: their surfaces face sideways, so the front-facing rule would give them the coat's red; a dark picture colour outboard of the torso takes the image whatever the normal
+        gl = (img_col.max(1) < .24) & (np.abs(co[:, 0]) > .19) & (zrel > .50) & (zrel < .95); w = np.where(gl, 1.0, w)
     # per-height-band median of the colours that were seen from the front
     seen = nf > .5; band = np.floor((zrel - lo[2]) / .05).astype(int); bandcol = np.zeros_like(img_col); allmed = np.median(img_col[seen & (zrel < head0)], 0)
     for b in np.unique(band):
@@ -184,7 +189,7 @@ def project_colours(o, crop, face_dir=-1, head_z=None, lift=(.78, 1.25)):
             cx, cy = xx[sel].mean(), yy[sel].mean(); r_px = max(2.0, math.sqrt(sel.sum() / math.pi))
             out[sd] = ((cx - xc) * sc, lo[2] + (1 - (cy - y0) / (y1 - y0)) * (hi[2] - lo[2]), r_px * sc)
         return out
-    r_, g_, b_ = im0[..., 0], im0[..., 1], im0[..., 2]; top_rows = np.zeros_like(fig); top_rows[y0:y0 + int((y1 - y0) * .16)] = True                        # the face is in the top 16 % of the figure
+    r_, g_, b_ = im0[..., 0], im0[..., 1], im0[..., 2]; top_rows = np.zeros_like(fig); top_rows[y0:y0 + int((y1 - y0) * feat_rows)] = True                        # the face is in the top 16 % of the figure (12.5 % for the Vampire, whose red collar starts at 13.5 %)
     feat = {'red': blobs((r_ > .60) & (g_ < .32) & (b_ < .32) & top_rows), 'green': blobs((g_ > r_ + .12) & (g_ > b_ + .04) & (g_ > .42) & top_rows)}
     return col, feat
 
@@ -197,41 +202,103 @@ def seg_dist(p, a, b):
 def smooth_step(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
 
 
-def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10):
+ARM_RE = re.compile(r'^(uA|fA|hand)[LR]$'); LEG_RE = re.compile(r'^(th|sh|ft)[LR]$'); FING_RE = re.compile(r'^(fg[LR]\d_[abc]|thumb[LR]_[ab])$')
+def side_of(b): return 1 if re.search(r'([LR])(?=\d|_|$)', b).group(1) == 'L' else -1
+
+
+def finger_joints(o, J, k=1.0, glove=None):
+    """NEW (Vampire): finger bones fgL0..3_a/b/c (0 = little finger, 3 = index, as the 'fg' pivots of l5_rigs.js hand()) and thumbL_a/b, parented to handL / handR. The sculpt's hand is measured, not assumed: the vertices
+    around the fitted wrist joint (outboard of the torso, from just above the wrist down to the claw tips) give the hand's length, thickness and centre. The palm is the upper ~42 % of that length (the hand bone keeps it), the four
+    fingers share the rest (segments .40 / .33 / .27), the claw is the last bone's tip. The arms hang palm-in, so the fingers are spread along Y (front-back): index in front, little finger behind; the thumb sits in front and a little
+    medial, two bones. Returns (joint heads, tips of the last bones, parents, per-hand info for the weights and anchors)."""
+    co = np.array([v.co for v in o.data.vertices]); head, tip, par, info = {}, {}, {}, {}
+    for s, sd in (('L', 1), ('R', -1)):
+        hx, hy, hz = J['hand' + s]
+        m = (np.abs(co[:, 0] - hx) < .085) & (np.abs(co[:, 1] - hy) < .085) & (co[:, 2] < hz + .03) & (co[:, 2] > hz - .30) & (co[:, 0] * sd > .17)
+        if glove is not None: m &= glove                                                                      # the coat skirt hangs right beside the hand: only the glove-coloured (black) vertices count
+        zmin = float(np.percentile(co[m][:, 2], 1)) if m.sum() > 20 else hz - .20; Lh = max(.10, hz - zmin); zb = hz - .42 * Lh; Lf = zb - zmin
+        low = m & (co[:, 2] < zb + .02); ys = co[low][:, 1] if low.sum() > 10 else np.array([hy - .03, hy + .03]); y0, y1 = float(np.percentile(ys, 4)), float(np.percentile(ys, 96)); span = max(.04, y1 - y0)
+        xf = float(np.median(co[low][:, 0])) if low.sum() > 10 else hx
+        seg = (.40, .33, .27); yp, yi = y1 - .12 * span, y0 + .34 * span                                  # little finger (back) .. index (front)
+        for i in range(4):
+            fy = yp + (yi - yp) * i / 3.0; z = zb; ln = Lf * (1.0 - .06 * abs(i - 1.5) / 1.5)               # the middle fingers are a little longer
+            for n, sg in zip('abc', seg):
+                nm = 'fg%s%d_%s' % (s, i, n); head[nm] = (xf, fy, z); par[nm] = 'hand' + s if n == 'a' else 'fg%s%d_%s' % (s, i, 'abc'[('abc'.index(n)) - 1]); z -= ln * sg
+            tip['fg%s%d_c' % (s, i)] = (xf, fy, zb - ln)
+        tz = hz - .22 * Lh; tx = hx - sd * .012; ty = y0 + .10 * span; tl = .36 * Lh
+        head['thumb%s_a' % s] = (tx, ty, tz); par['thumb%s_a' % s] = 'hand' + s; head['thumb%s_b' % s] = (tx, ty - .008, tz - tl * .55); par['thumb%s_b' % s] = 'thumb%s_a' % s; tip['thumb%s_b' % s] = (tx, ty - .014, tz - tl)
+        tip['hand' + s] = (hx, (y0 + y1) / 2, zb + .005)                                                    # the hand bone runs from the wrist to the knuckle line
+        info[s] = dict(zb=zb, zmin=zmin, centre=(xf, (y0 + y1) / 2, hz - .24 * Lh), n=int(m.sum()), Lh=Lh, span=span)
+        log('hand', s, 'verts', int(m.sum()), 'length', round(Lh, 3), 'finger base z', round(zb, 3), 'y span', round(span, 3))
+    return head, tip, par, info
+
+
+def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, tips=None, fing=None, skirt=None, skirt_leg=.30, arm_block=None, arm_radius=None, cut_bridge=False):
     """proximity weights: each vertex follows the bones whose segment is nearest (inverse-distance^3, 3 strongest bones, normalised) and the weights are smoothed over the mesh edges. Bone heat is not used:
     generator meshes are not manifold, so heat fails or leaves ungrouped vertices.
-    arm_clamp: the arm bones (uA / fA / hand) only influence vertices OUTSIDE the torso: the influence ramps in from |x| = .17 to .23 (the torso half width; at the shoulder the edge moves in to |x| = .12 so the
+    arm_clamp: the arm bones (uA / fA / hand, and the finger bones) only influence vertices OUTSIDE the torso: the influence ramps in from |x| = .17 to .23 (the torso half width; at the shoulder the edge moves in to |x| = .12 so the
       shoulder cap still follows the arm), so lifting an arm to hold the guitar never drags the jacket flank, skirt or hips with it.
     leg_ramp = (z_full, z_zero): the leg bones (th / sh / ft) fade out between those heights, so the jacket skirt and the waist follow the hips, not the thighs (the Guitarist's jacket ends at the hips).
-    torso_passes: extra smoothing of the hips / spine / chest columns only, so the pelvis and spine bend as one skin, not in steps."""
-    co = np.array([v.co for v in o.data.vertices]); names = list(PARENT); kids = {}
-    for b, p in PARENT.items():
+    torso_passes: extra smoothing of the hips / spine / chest columns only, so the pelvis and spine bend as one skin, not in steps.
+    parent / tips / fing (Vampire): the armature with the finger bones. A finger bone only claims vertices within 3.2 cm of its segment and below the knuckle line (the palm stays on the hand bone); the smoothing
+      never washes a finger out (the finger columns keep at least 75 % of their raw weight); the claw (everything below the last bone's head) is the last bone's, fully.
+    arm_block (Vampire): per-vertex 0..1; the arm and finger bones lose that share of their weight (the coat skirt flares right under the hanging hand, so by proximity it would be dragged along with every raised arm).
+    skirt (Vampire): per-vertex 0..1 coat-skirt mask. On the skirt the leg bones keep only `skirt_leg` of their weight at the hem and the rest goes to the hips, so the billow does not drag the legs along."""
+    PAR = parent or PARENT; tips = tips or {}; co = np.array([v.co for v in o.data.vertices]); names = list(PAR); kids = {}
+    for b, p in PAR.items():
         if p: kids.setdefault(p, []).append(b)
     seg = {}
     for b in names:
-        a = np.array(J[b], float); k = kids.get(b); t = np.array(J[k[0]], float) if k else a + (np.array([0, 0, .17]) if b == 'head' else np.array([0, 0, -.09]) if b.startswith('hand') else np.array([0, -.1, -.07]) if b.startswith('ft') else np.array([0, 0, -.05]))
+        a = np.array(J[b], float); k = kids.get(b)
+        if b in tips: t = np.array(tips[b], float)
+        elif k: t = np.array(J[k[0]], float)
+        else: t = a + (np.array([0, 0, .17]) if b == 'head' else np.array([0, 0, -.09]) if b.startswith('hand') else np.array([0, -.1, -.07]) if b.startswith('ft') else np.array([0, 0, -.05]))
         seg[b] = (a, t)
     d = np.stack([seg_dist(co, *seg[b]) for b in names], 1)
+    isarm = [bool(ARM_RE.match(b) or FING_RE.match(b)) for b in names]
     for i, b in enumerate(names):                                                           # limbs do not claim the central column of the torso / head
-        if b[:2] in ('uA', 'fA') or b.startswith('hand'): sd = 1 if b.endswith('L') else -1; d[:, i] += np.where((co[:, 0] * sd < .12) & (co[:, 2] > J['hips'][2] - .05), .25, 0)
+        if isarm[i]: sd = side_of(b); d[:, i] += np.where((co[:, 0] * sd < .12) & (co[:, 2] > J['hips'][2] - .05), .25, 0)
     W = 1 / (d + .02) ** 3
     ax, az = np.abs(co[:, 0]), co[:, 2]
     if arm_clamp:
         xin = .17 - .05 * smooth_step((az - 1.25) / .08); f = smooth_step((ax - xin) / .06)
         for i, b in enumerate(names):
-            if b[:2] in ('uA', 'fA') or b.startswith('hand'): W[:, i] *= np.maximum(f, 1e-4)
+            if isarm[i]: W[:, i] *= np.maximum(f, 1e-4)
     if leg_ramp:
         f = 1 - smooth_step((az - leg_ramp[0]) / (leg_ramp[1] - leg_ramp[0]))
         for i, b in enumerate(names):
-            if b[:2] in ('th', 'sh', 'ft'): W[:, i] *= np.maximum(f, 1e-4)
-    keep = np.argsort(-W, 1)[:, :3]; M = np.zeros_like(W); np.put_along_axis(M, keep, np.take_along_axis(W, keep, 1), 1); M /= M.sum(1, keepdims=True)
+            if LEG_RE.match(b): W[:, i] *= np.maximum(f, 1e-4)
+    if arm_block is not None:
+        for i, b in enumerate(names):
+            if isarm[i]: W[:, i] *= np.maximum(1 - arm_block, 1e-4)
+    if arm_radius:                                                                           # an arm bone only moves what is close to it (a sleeve is ~5 cm thick): the coat skirt flaring beside a raised arm stays out
+        for i, b in enumerate(names):
+            if ARM_RE.match(b) and not b.startswith('uA'): W[:, i] *= np.maximum(1 - smooth_step((d[:, i] - arm_radius) / .035), 1e-4)
+    fcols = [i for i, b in enumerate(names) if FING_RE.match(b)]
+    if fing:
+        for i in fcols:
+            b = names[i]; s = 'L' if side_of(b) > 0 else 'R'; zb = fing[s]['zb']
+            W[:, i] *= (d[:, i] < .032) * smooth_step((zb + .02 - co[:, 2]) / .03) + 1e-6                 # near this finger and below the knuckle line, nothing else
+    ktop = 4 if fing else 3
+    keep = np.argsort(-W, 1)[:, :ktop]; M = np.zeros_like(W); np.put_along_axis(M, keep, np.take_along_axis(W, keep, 1), 1); M /= M.sum(1, keepdims=True); M0 = M.copy()
     bm = bmesh.new(); bm.from_mesh(o.data); bm.verts.ensure_lookup_table(); nb = [[e.other_vert(v).index for e in v.link_edges] for v in bm.verts]; bm.free()
     for _ in range(6):                                                                      # Laplacian smoothing of the weights over the surface
         N = np.array([M[n].mean(0) if n else M[i] for i, n in enumerate(nb)]); M = .5 * M + .5 * N
+    if fcols: M[:, fcols] = np.maximum(M[:, fcols], .75 * M0[:, fcols]); M /= M.sum(1, keepdims=True)
     tcols = [names.index(b) for b in ('hips', 'spine', 'chest')]
     for _ in range(torso_passes):                                                           # extra smoothing of the pelvis / spine / chest columns only
         N = np.array([M[n].mean(0) if n else M[i] for i, n in enumerate(nb)]); M[:, tcols] = .4 * M[:, tcols] + .6 * N[:, tcols]; M /= M.sum(1, keepdims=True)
+    if skirt is not None:                                                                    # coat skirt: the legs keep a little (skirt_leg at the hem), the rest of their weight goes to the hips
+        lcols = [i for i, b in enumerate(names) if LEG_RE.match(b)]; cut = (1 - skirt_leg) * np.clip(skirt, 0, 1); lost = M[:, lcols].sum(1) * cut; M[:, lcols] *= (1 - cut)[:, None]; M[:, names.index('hips')] += lost
+    if fing:                                                                                 # claws: below the last bone's head the vertex is that finger's last bone, fully (fgXn_c, thumbX_b)
+        for i in fcols:
+            b = names[i]
+            if not (b.endswith('_c') or (b.startswith('thumb') and b.endswith('_b'))): continue
+            wgt = smooth_step((J[b][2] + .006 - co[:, 2]) / .012) * (d[:, i] < .030); M *= (1 - wgt)[:, None]; M[:, i] += wgt
     k4 = np.argsort(-M, 1)[:, :4]; M4 = np.zeros_like(M); np.put_along_axis(M4, k4, np.take_along_axis(M, k4, 1), 1); M = M4; M[M < .02] = 0; M /= M.sum(1, keepdims=True)
+    if cut_bridge:                                                                            # the sculpt's sleeves touch the coat: one thin ring of triangles joins an arm-dominated vertex to a torso / skirt-dominated one and stretches into a web when the arm is raised. Delete exactly those triangles (the join is hidden between sleeve and flank).
+        ac = [i for i, b in enumerate(names) if ARM_RE.match(b) or FING_RE.match(b)]; aw = M[:, ac].sum(1); bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table()
+        kill = [f for f in bm.faces if max(aw[v.index] for v in f.verts) - min(aw[v.index] for v in f.verts) > .55]; log('cut', len(kill), 'bridge triangles'); bmesh.ops.delete(bm, geom=kill, context='FACES_ONLY'); bm.to_mesh(o.data); bm.free(); o.data.update()
     o.vertex_groups.clear(); vg = {b: o.vertex_groups.new(name=b) for b in names}
     for i in range(len(co)):
         for j in np.nonzero(M[i])[0]: vg[names[j]].add([i], float(M[i, j]), 'REPLACE')
@@ -240,20 +307,25 @@ def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10):
     return M
 
 
-def add_masks(o, who, col):
+def add_masks(o, who, col, hipz=None):
     """vertex masks the in-engine vertex shader reads (glTF custom attributes _SKIRT / _HAIR, 0..1, PER VERTEX, so they survive decimation):
        _SKIRT  the coat skirt (Violinist: everything between the waist and the hem) / the leather jacket skirt (Guitarist: only the dark leather below the waist, not the blue jeans), 0 at the waist, 1 at the hem
        _HAIR   silver hair: 0 at the roots, rising to 1 at the tips (and 1 over the whole bun), so the sway grows toward the ends"""
     co = np.array([v.co for v in o.data.vertices]); z = co[:, 2]; hi = co.max(0); col = col ** (1 / 2.2)                       # masks read the colour in the perceptual space the thresholds were tuned in
     if who == 'violinist': sk = smooth_step((.93 - z) / .40) * (z > .50)
+    elif who == 'vampire':                                                                  # the blood-red coat from the hip line down (0 at the hip, 1 at the hem at z .22); not the sleeves, not the black trousers inside the open front
+        red = (col[:, 0] > col[:, 1] + .12) & (col[:, 0] > col[:, 2] + .12); sk = smooth_step((hipz - z) / (hipz - .22)) * (z < hipz) * red * ~((np.abs(co[:, 0]) > .20) & (z > .60))
     else:
         leather = (col.mean(1) < .30) & (col[:, 2] - col[:, 0] < .06); sk = smooth_step((.98 - z) / .14) * (z > .76) * leather
     head0 = hi[2] - .24; lum = col.mean(1); sat = col.max(1) - col.min(1); hair = (z > head0 - .10) & (lum > .38) & (sat < .20) | (z > head0 + .12)
     hm = smooth_step((hi[2] - .06 - z) / .24) * hair
     if who == 'violinist': hm = np.maximum(hm, ((co[:, 1] > .035) & (z > hi[2] - .20) & hair).astype(float))      # the bun
+    if who == 'vampire':                                                                    # pale skin reads as 'hair' by colour: the front of the face (below the fringe) does not sway
+        hz = co[z > head0]; fy = hz[:, 1].min(); hm = hm * (1 - ((co[:, 1] < fy + .05) & (np.abs(co[:, 0]) < .075) & (z < hi[2] - .085) & (z > hi[2] - .24)))
     for name, arr in (('_SKIRT', sk), ('_HAIR', hm)):
         if name in o.data.attributes: o.data.attributes.remove(o.data.attributes[name])
         a = o.data.attributes.new(name, 'FLOAT', 'POINT'); a.data.foreach_set('value', arr.astype(np.float32))
+    return sk
 
 
 # ------------------------------------------------------------------------------------------------ props
@@ -320,12 +392,12 @@ def face_decals(who, body, ao, feat):
     The centres come from the reference view itself (the red lenses / green irises found in the crop, mapped through the same projection as the colours) so they do not depend on decimation, and are snapped onto
     the face surface by a ray; when the crop has no usable blob the rig's own eye positions are used."""
     co = np.array([v.co for v in body.data.vertices]); top = co[:, 2].max(); out = []
-    key = 'red' if who == 'guitarist' else 'green'; bl = feat.get(key, {})
+    key = 'red' if who in ('guitarist', 'vampire') else 'green'; bl = feat.get(key, {})
     if len(bl) == 2 and abs(bl[1][0] - bl[-1][0]) > .04 and abs(bl[1][1] - bl[-1][1]) < .02: xs = (abs(bl[1][0]) + abs(bl[-1][0])) / 2; zc = (bl[1][1] + bl[-1][1]) / 2; src = 'crop'
     else: xs, zc, src = .037, top - .12, 'rig fallback'
     xs = float(np.clip(xs, .03, .045)); log(who, 'eye line z', round(zc, 3), 'half spacing', round(xs, 3), '(' + src + ')')
-    if who == 'guitarist':
-        lens = flat_mat('lens_red', '#d4222e', .2, '#ff2a38', 1.4); rim = flat_mat('shade_rim', '#14090b', .5)
+    if who in ('guitarist', 'vampire'):
+        lens = flat_mat('lens_red', '#d4222e', .12 if who == 'vampire' else .2, '#ff2a38', 1.6 if who == 'vampire' else 1.4); rim = flat_mat('shade_rim', '#2a2a30' if who == 'vampire' else '#14090b', .35 if who == 'vampire' else .5)
         for sd in (1, -1):
             loc, nrm = surface_hit(body, (sd * xs, -.5, zc))
             if loc is None: continue
@@ -368,6 +440,26 @@ def strap_anchors(body, ao):
     return [empty('strap_shoulder', a, ao, 'chest', True), empty('strap_back', b, ao, 'chest', True)]
 
 
+def fangs(body, ao, zc):
+    """two small white fangs on the upper lip, skinned to the head (separate meshes `fang_L` / `fang_R`): a 5-sided cone, base on the lip, point down. They sit just below the shades' eye line, on the face surface, so they show in the grin."""
+    mat = flat_mat('fang_white', '#f4f1e8', .3); out = []
+    for sd, nm in ((1, 'fang_L'), (-1, 'fang_R')):
+        loc, nrm = surface_hit(body, (sd * .016, -.5, zc - .062))
+        if loc is None: continue
+        bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=5, radius1=0.0, radius2=.0042, depth=.017)
+        for v in bm.verts: v.co.z -= .0085                                                  # the base (radius2) at the origin, the point down
+        me = bpy.data.meshes.new(nm); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new(nm, me); bpy.context.scene.collection.objects.link(o); me.materials.append(mat)
+        o.location = Vector(loc) + Vector((0, -.004, -.002)); bind_to_head(o, ao); out.append(o)
+    return out
+
+
+def vampire_anchors(body, ao, finfo, zc):
+    """hand_grabL / hand_grabR at the centre of each palm (parented to the hand bone) and head_biteL at the left corner of the mouth (parented to the head bone, snapped to the face surface)"""
+    ex = [empty('hand_grab' + s, finfo[s]['centre'], ao, 'hand' + s, True) for s in 'LR']
+    loc, _ = surface_hit(body, (.034, -.5, zc - .068)); loc = Vector(loc) + Vector((0, -.004, 0)) if loc is not None else Vector((.034, -.09, zc - .068))
+    ex.append(empty('head_biteL', loc, ao, 'head', True)); return ex
+
+
 def export(objects, path):
     for x in bpy.context.view_layer.objects: x.select_set(False)
     for x in objects: x.select_set(True)
@@ -378,7 +470,8 @@ def export(objects, path):
 
 # ------------------------------------------------------------------------------------------------ driver
 CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)]),
-       'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')])}
+       'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')]),
+       'vampire': dict(raw='vampire', crop='vampire_front.png', arm_clamp=True, leg_ramp=None, props=[], fingers=True, tris=TRIS_V, feat_rows=.125)}
 # anchor tables = play/js/l5_rigs.js (three x, y, z) -> Blender (x, -z, y)
 ANCH = {'violin': {'neckGrip': (0, 0, .30), 'chin': (-.07, .02, -.11), 'bridge': (0, -.05, -.02), 'scroll': (0, 0, .49), 'tail': (0, 0, -.17)},
         'bow': {'frogGrip': (0, 0, .05), 'contact': (0, -.012, .34), 'tip': (0, 0, .72)},
@@ -392,17 +485,23 @@ def clean_character(who, o):                                                    
 
 
 def run(who, sizes=('full', 'mobile')):
-    cfg = CFG[who]
+    cfg = CFG[who]; k = BODY_H[who] / 1.66
     for o in list(objs()): objs().remove(o, do_unlink=True)
     body0 = import_raw(cfg['raw'], who + '_hi'); normalise(body0, BODY_H[who]); clean_character(who, body0)
-    J = fit_arms(body0, joint_table()); res = {}; log(who, 'elbow / wrist x', round(J['fAL'][0], 3), round(J['handL'][0], 3), round(J['fAR'][0], 3), round(J['handR'][0], 3))
+    J = fit_arms(body0, joint_table(k)); res = {}; log(who, 'elbow / wrist x', round(J['fAL'][0], 3), round(J['handL'][0], 3), round(J['fAR'][0], 3), round(J['handR'][0], 3))
     for q in sizes:
-        t = TRIS[q]; body = body0.copy(); body.data = body0.data.copy(); body.name = who + '_' + q; bpy.context.scene.collection.objects.link(body); bpy.context.view_layer.update()
-        n = decimate(body, t['body']); smooth_shade(body); col, feat = project_colours(body, cfg['crop']); add_masks(body, who, col)
-        ao = build_armature(J, 'L5rig_' + q); skin(body, ao, J, cfg['arm_clamp'], cfg['leg_ramp']); exp = [ao, body]
+        t = cfg.get('tris', TRIS)[q]; body = body0.copy(); body.data = body0.data.copy(); body.name = who + '_' + q; bpy.context.scene.collection.objects.link(body); bpy.context.view_layer.update()
+        n = decimate(body, t['body']); smooth_shade(body); col, feat = project_colours(body, cfg['crop'], feat_rows=cfg.get('feat_rows', .16), glove_fix=bool(cfg.get('fingers'))); sk = add_masks(body, who, col, DIM['hips'] * k)
+        Jq, parent, tips, finfo = J, None, None, None; armblk = None
+        if who == 'vampire':                                                                    # coat verts (red, perceptual space) below the cuff line: skirt, not sleeve
+            pc = col ** (1 / 2.2); cz = np.array([v.co.z for v in body.data.vertices]); armblk = ((pc[:, 0] > pc[:, 1] + .12) & (pc[:, 0] > pc[:, 2] + .12) & (cz < .80) & (cz > .12)).astype(float)
+        if cfg.get('fingers'):                                                                  # measured on this size's own mesh and colours (the glove = the black vertices outboard of the torso)
+            FJ, tips, FPAR, finfo = finger_joints(body, J, k, glove=(col.max(1) < .07) & (np.abs(np.array([v.co.x for v in body.data.vertices])) > .19)); Jq = dict(J); Jq.update(FJ); parent = dict(PARENT); parent.update(FPAR)
+        ao = build_armature(Jq, 'L5rig_' + q, parent, tips); skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=finfo, skirt=sk if who == 'vampire' else None, arm_block=armblk, arm_radius=.060 if who == 'vampire' else None, cut_bridge=(who == 'vampire')); exp = [ao, body]
         decals, zc = face_decals(who, body, ao, feat); exp += decals
         if who == 'guitarist':
             cg, ex = cigarette(body, ao, zc); exp += [cg] + ex; exp += strap_anchors(body, ao)
+        if who == 'vampire': exp += fangs(body, ao, zc) + vampire_anchors(body, ao, finfo, zc)
         for pname, raw, length, bottom, crop in cfg['props']:
             p = make_bow(length) if raw is None else prop_from_raw(raw, pname, length, bottom); p.name = pname + '_' + q
             if raw is not None: decimate(p, t['prop']); smooth_shade(p); project_colours(p, crop, lift=(.85, 1.12))
