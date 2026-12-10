@@ -14,17 +14,17 @@ const sc = new T.Scene(), cam = new T.PerspectiveCamera(26, 1, .1, 60);
 sc.add(new T.HemisphereLight('#fff6e8', '#6b5f55', .62)); const key = new T.DirectionalLight('#fff0d8', .85); key.position.set(3, 5, 4); sc.add(key); const rim = new T.DirectionalLight('#ffc890', .5); rim.position.set(-4, 3, -4); sc.add(rim);
 const floor = new T.Mesh(new T.CircleGeometry(3.2, 48), new T.MeshBasicMaterial({ color: '#b3aa97' })); floor.rotation.x = -Math.PI / 2; floor.position.y = -.002; sc.add(floor);
 const fx = V5.makeFx(sc);
-let vamp, victim;
+let vamp, victim; const VH = +Q.get('vh') || 0;   // ?vh=1.9 : victim standing height in m (default 1.66) - at or above 1.75 the Vampire levitates instead of lifting
 async function init() {
   if (MODE === 'glb') vamp = await L5.loadGLB('vampire', TIER, '../play/assets/l5/'); else vamp = L5.build('vampire');
   if (!vamp.J.root.parent) sc.add(vamp.J.root);
-  victim = L5.build('violinist'); sc.add(victim.J.root);
+  victim = L5.build('violinist'); sc.add(victim.J.root); if (VH) victim.J.root.scale.setScalar(VH / 1.66);
   window.L5V_RIGS = { vamp, victim };
 }
 /* one frame spec: { s: state, t | u, az, el, d (distance), ty (look-at height), cz (look-at z), cx } */
 function apply(sp) {
   victim.J.root.visible = false; fx.blood.visible = fx.ash.visible = false; vamp.J.root.position.set(0, 0, 0); vamp.J.root.rotation.set(0, 0, 0); let info = {};
-  const ctx = { vamp, victim, fx };
+  const ctx = { vamp, victim, fx, victimHeight: VH || undefined };
   if (sp.s === 'idle') { V5.idle(vamp, sp.t); V5.fxAura(fx, vamp, sp.t, 1); }
   else if (sp.s === 'rise') { V5.rise(vamp, sp.u); V5.fxAura(fx, vamp, 1, 1 - sp.u); }
   else if (sp.s === 'stand') { V5.stand(vamp, sp.t); V5.fxAura(fx, vamp, sp.t, .4); }

@@ -107,7 +107,10 @@
     const V = ctx.vamp, X = ctx.victim, info = { stage: t < K.lift[1] ? 1 : t < K.bite[0] ? 2 : 3, thud: false, shake: 0 };
     const hold = t >= K.grab[0], released = t >= K.drop, fall = released ? t - K.drop : 0;
     // ---- victim: stands, is grabbed (cold blue at once), lifted, pulled in, drained (white), dropped, dissolves
-    const lift = VICT.lift * sm(seg(t, K.lift[0], K.lift[1])) * (released ? 0 : 1);
+    /* height rule: a victim shorter than the Vampire is lifted by the neck (VICT.lift). A victim as tall or taller is NOT lifted: the Vampire levitates up to the victim's neck level and does the same grab and bite there.
+       ctx.victimHeight (m, default 1.66) is the victim's standing height; the Vampire is V.height or 1.75. */
+    const vh = ctx.victimHeight || 1.66, hv = V.height || 1.75, tall = vh >= hv, rise = tall ? (vh - hv + .14) : 0;
+    const lift = tall ? 0 : VICT.lift * sm(seg(t, K.lift[0], K.lift[1])) * (released ? 0 : 1);
     const pull = sm(seg(t, K.pull[0], K.pull[1]));
     let vy = lift, vz = VICT.z - .34 * pull, tip = 0, bounce = 0;
     if (released) { const g = 9.8 * 1.6, tf = Math.sqrt(2 * VICT.lift / g); vy = VICT.lift - .5 * g * Math.min(fall, tf) ** 2; tip = sm(seg(fall, 0, .55)); vy = Math.max(0, vy); if (fall > tf) { const a = fall - tf; bounce = Math.exp(-a * 9) * Math.abs(Math.sin(a * 16)) * .035; info.thud = a < .16; info.shake = Math.exp(-a * 7); vy += bounce; } }
@@ -116,9 +119,9 @@
     const blue = hold ? sm(seg(t, K.grab[0] + .02, K.grab[0] + .2)) : 0, white = sm(seg(t, K.white[0], K.white[1])); tint(X, '#8fcaff', blue * (1 - white)); if (white > 0) tint(X, '#f4f8ff', Math.max(blue * (1 - white), white));
     const dis = sm(seg(t, K.dissolve[0], K.dissolve[1])); fade(X, 1 - dis); info.drained = white;
     // ---- vampire
-    if (released) { const Pa = after(ctx, fall); fxBite(ctx, t, V, X, true, true); return { P: Pa, info }; }
+    if (released) { if (rise) V.J.root.position.y = rise * (1 - sm(seg(fall, 0, .5))); const Pa = after(ctx, fall); fxBite(ctx, t, V, X, true, true); return { P: Pa, info }; }
     const P = STAND(); const ap = sm(seg(t, K.approach[0], K.approach[1])), lean = sm(seg(t, K.pull[0], K.feint[0]));
-    const vz0 = mixn(0, .8, ap); V.J.root.position.set(0, 0, vz0 - .1 * sm(seg(t, K.pull[0], K.pull[1])));
+    const vz0 = mixn(0, .8, ap); V.J.root.position.set(0, rise * sm(seg(t, K.lift[0], K.lift[1])), vz0 - .1 * sm(seg(t, K.pull[0], K.pull[1])));
     P.footL = { p: [.12, 0, mixn(0, .46, ap)], yaw: -.05, toe: 0 }; P.footR = { p: [-.12, 0, mixn(0, -.34, ap)], yaw: .05, toe: 0 };
     P.hip = { p: [0, -.06 * ap, .02 * ap], r: [0, 0, 0] }; P.spine = [.10 * ap + .12 * lean, 0, 0]; P.chest = [.04 * ap + .08 * lean, 0, 0]; P.neck = [0, 0, 0]; P.head = [-.12 * ap - .1 * lean, 0, .06];
     P.curlL = P.curlR = mixn(.3, .98, sm(seg(t, K.grab[0], K.grab[1]))); P.thumbL = P.thumbR = mixn(.3, .85, sm(seg(t, K.grab[0], K.grab[1])));
