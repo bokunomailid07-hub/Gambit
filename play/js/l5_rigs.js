@@ -261,6 +261,54 @@
   }
   function setInk(rig, on) { rig.J.root.traverse(o => { if (o.userData && o.userData.ink) o.visible = !!on; }); }
 
+  /* ---------- sculpted .glb slot-in (Full / Mobile tiers) ----------
+     The generated bodies (play/assets/l5/<id>_<tier>.glb) are skinned to a 17-joint armature whose rest positions equal the procedural skeleton above. Their joint AXES differ, so the
+     game does not use the file's bones: attachGLB() builds a new SkinnedMesh from the file's geometry + skin weights and binds it to the procedural pivots (same names), with the
+     bind inverses taken from the pivots at rest. solve() then drives the sculpt exactly as it drove the procedural body (single source, no mixer). The procedural body meshes are
+     hidden, the file's props replace the procedural ones, and the prop anchors are the values MEASURED on the generated meshes (the empties in the file are placeholders). */
+  const GLB_PROPS = {   // measured on the full exports (bbox + width profiles); violin is scaled x1.2 (the sculpt is 0.49 m long)
+    violin: { node: 'violin', scale: 1.2, anchors: { neckGrip: [0, .145, 0], chin: [-.06, -.2, .0], bridge: [0, -.06, .022], scroll: [0, .278, 0], tail: [0, -.29, 0] } },
+    bow: { node: 'bow', scale: 1, anchors: { frogGrip: [0, .05, 0], contact: [0, .34, .012], tip: [0, .72, 0] } },
+    guitar: { node: 'guitar', scale: 1, anchors: { neckGrip: [0, .15, 0], strumGrip: [0, -.2, .03], strapTop: [0, .3, -.01], strapTail: [0, -.5, 0], jack: [.15, -.33, .0] } }
+  };
+  const glbCache = {};
+  function inkSkinned(mesh) {
+    const m = new T.MeshBasicMaterial({ color: '#0b0a0e', side: T.BackSide });
+    m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', '#include <skinning_vertex>\n transformed += normalize(objectNormal) * .0035;'); };
+    m.customProgramCacheKey = () => 'l5inkskin';
+    const k = new T.SkinnedMesh(mesh.geometry, m); k.bind(mesh.skeleton, mesh.bindMatrix); k.userData.ink = 1; k.frustumCulled = false; return k;
+  }
+  function attachGLB(rig, gltf, tier) {
+    const J = rig.J; let body = null; const found = {};
+    gltf.scene.traverse(o => { if (o.isSkinnedMesh) body = o; else if (o.isMesh) found[o.name.replace(/_(full|mobile)$/, '')] = o; });
+    if (!body) throw new Error('L5 glb: no skinned body');
+    J.root.traverse(o => { if (o.isMesh) o.visible = false; });   // the procedural body (and its ink) goes; the strap is switched back on below
+    const bones = body.skeleton.bones.map(b => { if (!J[b.name]) throw new Error('L5 glb: unknown joint ' + b.name); return J[b.name]; });
+    J.root.updateMatrixWorld(true);
+    const mat = toon('#8c8c8c', { vertexColors: true, side: T.DoubleSide }), sm = new T.SkinnedMesh(body.geometry, mat);
+    sm.name = 'sculpt'; sm.frustumCulled = false; sm.castShadow = true; J.root.add(sm); sm.updateMatrixWorld(true);
+    sm.bind(new T.Skeleton(bones), sm.matrixWorld);
+    sm.add(inkSkinned(sm));
+    Object.keys(GLB_PROPS).forEach(k => {
+      const spec = GLB_PROPS[k], src = found[spec.node]; if (!rig.props[k] || !src) return;
+      const g = new T.Group(); g.name = k; const geo = src.geometry.clone(); if (spec.scale !== 1) geo.scale(spec.scale, spec.scale, spec.scale);
+      const m = new T.Mesh(geo, geo.attributes.color ? toon('#8c8c8c', { vertexColors: true, side: T.DoubleSide }) : toon(k === 'bow' ? '#5a2c1a' : '#333')); m.castShadow = true; g.add(m);
+      const ink = new T.Mesh(geo, INK); ink.userData.ink = 1; g.add(ink);
+      const A = {}; Object.keys(spec.anchors).forEach(n => { const a = spec.anchors[n]; A[n] = grp(g, n, a[0], a[1], a[2]); });
+      rig.props[k] = { group: g, anchors: A };
+    });
+    if (rig.strap && rig.strap.mesh) rig.strap.mesh.visible = true;
+    rig.glb = tier; return rig;
+  }
+  /* async: builds the procedural rig (the joints / props / strap the poses need) and swaps the body for the sculpt. Falls back to the procedural body if the file is missing. */
+  function loadGLB(id, tier, base) {
+    tier = tier || (matchMedia('(pointer:coarse)').matches ? 'mobile' : 'full'); base = base || '../play/assets/l5/';
+    const rig = VG.L5.build(id), url = base + id + '_' + tier + '.glb';
+    if (!T.GLTFLoader) return Promise.resolve(rig);
+    const P = glbCache[url] || (glbCache[url] = new Promise((res, rej) => new T.GLTFLoader().load(url, res, null, rej)));
+    return P.then(g => attachGLB(rig, g, tier)).catch(e => { console.warn('[VG.L5] glb failed, procedural body for', id, e); return rig; });
+  }
+
   const BUILD = { violinist: buildViolinist, guitarist: buildGuitarist };
-  VG.L5 = { basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
+  VG.L5 = { loadGLB, attachGLB, basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
 })();
