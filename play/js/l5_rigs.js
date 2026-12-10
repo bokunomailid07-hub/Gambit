@@ -116,7 +116,7 @@
     [[.045, .17], [.045, .1], [.045, .03], [-.045, .17], [-.045, .1], [-.045, .03], [.045, -.04], [-.045, -.04]].forEach(b => put(J.chest, sph(.0075, 8, 6), metal, { p: [b[0], b[1] + .02, .135], s: [1, 1, .6], noInk: 1 }));   // double-breasted buttons
     put(J.neck, cyl(.044, .05, .1, 12), skin === '' ? shirt : toon(skin), { p: [0, .02, 0], noInk: 1 }); put(J.neck, new T.TorusGeometry(.062, .02, 8, 16), shirt, { p: [0, -.01, 0], r: [PI / 2, 0, 0], s: [1, 1, 1.2] }); put(J.neck, sph(.024, 8, 6), shirt, { p: [0, -.035, .06] });   // cravat
     // popped structured collar: two side wings and a back panel around the neck
-    const col = grp(J.chest, 'collar', 0, .15, 0); [-1, 1].forEach(sd => { put(col, ext([[0, 0], [sd * .075, .0], [sd * .085, .115], [sd * .03, .08]], .012, .003), coat, { p: [0, 0, .06], r: [-.12, 0, 0], name: 'collarWing' }); });
+    const col = grp(J.chest, 'collar', 0, .15, 0); [-1, 1].forEach(sd => { put(col, ext([[0, 0], [sd * .075, .0], [sd * .08, .075], [sd * .03, .055]], .012, .003), coat, { p: [0, 0, .06], r: [-.12, 0, 0], name: 'collarWing' }); });
     put(col, box(.19, .11, .014), coat, { p: [0, .055, -.075], r: [.3, 0, 0], name: 'collarBack' });
     // belt + buckle
     put(J.spine, cyl(.15, .15, .03, 18), toon('#0b0b0d'), { p: [0, .04, 0], s: [1.03, 1, .75] }); put(J.spine, box(.03, .028, .012), metal, { p: [0, .025, .115], noInk: 1 });
@@ -132,7 +132,7 @@
       put(ft, cyl(.05, .058, .13, 12), boot, { p: [0, .05, 0] }); put(ft, caps(.05, .13), boot, { p: [0, -.03, .06], r: [PI / 2, 0, 0], s: [1, 1.15, .78] }); put(ft, box(.1, .022, .27), toon('#080809'), { p: [0, -.07, .06], noInk: 1 });
     });
     // hair: silver swept back, a messy bun with a tie, short side locks (3-segment pivots, hair0..2) and a beard + moustache
-    const hd = J.head; put(hd, new T.SphereGeometry(.101, 20, 14, 0, PI * 2, 0, 1.95), hairC, { p: [0, .07, -.014], r: [-.5, 0, 0], s: [1.03, 1.06, 1.06], name: 'hairCap' });
+    const hd = J.head; put(hd, new T.SphereGeometry(.101, 20, 14, 0, PI * 2, 0, 1.62), hairC, { p: [0, .07, -.014], r: [-.75, 0, 0], s: [1.03, 1.06, 1.06], name: 'hairCap' });
     [[-1, 0], [1, 0]].forEach(([sd]) => { const a = grp(hd, 'hairSide' + (sd > 0 ? 'L' : 'R'), sd * .09, .12, .0); put(a, caps(.018, .08), hairC, { p: [0, -.04, -.01], r: [.1, 0, sd * .1], noInk: 1 }); const b = grp(a, 'hairSideB' + (sd > 0 ? 'L' : 'R'), 0, -.09, -.01); put(b, caps(.014, .07), hairC, { p: [0, -.035, -.005], r: [.15, 0, 0], noInk: 1 }); });
     const bun = grp(hd, 'bun', 0, .17, -.09); put(bun, sph(.05, 12, 9), hairC, { name: 'bunBall' }); put(bun, new T.TorusGeometry(.04, .006, 6, 14), toon('#1a1a1e'), { r: [PI / 2, 0, 0], noInk: 1, p: [0, -.03, 0] });
     rig.parts.bun = bun; for (let i = 0; i < 3; i++) { const st = grp(hd, 'hairBack' + i, (i - 1) * .035, .12, -.085); put(st, caps(.014, .16), hairC, { p: [0, -.09, -.02], r: [.25, 0, (i - 1) * .1], noInk: 1 }); }
@@ -168,7 +168,7 @@
     // torso: short spiked leather jacket over a torn tee
     put(J.hips, cyl(.15, .16, .15, 18), jean, { p: [0, .04, 0], s: [1, 1, .7] }); put(J.spine, cyl(.135, .148, .16, 18), tee, { p: [0, .06, 0], s: [1, 1, .7] }); put(J.chest, loft(TORSO), jack, { s: [1, 1, .74], name: 'jacketChest' });
     put(J.chest, box(.12, .28, .01), tee, { p: [0, .08, .118], noInk: 1 }); [-1, 1].forEach(sd => put(J.chest, ext([[0, .14], [sd * .115, .21], [sd * .135, .06], [sd * .1, -.1], [sd * .01, -.06]], .016, .004), jack, { p: [0, .06, .124], name: 'lapel' }));
-    [-1, 1].forEach(sd => { const col = grp(J.chest, 'collar' + (sd > 0 ? 'L' : 'R'), sd * .06, .16, .05); put(col, ext([[0, 0], [sd * .06, .01], [sd * .07, .09], [sd * .015, .06]], .012, .003), jack, { r: [-.1, 0, 0] }); });
+    [-1, 1].forEach(sd => { const col = grp(J.chest, 'collar' + (sd > 0 ? 'L' : 'R'), sd * .06, .16, .05); put(col, ext([[0, 0], [sd * .06, .01], [sd * .06, .055], [sd * .015, .04]], .012, .003), jack, { r: [-.1, 0, 0] }); });
     put(J.neck, cyl(.044, .05, .1, 12), toon(skinHex), { p: [0, .02, 0], noInk: 1 });
     // chain across the chest, studded belt with a hanging wallet chain
     for (let i = 0; i < 9; i++) { const a = -.9 + i * .22; put(J.chest, new T.TorusGeometry(.011, .003, 5, 8), metal, { p: [Math.sin(a) * .15, .1 - Math.cos(a) * .035 + (i % 2) * .004, Math.cos(a) * .12 + .02], r: [i % 2 ? 0 : PI / 2, a, 0], noInk: 1 }); }
@@ -185,7 +185,7 @@
       put(ft, cyl(.056, .064, .14, 12), boot, { p: [0, .06, 0] }); put(ft, caps(.055, .13), boot, { p: [0, -.03, .06], r: [PI / 2, 0, 0], s: [1, 1.15, .8] }); put(ft, box(.11, .03, .28), toon('#0b0a09'), { p: [0, -.068, .06], noInk: 1 });
     });
     // head: long silver hair as pivot strands (3 per side, 2 segments each, for the Stage 2 sway), round red shades, a cigarette in the mouth corner
-    const hd = J.head; put(hd, new T.SphereGeometry(.102, 20, 14, 0, PI * 2, 0, 1.95), hairC, { p: [0, .07, -.016], r: [-.5, 0, 0], s: [1.05, 1.07, 1.08], name: 'hairCap' });
+    const hd = J.head; put(hd, new T.SphereGeometry(.102, 20, 14, 0, PI * 2, 0, 1.62), hairC, { p: [0, .07, -.016], r: [-.75, 0, 0], s: [1.05, 1.07, 1.08], name: 'hairCap' });
     [-1, 1].forEach(sd => [0, 1, 2].forEach(i => { const a = grp(hd, 'hair' + (sd > 0 ? 'L' : 'R') + i, sd * (.075 + i * .012), .125 - i * .02, -.02 - i * .016); put(a, caps(.021, .13), hairC, { p: [0, -.075, 0], r: [.05, 0, sd * .06], name: 'hairA' }); const b = grp(a, 'hairB' + (sd > 0 ? 'L' : 'R') + i, 0, -.15, 0); put(b, caps(.017, .16 - i * .02), hairC, { p: [0, -.085, 0], r: [.1, 0, sd * .05], noInk: 1 }); }));
     for (let i = 0; i < 4; i++) { const a = grp(hd, 'hairBack' + i, (i - 1.5) * .045, .13, -.09); put(a, caps(.025, .2), hairC, { p: [0, -.12, -.01], r: [.2, 0, (i - 1.5) * .08], noInk: 1 }); }
     put(hd, box(.075, .075, .02), hairC, { p: [0, .16, .06], r: [.55, 0, 0], noInk: 1 });   // fringe
