@@ -206,7 +206,7 @@ ARM_RE = re.compile(r'^(uA|fA|hand)[LR]$'); LEG_RE = re.compile(r'^(th|sh|ft)[LR
 def side_of(b): return 1 if re.search(r'([LR])(?=\d|_|$)', b).group(1) == 'L' else -1
 
 
-def finger_joints(o, J, k=1.0, glove=None):
+def finger_joints(o, J, k=1.0, glove=None, ext=.03):
     """NEW (Vampire): finger bones fgL0..3_a/b/c (0 = little finger, 3 = index, as the 'fg' pivots of l5_rigs.js hand()) and thumbL_a/b, parented to handL / handR. The sculpt's hand is measured, not assumed: the vertices
     around the fitted wrist joint (outboard of the torso, from just above the wrist down to the claw tips) give the hand's length, thickness and centre. The palm is the upper ~42 % of that length (the hand bone keeps it), the four
     fingers share the rest (segments .40 / .33 / .27), the claw is the last bone's tip. The arms hang palm-in, so the fingers are spread along Y (front-back): index in front, little finger behind; the thumb sits in front and a little
@@ -216,16 +216,17 @@ def finger_joints(o, J, k=1.0, glove=None):
         hx, hy, hz = J['hand' + s]
         m = (np.abs(co[:, 0] - hx) < .085) & (np.abs(co[:, 1] - hy) < .085) & (co[:, 2] < hz + .03) & (co[:, 2] > hz - .30) & (co[:, 0] * sd > .17)
         if glove is not None: m &= glove                                                                      # the coat skirt hangs right beside the hand: only the glove-coloured (black) vertices count
-        zmin = float(np.percentile(co[m][:, 2], 1)) if m.sum() > 20 else hz - .20; Lh = max(.10, hz - zmin); zb = hz - .42 * Lh; Lf = zb - zmin
+        zmin = float(np.percentile(co[m][:, 2], 1)) if m.sum() > 20 else hz - .20; Lh = max(.10, hz - zmin); zb = hz - .42 * Lh; Lf = zb - zmin + ext                                  # ext: the new fingers are ~3 cm longer than the sculpt's mitten
         low = m & (co[:, 2] < zb + .02); ys = co[low][:, 1] if low.sum() > 10 else np.array([hy - .03, hy + .03]); y0, y1 = float(np.percentile(ys, 4)), float(np.percentile(ys, 96)); span = max(.04, y1 - y0)
         xf = float(np.median(co[low][:, 0])) if low.sum() > 10 else hx
         seg = (.40, .33, .27); yp, yi = y1 - .12 * span, y0 + .34 * span                                  # little finger (back) .. index (front)
+        ym = (yp + yi) / 2; sp = max(.0170, span * .24)                                              # finger pitch: at least 1.35 cm so the tubes stay separate
         for i in range(4):
-            fy = yp + (yi - yp) * i / 3.0; z = zb; ln = Lf * (1.0 - .06 * abs(i - 1.5) / 1.5)               # the middle fingers are a little longer
+            fy = ym + (i - 1.5) * sp; z = zb; ln = Lf * (1.0 - .06 * abs(i - 1.5) / 1.5)               # the middle fingers are a little longer
             for n, sg in zip('abc', seg):
                 nm = 'fg%s%d_%s' % (s, i, n); head[nm] = (xf, fy, z); par[nm] = 'hand' + s if n == 'a' else 'fg%s%d_%s' % (s, i, 'abc'[('abc'.index(n)) - 1]); z -= ln * sg
             tip['fg%s%d_c' % (s, i)] = (xf, fy, zb - ln)
-        tz = hz - .22 * Lh; tx = hx - sd * .012; ty = y0 + .10 * span; tl = .36 * Lh
+        tz = hz - .22 * Lh; tx = hx - sd * .012; ty = y0 + .10 * span; tl = .36 * Lh + .02
         head['thumb%s_a' % s] = (tx, ty, tz); par['thumb%s_a' % s] = 'hand' + s; head['thumb%s_b' % s] = (tx, ty - .008, tz - tl * .55); par['thumb%s_b' % s] = 'thumb%s_a' % s; tip['thumb%s_b' % s] = (tx, ty - .014, tz - tl)
         tip['hand' + s] = (hx, (y0 + y1) / 2, zb + .005)                                                    # the hand bone runs from the wrist to the knuckle line
         info[s] = dict(zb=zb, zmin=zmin, centre=(xf, (y0 + y1) / 2, hz - .24 * Lh), n=int(m.sum()), Lh=Lh, span=span)
@@ -233,7 +234,7 @@ def finger_joints(o, J, k=1.0, glove=None):
     return head, tip, par, info
 
 
-def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, tips=None, fing=None, skirt=None, skirt_leg=.30, arm_block=None, arm_radius=None, cut_bridge=False):
+def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, tips=None, fing=None, skirt=None, skirt_leg=.30, arm_block=None, arm_radius=None, fixed=None, write=True):
     """proximity weights: each vertex follows the bones whose segment is nearest (inverse-distance^3, 3 strongest bones, normalised) and the weights are smoothed over the mesh edges. Bone heat is not used:
     generator meshes are not manifold, so heat fails or leaves ungrouped vertices.
     arm_clamp: the arm bones (uA / fA / hand, and the finger bones) only influence vertices OUTSIDE the torso: the influence ramps in from |x| = .17 to .23 (the torso half width; at the shoulder the edge moves in to |x| = .12 so the
@@ -275,36 +276,235 @@ def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, 
         for i, b in enumerate(names):
             if ARM_RE.match(b) and not b.startswith('uA'): W[:, i] *= np.maximum(1 - smooth_step((d[:, i] - arm_radius) / .035), 1e-4)
     fcols = [i for i, b in enumerate(names) if FING_RE.match(b)]
-    if fing:
-        for i in fcols:
-            b = names[i]; s = 'L' if side_of(b) > 0 else 'R'; zb = fing[s]['zb']
-            W[:, i] *= (d[:, i] < .032) * smooth_step((zb + .02 - co[:, 2]) / .03) + 1e-6                 # near this finger and below the knuckle line, nothing else
-    ktop = 4 if fing else 3
+    if fing: W[:, fcols] = 0                                                                 # the finger bones only ever weight the finger tubes (`fixed` rows below); the palm is the hand bone's
+    ktop = 3
     keep = np.argsort(-W, 1)[:, :ktop]; M = np.zeros_like(W); np.put_along_axis(M, keep, np.take_along_axis(W, keep, 1), 1); M /= M.sum(1, keepdims=True); M0 = M.copy()
     bm = bmesh.new(); bm.from_mesh(o.data); bm.verts.ensure_lookup_table(); nb = [[e.other_vert(v).index for e in v.link_edges] for v in bm.verts]; bm.free()
     for _ in range(6):                                                                      # Laplacian smoothing of the weights over the surface
         N = np.array([M[n].mean(0) if n else M[i] for i, n in enumerate(nb)]); M = .5 * M + .5 * N
-    if fcols: M[:, fcols] = np.maximum(M[:, fcols], .75 * M0[:, fcols]); M /= M.sum(1, keepdims=True)
     tcols = [names.index(b) for b in ('hips', 'spine', 'chest')]
     for _ in range(torso_passes):                                                           # extra smoothing of the pelvis / spine / chest columns only
         N = np.array([M[n].mean(0) if n else M[i] for i, n in enumerate(nb)]); M[:, tcols] = .4 * M[:, tcols] + .6 * N[:, tcols]; M /= M.sum(1, keepdims=True)
     if skirt is not None:                                                                    # coat skirt: the legs keep a little (skirt_leg at the hem), the rest of their weight goes to the hips
         lcols = [i for i, b in enumerate(names) if LEG_RE.match(b)]; cut = (1 - skirt_leg) * np.clip(skirt, 0, 1); lost = M[:, lcols].sum(1) * cut; M[:, lcols] *= (1 - cut)[:, None]; M[:, names.index('hips')] += lost
-    if fing:                                                                                 # claws: below the last bone's head the vertex is that finger's last bone, fully (fgXn_c, thumbX_b)
-        for i in fcols:
-            b = names[i]
-            if not (b.endswith('_c') or (b.startswith('thumb') and b.endswith('_b'))): continue
-            wgt = smooth_step((J[b][2] + .006 - co[:, 2]) / .012) * (d[:, i] < .030); M *= (1 - wgt)[:, None]; M[:, i] += wgt
+    if fixed:                                                                                # explicit rows (finger tubes): each ring of a finger shares between its own two bones, nothing else
+        for idx, wd in fixed.items():
+            M[idx] = 0
+            for b, w in wd.items(): M[idx, names.index(b)] = w
     k4 = np.argsort(-M, 1)[:, :4]; M4 = np.zeros_like(M); np.put_along_axis(M4, k4, np.take_along_axis(M, k4, 1), 1); M = M4; M[M < .02] = 0; M /= M.sum(1, keepdims=True)
-    if cut_bridge:                                                                            # the sculpt's sleeves touch the coat: one thin ring of triangles joins an arm-dominated vertex to a torso / skirt-dominated one and stretches into a web when the arm is raised. Delete exactly those triangles (the join is hidden between sleeve and flank).
-        ac = [i for i, b in enumerate(names) if ARM_RE.match(b) or FING_RE.match(b)]; aw = M[:, ac].sum(1); bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table()
-        kill = [f for f in bm.faces if max(aw[v.index] for v in f.verts) - min(aw[v.index] for v in f.verts) > .55]; log('cut', len(kill), 'bridge triangles'); bmesh.ops.delete(bm, geom=kill, context='FACES_ONLY'); bm.to_mesh(o.data); bm.free(); o.data.update()
+    if not write: return M, names
     o.vertex_groups.clear(); vg = {b: o.vertex_groups.new(name=b) for b in names}
     for i in range(len(co)):
         for j in np.nonzero(M[i])[0]: vg[names[j]].add([i], float(M[i, j]), 'REPLACE')
     for m in list(o.modifiers): o.modifiers.remove(m)
     mod = o.modifiers.new('Armature', 'ARMATURE'); mod.object = ao; o.parent = ao
     return M
+
+
+def write_skin(o, ao, names, M):
+    o.vertex_groups.clear(); vg = {b: o.vertex_groups.new(name=b) for b in names}
+    for i in range(len(M)):
+        for j in np.nonzero(M[i])[0]: vg[names[j]].add([i], float(M[i, j]), 'REPLACE')
+    for m in list(o.modifiers): o.modifiers.remove(m)
+    mod = o.modifiers.new('Armature', 'ARMATURE'); mod.object = ao; o.parent = ao
+
+
+# ------------------------------------------------------------------------------------------------ mesh surgery (Vampire)
+def mesh_arrays(o):
+    me = o.data; n = len(me.vertices); co = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', co)
+    F = np.empty(len(me.polygons) * 3, np.int64); me.polygons.foreach_get('vertices', F)
+    col = np.empty(n * 4, np.float32); me.color_attributes['Col'].data.foreach_get('color', col); att = {}
+    for nm in ('_SKIRT', '_HAIR'):
+        a = np.empty(n, np.float32); me.attributes[nm].data.foreach_get('value', a); att[nm] = a
+    return co.reshape(-1, 3).astype(float), F.reshape(-1, 3), col.reshape(-1, 4).astype(float), att
+
+
+def set_mesh(o, co, F, col, att, flat=None):
+    me = o.data; me.clear_geometry()
+    for nm in list(me.color_attributes.keys()): me.color_attributes.remove(me.color_attributes[nm])
+    for nm in ('_SKIRT', '_HAIR'):
+        if nm in me.attributes: me.attributes.remove(me.attributes[nm])
+    me.from_pydata(co.tolist(), [], F.tolist()); me.update()
+    ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT'); ca.data.foreach_set('color', col.astype(np.float32).ravel())
+    for nm, a in att.items(): at = me.attributes.new(nm, 'FLOAT', 'POINT'); at.data.foreach_set('value', a.astype(np.float32))
+    sm = np.ones(len(F), bool)
+    if flat is not None and len(flat): sm[flat] = False
+    me.polygons.foreach_set('use_smooth', sm); me.update()
+
+
+def edge_counts(F):
+    E = np.sort(F[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1); key = E[:, 0].astype(np.int64) * (F.max() + 1) + E[:, 1]; u, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
+    return E, cnt[inv]
+
+
+def tube(rings, apex, seg, base):
+    """rings: [(centre, rx, ry, {bone: w})] top to bottom, apex: (point, {bone: w}); a tube hanging down, outward normals, closed by a cone. Returns verts, weights, tris (indices from `base`)."""
+    V, Wt, T = [], [], []
+    for c, rx, ry, w in rings:
+        for j in range(seg): a = 2 * math.pi * j / seg; V.append((c[0] + rx * math.cos(a), c[1] + ry * math.sin(a), c[2])); Wt.append(w)
+    for r in range(len(rings) - 1):
+        for j in range(seg):
+            a, b, c, d = base + r * seg + j, base + r * seg + (j + 1) % seg, base + (r + 1) * seg + j, base + (r + 1) * seg + (j + 1) % seg; T += [(a, c, b), (b, c, d)]
+    V.append(apex[0]); Wt.append(apex[1]); ai = base + len(V) - 1; last = base + (len(rings) - 1) * seg
+    for j in range(seg): T.append((last + j, ai, last + (j + 1) % seg))
+    return V, Wt, T
+
+
+def hand_surgery(co, F, col, att, FJ, tips, finfo, glove, mobile):
+    """Replaces each sculpt mitten's finger half with real fingers. The faces of the glove below the knuckle line are deleted, the palm's cut loop is closed with a fan, and four finger tubes + a thumb (rings at every joint, a pointed claw cone at the tip, glove colour) are added, each ring weighted
+    explicitly to its own two bones (`fixed`): the palm keeps the hand bone. Returns the new arrays and the fixed weight rows."""
+    n0 = len(co); gc = np.median(col[glove][:, :3], 0) if glove.sum() else np.array([.01, .01, .012]); tri = co[F]; delete = np.zeros(len(F), bool)
+    def inbox(P, s, sd):                                                                     # the hand's own box (the coat has dark folds too): +-7.5 cm around the measured hand centre
+        cx, cy, _ = finfo[s]['centre']; return (np.abs(P[..., 0] - cx) < .075) & (np.abs(P[..., 1] - cy) < .075) & (P[..., 0] * sd > .17)
+    for s, sd in (('L', 1), ('R', -1)): delete |= glove[F].all(1) & (tri[:, :, 2].max(1) < finfo[s]['zb'] + .004) & inbox(tri.mean(1), s, sd)
+    Fk = F[~delete]; E, cnt = edge_counts(Fk); bnd = np.unique(E[cnt == 1], axis=0); new_F = []; cap_c = []
+    for s, sd in (('L', 1), ('R', -1)):
+        zb = finfo[s]['zb']; ok = glove[bnd[:, 0]] & glove[bnd[:, 1]] & (np.abs(co[bnd[:, 0], 2] - zb) < .02) & (np.abs(co[bnd[:, 1], 2] - zb) < .02) & inbox(co[bnd[:, 0]], s, sd) & inbox(co[bnd[:, 1]], s, sd); lp = bnd[ok]
+        if not len(lp): log('no cut loop for hand', s); continue
+        c = co[np.unique(lp)].mean(0); c[2] = co[np.unique(lp), 2].min() - .004; cap_c.append((s, c, lp))
+    used = np.zeros(n0, bool); used[Fk.ravel()] = True; remap = np.cumsum(used) - 1; co2 = co[used]; col2 = col[used]; att2 = {k_: v[used] for k_, v in att.items()}; F2 = remap[Fk]
+    V, C, Wt, T = [], [], [], []; base = len(co2)
+    def add(vs, ws, ts, tint):
+        nonlocal base
+        V.extend(vs); Wt.extend(ws); T.extend(ts); base += len(vs)
+    for s, c, lp in cap_c:                                                                       # cap fan (normals down)
+        ci = base; add([tuple(c)], [{}], [], None)
+        for a, b in lp:
+            ra, rb = remap[a], remap[b]; n_ = np.cross(co2[rb] - co2[ra], c - co2[ra])
+            T.append((ra, rb, ci) if n_[2] < 0 else (rb, ra, ci))
+    seg = 4 if mobile else 6; fx = {}
+    for s in 'LR':
+        for i in range(4):
+            ha, hb, hc = (np.array(FJ['fg%s%d_%s' % (s, i, n)]) for n in 'abc'); tp = np.array(tips['fg%s%d_c' % (s, i)]); bn = ['fg%s%d_%s' % (s, i, n) for n in 'abc']; hd = 'hand' + s
+            pts = [(ha + (0, 0, .009), {hd: 1.0}), (ha, {hd: .5, bn[0]: .5}), (hb, {bn[0]: .5, bn[1]: .5}), (hc, {bn[1]: .5, bn[2]: .5}), (tp, {bn[2]: 1.0})]
+            if mobile: pts = pts[1:]
+            rad = [(.0066 - .0022 * q / (len(pts) - 1), .0074 - .0024 * q / (len(pts) - 1)) for q in range(len(pts))]
+            vs, ws, ts = tube([(p, rx, ry, w) for (p, w), (rx, ry) in zip(pts, rad)], (tuple(tp + (0, 0, -.019)), {bn[2]: 1.0}), seg, base); add(vs, ws, ts, None)
+        ha, hb = np.array(FJ['thumb%s_a' % s]), np.array(FJ['thumb%s_b' % s]); tp = np.array(tips['thumb%s_b' % s]); bn = ['thumb%s_a' % s, 'thumb%s_b' % s]; dr = (hb - ha) / np.linalg.norm(hb - ha); hd = 'hand' + s
+        pts = [(ha - dr * .010, {hd: 1.0}), (ha, {hd: .5, bn[0]: .5}), (hb, {bn[0]: .5, bn[1]: .5}), (tp, {bn[1]: 1.0})]
+        if mobile: pts = pts[1:]
+        rad = [(.0080 - .0026 * q / (len(pts) - 1), .0084 - .0028 * q / (len(pts) - 1)) for q in range(len(pts))]
+        vs, ws, ts = tube([(p, rx, ry, w) for (p, w), (rx, ry) in zip(pts, rad)], (tuple(tp + dr * .019), {bn[1]: 1.0}), seg, base); add(vs, ws, ts, None)
+    nv = len(V); co2 = np.concatenate([co2, np.array(V)]) if nv else co2; ccol = np.tile(np.append(gc, 1.0), (nv, 1)); col2 = np.concatenate([col2, ccol])
+    for k_ in att2: att2[k_] = np.concatenate([att2[k_], np.zeros(nv, np.float32)])
+    F2 = np.concatenate([F2, np.array(T, np.int64)]); start = len(co2) - nv; fixed = {start + q: w for q, w in enumerate(Wt) if w}
+    log('hands: deleted', int(delete.sum()), 'mitten faces, added', len(T), 'triangles')
+    return co2, F2, col2, att2, fixed
+
+
+def classify_sleeve(co, F, aw, crease_k=40.0, min_island=300, seeds=None):
+    """Which faces are sleeve (arm) and which are coat. The arm weights alone are ambiguous where the forearm rests on the coat (both sides have a high arm weight), so the border is found on the surface: a multi-source Dijkstra from sleeve seeds
+    (arm weight > .8) and coat seeds (< .2), where an edge costs its length times (1 + crease_k * concave angle): the two labels meet at the concave creases between sleeve and flank. Small islands are then absorbed (the finger tubes stay)."""
+    import heapq
+    n = len(co); fn = np.cross(co[F[:, 1]] - co[F[:, 0]], co[F[:, 2]] - co[F[:, 0]]); fn /= np.linalg.norm(fn, axis=1, keepdims=True) + 1e-12
+    he = F[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2); opp = F[:, [2, 2, 0, 0, 1, 1]].reshape(-1); fid = np.repeat(np.arange(len(F)), 3); key = np.sort(he, 1); key = key[:, 0].astype(np.int64) * n + key[:, 1]; order = np.argsort(key, kind='stable'); ks = key[order]
+    cost = {}; pairs = np.nonzero(ks[1:] == ks[:-1])[0]
+    ang = {}
+    for i in pairs:
+        e1, e2 = order[i], order[i + 1]; f1, f2 = fid[e1], fid[e2]; cosv = float(np.clip(fn[f1] @ fn[f2], -1, 1)); a_ = math.acos(cosv); conc = float((co[opp[e2]] - co[he[e1][0]]) @ fn[f1]) > 1e-5
+        ang[int(ks[i])] = a_ if conc else 0.0
+    adj = [[] for _ in range(n)]
+    for kk in np.unique(key):
+        u, v = int(kk // n), int(kk % n); w = float(np.linalg.norm(co[u] - co[v])) * (1 + crease_k * ang.get(int(kk), 0.0)); adj[u].append((v, w)); adj[v].append((u, w))
+    dist = np.full(n, np.inf); lab = np.full(n, -1); h = []
+    sl = aw > .8
+    if seeds is not None: sl = sl | seeds
+    for v in np.nonzero(sl)[0]: dist[v] = 0; lab[v] = 1; h.append((0.0, int(v)))
+    for v in np.nonzero((aw < .2) & ~sl)[0]: dist[v] = 0; lab[v] = 0; h.append((0.0, int(v)))
+    heapq.heapify(h)
+    while h:
+        d, u = heapq.heappop(h)
+        if d > dist[u]: continue
+        for v, w in adj[u]:
+            if d + w < dist[v]: dist[v] = d + w; lab[v] = lab[u]; heapq.heappush(h, (d + w, v))
+    lab[lab < 0] = (aw[lab < 0] > .5).astype(int); sleeve = lab[F].sum(1) >= 2
+    fk = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), 1); fk = fk[:, 0].astype(np.int64) * n + fk[:, 1]; fi = np.tile(np.arange(len(F)), 3); o2 = np.argsort(fk, kind='stable'); k2 = fk[o2]; same = np.nonzero(k2[1:] == k2[:-1])[0]
+    nb = [[] for _ in range(len(F))]
+    for i in same: a_, b_ = fi[o2[i]], fi[o2[i + 1]]; nb[a_].append(b_); nb[b_].append(a_)
+    fully_arm = (aw[F] > .97).all(1)
+    NB = np.full((len(F), 3), -1, np.int64)
+    for f_, l_ in enumerate(nb): NB[f_, :len(l_)] = l_[:3]
+    for _ in range(6):                                                                        # majority filter: a face whose neighbours (at least 2 of 3) disagree flips, which removes the saw-tooth along the class border (and so the thin spikes of the patches)
+        nbs = np.where(NB >= 0, sleeve[np.maximum(NB, 0)], sleeve[:, None]); agree = (nbs == sleeve[:, None]).sum(1); flip = (agree <= 1) & ~fully_arm
+        if not flip.any(): break
+        sleeve = np.where(flip, ~sleeve, sleeve)
+    for want in (True, False):                                                                # absorb small islands of either class
+        seen = np.zeros(len(F), bool)
+        for f0 in range(len(F)):
+            if seen[f0] or sleeve[f0] != want: continue
+            comp = [f0]; seen[f0] = True; q = 0
+            while q < len(comp):
+                for g in nb[comp[q]]:
+                    if not seen[g] and sleeve[g] == want: seen[g] = True; comp.append(g)
+                q += 1
+            if len(comp) < (min_island if want else min_island // 3) and not fully_arm[comp].mean() > .5: sleeve[comp] = not want
+    return sleeve
+
+
+def split_seam(co, F, col, att, M, names, z0=1.32, h=.08, seeds=None):
+    """Separates sleeve and coat. A face is sleeve when most of its vertices follow the arm bones; the mesh is split along the sleeve / coat border (every shared vertex becomes two coincident copies), so the arm can swing free of the flank:
+    the sleeve copies follow ONLY the arm bones, the coat copies ONLY chest / spine / hips / legs, blended back to the original smooth weights above the armpit (z0) so the shoulder stays one skin. Each side's open border is then
+    closed with its own patch (triangle fill; flat shaded, so the crease does not smear the normals): the coat gets the flank under the arm, the sleeve gets its inner wall."""
+    ac = [i for i, b in enumerate(names) if ARM_RE.match(b) or FING_RE.match(b)]; nc = [i for i in range(len(names)) if i not in ac]; aw = M[:, ac].sum(1); t = smooth_step((z0 - co[:, 2]) / h)[:, None]
+    Ma = M.copy(); Ma[:, nc] = 0; sa = Ma.sum(1, keepdims=True); Ma = np.where(sa > 1e-6, Ma / np.maximum(sa, 1e-9), M)
+    Mc = M.copy(); Mc[:, ac] = 0; sc = Mc.sum(1, keepdims=True); Mc = np.where(sc > 1e-6, Mc / np.maximum(sc, 1e-9), M); ch = names.index('chest'); bad = (sc[:, 0] <= 1e-6); Mc[bad] = 0; Mc[bad, ch] = 1
+    Ms = (1 - t) * M + t * Ma; Mcc = (1 - t) * M + t * Mc
+    sleeve = classify_sleeve(co, F, aw, seeds=seeds); n = len(co); useS = np.zeros(n, bool); useC = np.zeros(n, bool); useS[F[sleeve].ravel()] = True; useC[F[~sleeve].ravel()] = True
+    mixed = useS & useC; mi = np.nonzero(mixed)[0]; nidx = np.full(n, -1, np.int64); nidx[mi] = n + np.arange(len(mi)); F2 = F.copy(); Fs = F[sleeve]; F2[sleeve] = np.where(mixed[Fs], nidx[Fs], Fs)
+    co2 = np.concatenate([co, co[mi]]); col2 = np.concatenate([col, col[mi]]); att2 = {k_: np.concatenate([v, v[mi]]) for k_, v in att.items()}
+    Mo = np.concatenate([np.where(useC[:, None], Mcc, Ms), Ms[mi]]); seam = np.zeros(len(co2), bool); seam[mi] = True; seam[n:] = True
+    Eu, _c = edge_counts(F2); Eu = np.unique(Eu, axis=0); iC = mi; iS = n + np.arange(len(mi))
+    for _ in range(4):                                                                        # relax the border: the two copies of a split vertex move together (no gap at rest) to the mean of both sides' neighbours, so the saw-tooth of the class border does not become spikes in the patches
+        acc = np.zeros_like(co2); cn = np.zeros(len(co2)); np.add.at(acc, Eu[:, 0], co2[Eu[:, 1]]); np.add.at(acc, Eu[:, 1], co2[Eu[:, 0]]); np.add.at(cn, Eu[:, 0], 1); np.add.at(cn, Eu[:, 1], 1); tg = acc / np.maximum(cn, 1)[:, None]
+        tm = .5 * (tg[iC] + tg[iS]); co2[iC] = co2[iC] + .5 * (tm - co2[iC]); co2[iS] = co2[iC]
+    E, cnt = edge_counts(F2); keyF = F2[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2); fcls = np.repeat(np.arange(len(F2)), 3); flat = []; extra = []; log('seam: sleeve faces', int(sleeve.sum()), 'coat faces', int((~sleeve).sum()), 'split verts', len(mi))
+    addV, addC, addA, addM = [], [], [], []
+    def border(Fx):
+        Ex, cx = edge_counts(Fx); bb = np.unique(Ex[cx == 1], axis=0); return bb[seam[bb[:, 0]] & seam[bb[:, 1]]]
+    for cls_s in (True, False):
+        fm = np.nonzero(sleeve == cls_s)[0]; Fc = F2[fm]; b = border(Fc)
+        if not len(b): continue
+        par_ = {}
+        def fnd(x):
+            while par_.setdefault(x, x) != x: par_[x] = par_[par_[x]]; x = par_[x]
+            return x
+        for u, v in b.tolist(): par_[fnd(u)] = fnd(v)
+        groups = {}
+        for u, v in b.tolist(): groups.setdefault(fnd(u), []).append((u, v))
+        tl = []; nfan = 0; nloops = len(groups)
+        for edges in groups.values():                                                           # one border loop at a time (fed together, triangle_fill bridges separate loops with a sheet)
+            bm = bmesh.new(); vs = {}
+            def gv(i):
+                if i not in vs: vs[i] = bm.verts.new(co2[i]); vs[i].index = len(vs) - 1
+                return vs[i]
+            ed = [bm.edges.new((gv(int(a)), gv(int(c)))) for a, c in edges]; inv = {v: i for i, v in vs.items()}; got = []
+            try: res = bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=ed)['geom']; got = [tuple(inv[v] for v in f.verts) for f in res if isinstance(f, bmesh.types.BMFace)]
+            except Exception as ex: pass
+            bm.free()
+            if len(got) >= len(edges) - 2 and len(got) > 0: tl += got; continue                  # a closed loop of n edges gives n - 2 triangles
+            vsx = sorted({x for e in edges for x in e}); ci = len(co2) + len(addV); addV.append(co2[vsx].mean(0)); addC.append(col2[vsx].mean(0)); addA.append({k_: v[vsx].mean() for k_, v in att2.items()}); addM.append(Mo[vsx].mean(0)); nfan += len(edges)
+            tl += [(u, v, ci) for u, v in edges]                                                 # pinched or self-touching loop: fan it from its centre
+        T = np.array(tl, np.int64).reshape(-1, 3)
+        cox = np.concatenate([co2, np.array(addV).reshape(-1, 3)]) if addV else co2
+        bm2 = bmesh.new(); vv = {}                                                              # orient the patch consistently with the surface it closes: recalc normals over (class faces + patch)
+        def g2(i):
+            if i not in vv: vv[i] = bm2.verts.new(cox[i]); vv[i].index = len(vv) - 1
+            return vv[i]
+        for f in Fc.tolist():
+            try: bm2.faces.new([g2(i) for i in f])
+            except ValueError: pass
+        newf = []
+        for f in T.tolist():
+            try: newf.append(bm2.faces.new([g2(i) for i in f]))
+            except ValueError: newf.append(None)
+        bmesh.ops.recalc_face_normals(bm2, faces=list(bm2.faces)); inv2 = {v: i for i, v in vv.items()}
+        T = np.array([[inv2[v] for v in f.verts] if f is not None else list(t3) for f, t3 in zip(newf, T.tolist())], np.int64); bm2.free()
+        extra.append(T); log('seam fill', 'sleeve' if cls_s else 'coat', len(T), 'triangles from', len(b), 'border edges in', nloops, 'loops', '(fan fallback %d edges)' % nfan if nfan else '')
+    if addV:
+        co2 = np.concatenate([co2, np.array(addV)]); col2 = np.concatenate([col2, np.array(addC)]); att2 = {k_: np.concatenate([v, np.array([a[k_] for a in addA], np.float32)]) for k_, v in att2.items()}; Mo = np.concatenate([Mo, np.array(addM)]); seam = np.concatenate([seam, np.ones(len(addV), bool)])
+    if extra: T = np.concatenate(extra); flat = np.arange(len(F2), len(F2) + len(T)); F2 = np.concatenate([F2, T])
+    E3, c3 = edge_counts(F2); b3 = np.unique(E3[c3 == 1], axis=0); op = seam[b3[:, 0]] & seam[b3[:, 1]]; log('seam: border edges left open', int(op.sum()))
+    return co2, F2, col2, att2, Mo, np.array(flat, np.int64)
 
 
 def add_masks(o, who, col, hipz=None):
@@ -402,9 +602,10 @@ def face_decals(who, body, ao, feat):
             loc, nrm = surface_hit(body, (sd * xs, -.5, zc))
             if loc is None: continue
             nrm = Vector((nrm.x * .4, -abs(nrm.y), nrm.z * .4)).normalized()
-            out.append(disc('shade_rim' + ('L' if sd > 0 else 'R'), loc, nrm, .0305, rim, lift=.0030)); out.append(disc('shade_lens' + ('L' if sd > 0 else 'R'), loc, nrm, .0255, lens, lift=.0046))
+            lr, ll = (.0085, .0100) if who == 'vampire' else (.0030, .0046)                           # the Vampire's shades stand off the brow / cheek so the curved face never swallows part of a lens
+            out.append(disc('shade_rim' + ('L' if sd > 0 else 'R'), loc, nrm, .0305, rim, lift=lr)); out.append(disc('shade_lens' + ('L' if sd > 0 else 'R'), loc, nrm, .0255, lens, lift=ll))
         loc, nrm = surface_hit(body, (0, -.5, zc + .006))
-        if loc is not None: out.append(disc('shade_bridge', loc, Vector((0, -1, 0)), .0085, rim, sx=1.6, sz=.28, lift=.0040))
+        if loc is not None: out.append(disc('shade_bridge', loc, Vector((0, -1, 0)), .0085, rim, sx=1.6, sz=.28, lift=.0090 if who == 'vampire' else .0040))
     else:
         white = flat_mat('eye_white', '#e9e7df', .4); iris = flat_mat('eye_emerald', '#25e07c', .2, '#25e07c', 1.6)
         for sd in (1, -1):
@@ -490,14 +691,29 @@ def run(who, sizes=('full', 'mobile')):
     body0 = import_raw(cfg['raw'], who + '_hi'); normalise(body0, BODY_H[who]); clean_character(who, body0)
     J = fit_arms(body0, joint_table(k)); res = {}; log(who, 'elbow / wrist x', round(J['fAL'][0], 3), round(J['handL'][0], 3), round(J['fAR'][0], 3), round(J['handR'][0], 3))
     for q in sizes:
-        t = cfg.get('tris', TRIS)[q]; body = body0.copy(); body.data = body0.data.copy(); body.name = who + '_' + q; bpy.context.scene.collection.objects.link(body); bpy.context.view_layer.update()
-        n = decimate(body, t['body']); smooth_shade(body); col, feat = project_colours(body, cfg['crop'], feat_rows=cfg.get('feat_rows', .16), glove_fix=bool(cfg.get('fingers'))); sk = add_masks(body, who, col, DIM['hips'] * k)
-        Jq, parent, tips, finfo = J, None, None, None; armblk = None
-        if who == 'vampire':                                                                    # coat verts (red, perceptual space) below the cuff line: skirt, not sleeve
-            pc = col ** (1 / 2.2); cz = np.array([v.co.z for v in body.data.vertices]); armblk = ((pc[:, 0] > pc[:, 1] + .12) & (pc[:, 0] > pc[:, 2] + .12) & (cz < .80) & (cz > .12)).astype(float)
-        if cfg.get('fingers'):                                                                  # measured on this size's own mesh and colours (the glove = the black vertices outboard of the torso)
-            FJ, tips, FPAR, finfo = finger_joints(body, J, k, glove=(col.max(1) < .07) & (np.abs(np.array([v.co.x for v in body.data.vertices])) > .19)); Jq = dict(J); Jq.update(FJ); parent = dict(PARENT); parent.update(FPAR)
-        ao = build_armature(Jq, 'L5rig_' + q, parent, tips); skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=finfo, skirt=sk if who == 'vampire' else None, arm_block=armblk, arm_radius=.060 if who == 'vampire' else None, cut_bridge=(who == 'vampire')); exp = [ao, body]
+        t = cfg.get('tris', TRIS)[q]; tgt = t['body']
+        for attempt in range(3):                                                                # the Vampire's hands and seam patches add triangles: re-decimate until the body lands on the budget
+            body = body0.copy(); body.data = body0.data.copy(); body.name = who + '_' + q; bpy.context.scene.collection.objects.link(body); bpy.context.view_layer.update()
+            n = decimate(body, tgt); smooth_shade(body); col, feat = project_colours(body, cfg['crop'], feat_rows=cfg.get('feat_rows', .16), glove_fix=bool(cfg.get('fingers'))); sk = add_masks(body, who, col, DIM['hips'] * k)
+            Jq, parent, tips, finfo = J, None, None, None; armblk = None; fixed = None; flat = None
+            if cfg.get('fingers'):                                                              # measured on this size's own mesh and colours (the glove = the black vertices outboard of the torso)
+                gl = (col.max(1) < .07) & (np.abs(np.array([v.co.x for v in body.data.vertices])) > .19)
+                FJ, tips, FPAR, finfo = finger_joints(body, J, k, glove=gl); Jq = dict(J); Jq.update(FJ); parent = dict(PARENT); parent.update(FPAR)
+                co_, F_, col_, att_ = mesh_arrays(body); co_, F_, col_, att_, fixed = hand_surgery(co_, F_, col_, att_, FJ, tips, finfo, gl, q == 'mobile'); set_mesh(body, co_, F_, col_, att_)
+                pc = col_[:, :3] ** (1 / 2.2); armblk = ((pc[:, 0] > pc[:, 1] + .12) & (pc[:, 0] > pc[:, 2] + .12) & (co_[:, 2] < .80) & (co_[:, 2] > .12)).astype(float); sk = att_['_SKIRT']
+            ao = build_armature(Jq, 'L5rig_' + q, parent, tips)
+            if who == 'vampire':
+                M_, names_ = skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=finfo, skirt=sk, arm_block=armblk, arm_radius=.060, fixed=fixed, write=False)
+                cuff = np.zeros(len(co_), bool)
+                for s_, sd_ in (('L', 1), ('R', -1)):                                          # the sleeve's cuff (a flared ring at the wrist): seed it as sleeve, or it stays behind on the skirt when the hand leaves
+                    e_, w_ = np.array(J['fA' + s_]), np.array(J['hand' + s_]); a_ = e_ + .7 * (w_ - e_); b_ = w_ + np.array([0, 0, -.025]); cuff |= (seg_dist(co_, a_, b_) < .046) & (co_[:, 0] * sd_ > .19)
+                co_, F_, col_, att_, M_, flat = split_seam(co_, F_, col_, att_, M_, names_, seeds=cuff); set_mesh(body, co_, F_, col_, att_, flat); write_skin(body, ao, names_, M_)
+                tot = len(body.data.polygons); log(who, q, 'body triangles', tot, 'target', t['body'], 'attempt', attempt)
+                if abs(tot - t['body']) < .04 * t['body'] or attempt == 2: break
+                tgt = int(tgt - (tot - t['body'])); objs().remove(body, do_unlink=True); objs().remove(ao, do_unlink=True)
+            else:
+                skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=finfo, skirt=None, arm_block=armblk); break
+        exp = [ao, body]
         decals, zc = face_decals(who, body, ao, feat); exp += decals
         if who == 'guitarist':
             cg, ex = cigarette(body, ao, zc); exp += [cg] + ex; exp += strap_anchors(body, ao)
