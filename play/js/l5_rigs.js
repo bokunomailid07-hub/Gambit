@@ -126,7 +126,7 @@
     put(J.hips, box(.025, .6, .004), coatD, { p: [0, -.3, .21], noInk: 1 });   // centre-front seam
     // arms: leather sleeves with strap cuffs; the right glove is a full glove, the left leaves the finger tips bare (violin hand)
     [['L', 1], ['R', -1]].forEach(([s, sd]) => {
-      const ua = J['uA' + s], fa = J['fA' + s]; put(ua, sph(.062, 12, 10), coat, { noInk: 1 }); put(ua, cyl(.058, .05, DIM.upper, 14), coat, { name: 'sleeveU' + s }); put(fa, sph(.05, 12, 8), coat, { noInk: 1 });
+      const ua = J['uA' + s], fa = J['fA' + s]; put(ua, sph(.054, 12, 10), coat, { noInk: 1 }); put(ua, cyl(.048, .042, DIM.upper, 14), coat, { name: 'sleeveU' + s }); put(fa, sph(.05, 12, 8), coat, { noInk: 1 });
       put(fa, cyl(.05, .042, DIM.fore, 14), coat, { name: 'sleeveF' + s }); put(fa, new T.TorusGeometry(.047, .009, 6, 16), toon('#0b0b0d'), { p: [0, -.2, 0], r: [PI / 2, 0, 0] }); put(fa, box(.02, .02, .012), metal, { p: [sd * .0, -.2, .049], noInk: 1 });
       const th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s]; put(th, cyl(.082, .062, DIM.thigh, 14), trou, { name: 'thigh' + s }); put(th, sph(.082, 12, 10), trou, { noInk: 1 }); put(sh, cyl(.06, .045, DIM.shin, 14), trou, { name: 'shin' + s }); put(sh, sph(.055, 10, 8), trou, { noInk: 1 });
       put(ft, cyl(.05, .058, .13, 12), boot, { p: [0, .05, 0] }); put(ft, caps(.05, .13), boot, { p: [0, -.03, .06], r: [PI / 2, 0, 0], s: [1, 1.15, .78] }); put(ft, box(.1, .022, .27), toon('#080809'), { p: [0, -.07, .06], noInk: 1 });
@@ -167,7 +167,7 @@
     rig.anchors = face(J, { skin: skinHex, eye: '#222', hair: '#cfd3dc', browTilt: -.1, lip: '#b07a70' });
     // torso: short spiked leather jacket over a torn tee
     put(J.hips, cyl(.15, .16, .15, 18), jean, { p: [0, .04, 0], s: [1, 1, .7] }); put(J.spine, cyl(.135, .148, .16, 18), tee, { p: [0, .06, 0], s: [1, 1, .7] }); put(J.chest, loft(TORSO), jack, { s: [1, 1, .74], name: 'jacketChest' });
-    put(J.chest, box(.12, .28, .01), tee, { p: [0, .08, .118], noInk: 1 }); [-1, 1].forEach(sd => put(J.chest, ext([[0, .14], [sd * .115, .21], [sd * .135, .06], [sd * .1, -.1], [sd * .01, -.06]], .016, .004), jack, { p: [0, .06, .124], name: 'lapel' }));
+    put(J.chest, box(.12, .28, .01), tee, { p: [0, .08, .118], noInk: 1 }); [-1, 1].forEach(sd => put(J.chest, ext([[0, .13], [sd * .07, .17], [sd * .095, .06], [sd * .075, -.1], [sd * .01, -.06]], .016, .004), jack, { p: [0, .06, .124], name: 'lapel' }));
     [-1, 1].forEach(sd => { const col = grp(J.chest, 'collar' + (sd > 0 ? 'L' : 'R'), sd * .06, .16, .05); put(col, ext([[0, 0], [sd * .06, .01], [sd * .06, .055], [sd * .015, .04]], .012, .003), jack, { r: [-.1, 0, 0] }); });
     put(J.neck, cyl(.044, .05, .1, 12), toon(skinHex), { p: [0, .02, 0], noInk: 1 });
     // chain across the chest, studded belt with a hanging wallet chain
@@ -177,7 +177,7 @@
     // jacket skirt (short, to the hip) as two hinged panels, and ripped jeans
     [['jackF', -PI / 2.2, PI / 1.1], ['jackB', PI - PI / 2.6, PI / 1.3]].forEach(a => { const p = grp(J.hips, a[0], 0, .02, 0); rig.parts[a[0]] = p; put(p, hang(new T.CylinderGeometry(.165, .19, .2, 14, 1, true, a[1], a[2])), toon('#141417', { side: T.DoubleSide }), { s: [1, 1, .78] }); });
     [['L', 1], ['R', -1]].forEach(([s, sd]) => {
-      const ua = J['uA' + s], fa = J['fA' + s]; put(ua, sph(.064, 12, 10), jack, { noInk: 1 }); put(ua, cyl(.06, .05, DIM.upper, 14), jack); put(fa, sph(.05, 12, 8), jack, { noInk: 1 }); put(fa, cyl(.05, .042, DIM.fore, 14), jack);
+      const ua = J['uA' + s], fa = J['fA' + s]; put(ua, sph(.056, 12, 10), jack, { noInk: 1 }); put(ua, cyl(.05, .043, DIM.upper, 14), jack); put(fa, sph(.05, 12, 8), jack, { noInk: 1 }); put(fa, cyl(.05, .042, DIM.fore, 14), jack);
       for (let i = 0; i < 4; i++) { const a = i * PI / 2 + .4; put(ua, cone(.012, .05), metal, { p: [Math.cos(a) * .052, .0, Math.sin(a) * .052 + 0], r: [Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1], noInk: 1 }); }   // shoulder spikes
       put(fa, cyl(.052, .052, .06, 12), toon('#0c0c0e'), { p: [0, -.19, 0] }); for (let i = 0; i < 6; i++) { const a = i * PI / 3; put(fa, cone(.007, .02), metal, { p: [Math.cos(a) * .054, -.215, Math.sin(a) * .054], r: [Math.sin(a) * 1.5, 0, -Math.cos(a) * 1.5], noInk: 1 }); }   // wrist cuff studs
       const th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s]; put(th, cyl(.08, .058, DIM.thigh, 14), jean); put(th, sph(.08, 12, 10), jean, { noInk: 1 }); put(sh, cyl(.057, .043, DIM.shin, 14), jean); put(sh, sph(.054, 10, 8), jean, { noInk: 1 });
@@ -188,7 +188,7 @@
     const hd = J.head; put(hd, new T.SphereGeometry(.102, 20, 14, 0, PI * 2, 0, 1.62), hairC, { p: [0, .07, -.016], r: [-.75, 0, 0], s: [1.05, 1.07, 1.08], name: 'hairCap' });
     [-1, 1].forEach(sd => [0, 1, 2].forEach(i => { const a = grp(hd, 'hair' + (sd > 0 ? 'L' : 'R') + i, sd * (.075 + i * .012), .125 - i * .02, -.02 - i * .016); put(a, caps(.021, .13), hairC, { p: [0, -.075, 0], r: [.05, 0, sd * .06], name: 'hairA' }); const b = grp(a, 'hairB' + (sd > 0 ? 'L' : 'R') + i, 0, -.15, 0); put(b, caps(.017, .16 - i * .02), hairC, { p: [0, -.085, 0], r: [.1, 0, sd * .05], noInk: 1 }); }));
     for (let i = 0; i < 4; i++) { const a = grp(hd, 'hairBack' + i, (i - 1.5) * .045, .13, -.09); put(a, caps(.025, .2), hairC, { p: [0, -.12, -.01], r: [.2, 0, (i - 1.5) * .08], noInk: 1 }); }
-    put(hd, box(.075, .075, .02), hairC, { p: [0, .16, .06], r: [.55, 0, 0], noInk: 1 });   // fringe
+    put(hd, new T.SphereGeometry(.05, 12, 8), hairC, { p: [0, .16, .06], r: [.55, 0, 0], s: [1.5, .7, .45], noInk: 1 });   // fringe
     [-1, 1].forEach(sd => { put(hd, new T.TorusGeometry(.027, .0045, 6, 18), toon('#b01822'), { p: [sd * .037, .076, .098], noInk: 1 }); put(hd, new T.CircleGeometry(.025, 18), new T.MeshBasicMaterial({ color: '#d4222e', transparent: true, opacity: .8 }), { p: [sd * .037, .076, .097], noInk: 1 }); });
     put(hd, box(.026, .005, .005), toon('#b01822'), { p: [0, .078, .099], noInk: 1 }); put(hd, ext([[-.02, 0], [.02, 0], [.014, -.022], [-.014, -.022]], .004, 0), toon('#6b5a4c'), { p: [0, -.026, .088], noInk: 1 });   // bridge + stubble
     const cig = grp(hd, 'cigarette', .03, -.014, .09); put(cig, cyl(.0045, .0045, .075, 6), toon('#efe9dc'), { r: [PI / 2 - .25, .3, 0], p: [0, 0, 0], noInk: 1 }); put(cig, sph(.006, 6, 5), glow('#ff6a2a', 1.8), { p: [.024, -.016, .071], noInk: 1, name: 'ember' }); rig.anchors.cigTip = grp(cig, 'cigTip', .024, -.016, .074);
