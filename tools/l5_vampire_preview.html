@@ -1,0 +1,65 @@
+<!doctype html><meta charset="utf-8"><title>L5 Vampire preview</title>
+<style>html,body{margin:0;background:#cfc7b4}canvas{display:block}</style>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="../play/js/l5_rigs.js"></script>
+<script src="../play/js/l5_vampire.js"></script>
+<body><script>
+/* Dev harness for the Black Pawn Set 1 Vampire (play/js/l5_vampire.js). Not part of the game.
+   ?mode=proxy (default) draws the procedural proxy body; ?mode=glb&q=full|mobile draws the sculpted .glb (the proxy drives it through L5.solve -> glbSync).
+   ?live=1 plays the states on a timer (idle -> rise -> walk -> kill -> aftermath, looping) in a single large view. Otherwise it renders a 4 x 3 contact sheet of key frames and sets window.L5V_READY. */
+const T = THREE, L5 = VG.L5, V5 = VG.L5V, Q = new URLSearchParams(location.search), W = +Q.get('w') || 1920, H = +Q.get('h') || 1260, MODE = Q.get('mode') || 'proxy', TIER = Q.get('q') || 'full', LIVE = Q.get('live') === '1';
+const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.setClearColor('#cfc7b4'); r.setScissorTest(true); document.body.appendChild(r.domElement);
+const sc = new T.Scene(), cam = new T.PerspectiveCamera(26, 1, .1, 60);
+sc.add(new T.HemisphereLight('#fff6e8', '#6b5f55', .62)); const key = new T.DirectionalLight('#fff0d8', .85); key.position.set(3, 5, 4); sc.add(key); const rim = new T.DirectionalLight('#ffc890', .5); rim.position.set(-4, 3, -4); sc.add(rim);
+const floor = new T.Mesh(new T.CircleGeometry(3.2, 48), new T.MeshBasicMaterial({ color: '#b3aa97' })); floor.rotation.x = -Math.PI / 2; floor.position.y = -.002; sc.add(floor);
+const fx = V5.makeFx(sc);
+let vamp, victim;
+async function init() {
+  if (MODE === 'glb') vamp = await L5.loadGLB('vampire', TIER, '../play/assets/l5/'); else vamp = L5.build('vampire');
+  if (!vamp.J.root.parent) sc.add(vamp.J.root);
+  victim = L5.build('violinist'); sc.add(victim.J.root);
+  window.L5V_RIGS = { vamp, victim };
+}
+/* one frame spec: { s: state, t | u, az, el, d (distance), ty (look-at height), cz (look-at z), cx } */
+function apply(sp) {
+  victim.J.root.visible = false; fx.blood.visible = fx.ash.visible = false; vamp.J.root.position.set(0, 0, 0); vamp.J.root.rotation.set(0, 0, 0); let info = {};
+  const ctx = { vamp, victim, fx };
+  if (sp.s === 'idle') { V5.idle(vamp, sp.t); V5.fxAura(fx, vamp, sp.t, 1); }
+  else if (sp.s === 'rise') { V5.rise(vamp, sp.u); V5.fxAura(fx, vamp, 1, 1 - sp.u); }
+  else if (sp.s === 'stand') { V5.stand(vamp, sp.t); V5.fxAura(fx, vamp, sp.t, .4); }
+  else if (sp.s === 'walk') { vamp.J.root.position.z = V5.WALK_V * sp.t - 1.0; V5.walk(vamp, sp.t); V5.fxAura(fx, vamp, sp.t, 0); }
+  else if (sp.s === 'kill') { victim.J.root.visible = true; info = V5.kill(ctx, sp.t).info; V5.fxAura(fx, vamp, sp.t, sp.t < 1 ? .5 : 0); }
+  else if (sp.s === 'after') { victim.J.root.visible = false; V5.after(ctx, sp.t); V5.fxAura(fx, vamp, sp.t, Math.min(1, sp.t / 2) * .6); }
+  vamp.J.root.updateMatrixWorld(true); if (vamp.glb) L5.update(vamp, .016); return info;
+}
+function view(sp, x, y, w, h) {
+  apply(sp); const a = (sp.az || 0) * Math.PI / 180, e = (sp.el == null ? 6 : sp.el) * Math.PI / 180, d = sp.d || 6.2, c = new T.Vector3(sp.cx || 0, sp.ty == null ? .9 : sp.ty, sp.cz || 0);
+  cam.aspect = w / h; cam.updateProjectionMatrix(); cam.position.set(c.x + Math.sin(a) * Math.cos(e) * d, c.y + Math.sin(e) * d, c.z + Math.cos(a) * Math.cos(e) * d); cam.lookAt(c);
+  r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.render(sc, cam);
+}
+const K = V5.K, SHEET = [
+  { s: 'idle', t: .6, az: 15, el: 6, d: 5.4, ty: .62 }, { s: 'idle', t: 1.4, az: 85, el: 5, d: 5.4, ty: .62 }, { s: 'rise', u: .5, az: 40, el: 6, d: 6, ty: .85 }, { s: 'stand', t: 1, az: 25, el: 5, d: 7, ty: .88 },
+  { s: 'walk', t: .35, az: 80, el: 5, d: 7, ty: .88 }, { s: 'walk', t: 1.25, az: 80, el: 5, d: 7, ty: .88 },
+  { s: 'kill', t: .8, az: 80, el: 4, d: 7.2, ty: .95, cz: .8 }, { s: 'kill', t: 2.0, az: 80, el: 4, d: 6.4, ty: 1.05, cz: 1.0 },
+  { s: 'kill', t: 3.2, az: 80, el: 4, d: 4.2, ty: 1.35, cz: 1.0 }, { s: 'kill', t: 3.95, az: 75, el: 4, d: 2.6, ty: 1.55, cz: .95 },
+  { s: 'kill', t: 5.2, az: 75, el: 4, d: 3.4, ty: 1.35, cz: .95 }, { s: 'kill', t: 6.55, az: 80, el: 6, d: 6.6, ty: .6, cz: 1.0 }
+];
+async function main() {
+  await init();
+  if (LIVE) {   // a single large view on a timer
+    const D = [['idle', 4], ['rise', 1.6], ['walk', 5.4], ['kill', 8.6], ['after', 3.6]]; let t0 = performance.now();
+    (function loop() { const el = (performance.now() - t0) / 1000, tot = D.reduce((a, b) => a + b[1], 0), t = el % tot; let acc = 0, st = 'idle', lt = 0; for (const [s, d] of D) { if (t < acc + d) { st = s; lt = t - acc; break; } acc += d; }
+      view({ s: st, t: lt, u: lt / 1.6, az: 70, el: 5, d: 6.4, ty: .95, cz: st === 'kill' ? .9 : st === 'walk' ? V5.WALK_V * lt - 1 : .3 }, 0, 0, W, H); requestAnimationFrame(loop); })();
+    return;
+  }
+  const SH = Q.get('sheet'), KILL = [
+    { s: 'kill', t: 1.25, az: 80, el: 4, d: 5.2, ty: 1.15, cz: 1.0 }, { s: 'kill', t: 2.1, az: 80, el: 4, d: 5.2, ty: 1.15, cz: 1.0 }, { s: 'kill', t: 3.1, az: 55, el: 4, d: 4.2, ty: 1.3, cz: 1.0 },
+    { s: 'kill', t: 3.95, az: 55, el: 4, d: 3.2, ty: 1.45, cz: 1.0 }, { s: 'kill', t: 5.0, az: 55, el: 4, d: 3.2, ty: 1.45, cz: 1.0 }, { s: 'kill', t: 6.5, az: 80, el: 6, d: 6, ty: .6, cz: 1.0 }];
+  if (SH === 'kill') { const w = W / 3, h = H / 2; KILL.forEach((sp, i) => view(sp, (i % 3) * w, H - (Math.floor(i / 3) + 1) * h, w, h)); window.L5V_READY = 1; return; }
+  if (SH === 'front') { const w = W / 3, h = H / 2; [{ s: 'idle', t: .6, az: 0, el: 4, d: 3.6, ty: .8 }, { s: 'idle', t: .6, az: 50, el: 4, d: 3.6, ty: .8 }, { s: 'stand', t: 1, az: 0, el: 4, d: 4.6, ty: .9 }, { s: 'stand', t: 1, az: 0, el: 2, d: 1.4, ty: 1.58 }, { s: 'stand', t: 1, az: 90, el: 4, d: 4.6, ty: .9 }, { s: 'stand', t: 1, az: 180, el: 4, d: 4.6, ty: .9 }].forEach((sp, i) => view(sp, (i % 3) * w, H - (Math.floor(i / 3) + 1) * h, w, h)); window.L5V_READY = 1; return; }
+  const cols = 4, rows = 3, w = W / cols, h = H / rows; SHEET.forEach((sp, i) => view(sp, (i % cols) * w, H - (Math.floor(i / cols) + 1) * h, w, h));
+  window.L5V_READY = 1; document.title = 'L5 Vampire preview READY';
+}
+main().catch(e => { document.title = 'ERR ' + e.message; console.error(e); });
+</script>

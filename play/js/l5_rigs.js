@@ -43,13 +43,13 @@
 
   /* ---------- skeleton ---------- */
   const DIM = { hips: .93, spine: .08, chest: .22, neck: .16, head: .07, shW: .205, shY: .11, upper: .29, fore: .27, hipW: .09, hipY: -.035, thigh: .42, shin: .40, ankle: .075 };
-  function skeleton() {
-    const root = new T.Group(); root.name = 'L5root'; const J = { root };
+  function skeleton(k) {   // k: uniform scale of every DIM length (the Vampire is 1.75 m, the others 1.66 m); the rig's dims travel with the root so solve() uses the same numbers
+    const D = k ? Object.fromEntries(Object.entries(DIM).map(([n, v]) => [n, v * k])) : DIM; const root = new T.Group(); root.name = 'L5root'; root.userData.D = D; const J = { root };
     const j = (n, parent, x, y, z) => { const g = grp(parent, n, x, y, z); J[n] = g; return g; };
-    j('hips', root, 0, DIM.hips, 0); j('spine', J.hips, 0, DIM.spine, 0); j('chest', J.spine, 0, DIM.chest, 0); j('neck', J.chest, 0, DIM.neck, 0); j('head', J.neck, 0, DIM.head, 0);
+    j('hips', root, 0, D.hips, 0); j('spine', J.hips, 0, D.spine, 0); j('chest', J.spine, 0, D.chest, 0); j('neck', J.chest, 0, D.neck, 0); j('head', J.neck, 0, D.head, 0);
     [['L', 1], ['R', -1]].forEach(([s, sd]) => {
-      j('uA' + s, J.chest, sd * DIM.shW, DIM.shY, 0); j('fA' + s, J['uA' + s], 0, -DIM.upper, 0); j('hand' + s, J['fA' + s], 0, -DIM.fore, 0);
-      j('th' + s, J.hips, sd * DIM.hipW, DIM.hipY, 0); j('sh' + s, J['th' + s], 0, -DIM.thigh, 0); j('ft' + s, J['sh' + s], 0, -DIM.shin, 0);
+      j('uA' + s, J.chest, sd * D.shW, D.shY, 0); j('fA' + s, J['uA' + s], 0, -D.upper, 0); j('hand' + s, J['fA' + s], 0, -D.fore, 0);
+      j('th' + s, J.hips, sd * D.hipW, D.hipY, 0); j('sh' + s, J['th' + s], 0, -D.thigh, 0); j('ft' + s, J['sh' + s], 0, -D.shin, 0);
     });
     return J;
   }
@@ -196,6 +196,56 @@
   }
   function cone(r, h) { return new T.ConeGeometry(r, h, 6); }
 
+  /* ---------- Black Pawn Set 1: the Vampire (1.75 m, 7.8 heads: taller and slimmer than the others) ----------
+     Palm-in hands: at q = [0,0,0] the gloves hang with the palms facing the thighs, like the sculpt, and the fingers curl medially about Z (solve(): rig.curlZ). Finger index 0 = little finger (behind) .. 3 = index (in front),
+     thumb in front; the .glb carries bones with the same names (fgL0_a / _b / _c, thumbL_a / _b), so the retarget is one to one. Long pointed claws. No prop. */
+  function handV(J, s, sd, skin, glove) {
+    const h = J['hand' + s], F = [], gm = toon(glove); put(h, box(.034, .092, .082), gm, { p: [0, -.047, 0], name: 'palm' + s }); put(h, sph(.036, 10, 8), gm, { p: [0, 0, 0] });
+    [[-.030, .046, .040], [-.010, .052, .044], [.010, .050, .043], [.030, .042, .036]].forEach((f, i) => {
+      const fa = grp(h, 'fg' + s + i + '_a', 0, -.092, f[0]), fb = grp(fa, 'fg' + s + i + '_b', 0, -f[1], 0), fc = grp(fb, 'fg' + s + i + '_c', 0, -f[2], 0);
+      put(fa, cyl(.0115, .0105, f[1], 8), gm, { noInk: 1 }); put(fb, cyl(.0105, .0095, f[2], 8), gm, { noInk: 1 }); put(fc, cyl(.0095, .0075, .03, 8), gm, { noInk: 1 }); put(fc, cone(.0075, .042), toon('#07070a'), { p: [0, -.047, 0], r: [PI, 0, 0], noInk: 1, name: 'claw' }); F.push([fa, fb, fc]);
+    });
+    const ta = grp(h, 'thumb' + s + '_a', -sd * .012, -.022, .042), tb = grp(ta, 'thumb' + s + '_b', 0, -.044, 0); ta.rotation.set(-.35, 0, -sd * .1); put(ta, cyl(.0135, .0115, .044, 8), gm, { noInk: 1 }); put(tb, cyl(.0115, .009, .04, 8), gm, { noInk: 1 }); put(tb, cone(.0075, .036), toon('#07070a'), { p: [0, -.04, 0], r: [PI, 0, 0], noInk: 1, name: 'claw' });
+    return { fingers: F, thumb: [ta, tb] };
+  }
+  function buildVampire() {
+    const K = 1.75 / 1.66, J = skeleton(K), D = J.root.userData.D, hairC = toon('#eef0f6'), coat = toon('#8c1520'), coatD = toon('#5a0d15', { side: T.DoubleSide }), lining = toon('#3a0911', { side: T.DoubleSide }), blk = toon('#0e0e12'), boot = toon('#0a0a0c'), metal = toon('#b9bec8'), skinHex = '#eddcd2';
+    const HL = handV(J, 'L', 1, skinHex, '#0b0b0e'), HR = handV(J, 'R', -1, skinHex, '#0b0b0e');
+    const rig = { id: 'vampire', J, curlZ: true, fingers: { L: HL.fingers, R: HR.fingers }, thumbs: { L: HL.thumb, R: HR.thumb }, props: {}, parts: {} };
+    rig.anchors = face(J, { skin: skinHex, eye: '#7a1218', hair: '#dfe2ea', browTilt: -.12, lip: '#a5605f' });
+    // torso: black turtleneck under an open blood-red leather trench coat with big lapels, a popped collar and shoulder harness straps
+    put(J.hips, cyl(.145, .155, .15, 18), blk, { p: [0, .04, 0], s: [1, 1, .68] }); put(J.spine, cyl(.128, .14, .16, 18), blk, { p: [0, .06, 0], s: [1, 1, .68] });
+    put(J.chest, loft(TORSO), coat, { s: [.97, 1, .7], name: 'coatChest' }); put(J.chest, box(.17, .34, .012), blk, { p: [0, .05, .125], noInk: 1 });
+    [-1, 1].forEach(sd => { put(J.chest, ext([[sd * .09, .14], [sd * .125, .2], [sd * .15, .09], [sd * .11, -.07], [sd * .075, -.1]], .016, .004), coat, { p: [0, .05, .12], name: 'lapel' }); put(J.chest, box(.03, .02, .012), metal, { p: [sd * .085, .04, .142], noInk: 1 }); put(J.chest, box(.03, .02, .012), metal, { p: [sd * .085, -.03, .142], noInk: 1 });   // lapel buckles
+      put(J.chest, box(.03, .02, .15), toon('#3a0b11'), { p: [sd * .085, .205, -.02], r: [-.1, 0, 0], noInk: 1 }); put(J.chest, box(.034, .024, .014), metal, { p: [sd * .085, .21, .06], noInk: 1 }); });   // harness straps over the shoulders + buckles
+    put(J.neck, cyl(.046, .052, .1, 12), blk, { p: [0, .02, 0], noInk: 1 });   // turtleneck
+    const col = grp(J.chest, 'collar', 0, .12, 0); [-1, 1].forEach(sd => put(col, ext([[sd * .06, 0], [sd * .1, .0], [sd * .105, .06], [sd * .07, .05]], .013, .003), coat, { p: [0, 0, .045], r: [-.14, 0, 0], name: 'collarWing' })); put(col, box(.2, .09, .014), coat, { p: [0, .045, -.08], r: [.3, 0, 0], name: 'collarBack' });
+    put(J.spine, cyl(.15, .15, .028, 18), toon('#050506'), { p: [0, .04, 0], s: [1.02, 1, .72] }); put(J.spine, box(.034, .03, .012), metal, { p: [0, .025, .112], noInk: 1 });   // belt + buckle
+    // the coat skirt (hem at the ankles): six panels hinged at the hips so the legs never poke through; sway() / the Stage 3 gait swing them. Open at the front, a dark lining inside.
+    [['skirtFL', .14, 1.05], ['skirtSL', 1.19, 1.05], ['skirtBL', 2.24, PI - 2.24], ['skirtBR', PI, PI - 2.24], ['skirtSR', 4.04, 1.05], ['skirtFR', 5.09, 1.05]].forEach(a => { const p = grp(J.hips, a[0], 0, .0, 0); rig.parts[a[0]] = p;
+      put(p, hang(new T.CylinderGeometry(.168 * K, .32 * K, .8, 14, 1, true, a[1], a[2])), toon('#8c1520', { side: T.DoubleSide }), { s: [1, 1, .78], name: a[0] + 'Mesh' }); });
+    put(J.hips, box(.2, .78, .006), lining, { p: [0, -.4, .09], noInk: 1 });
+    // arms: red leather sleeves with two buckled cuff straps and an upper-arm strap; black clawed gloves
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => {
+      const ua = J['uA' + s], fa = J['fA' + s]; put(ua, sph(.054, 12, 10), coat, { noInk: 1 }); put(ua, cyl(.047, .042, D.upper, 14), coat, { name: 'sleeveU' + s }); put(ua, new T.TorusGeometry(.046, .007, 6, 16), toon('#3a0b11'), { p: [0, -.1, 0], r: [PI / 2, 0, 0], noInk: 1 }); put(fa, sph(.05, 12, 8), coat, { noInk: 1 });
+      put(fa, cyl(.048, .043, D.fore, 14), coat, { name: 'sleeveF' + s }); [-.2, -.235].forEach(y => { put(fa, new T.TorusGeometry(.046, .008, 6, 16), toon('#3a0b11'), { p: [0, y, 0], r: [PI / 2, 0, 0] }); put(fa, box(.018, .016, .01), metal, { p: [sd * .0, y, .048], noInk: 1 }); });
+      const th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s]; put(th, cyl(.078, .058, D.thigh, 14), blk, { name: 'thigh' + s }); put(th, sph(.078, 12, 10), blk, { noInk: 1 }); put(sh, cyl(.056, .043, D.shin, 14), blk, { name: 'shin' + s }); put(sh, sph(.052, 10, 8), blk, { noInk: 1 });
+      put(th, new T.TorusGeometry(.073, .007, 6, 16), toon('#050506'), { p: [0, -.16, 0], r: [PI / 2, 0, 0], noInk: 1 });   // thigh strap
+      put(ft, cyl(.054, .062, .26, 12), boot, { p: [0, .16, 0] }); put(ft, caps(.055, .13), boot, { p: [0, -.03, .06], r: [PI / 2, 0, 0], s: [1, 1.15, .8] }); put(ft, box(.11, .03, .29), toon('#050506'), { p: [0, -.068, .06], noInk: 1 });   // knee-high boot
+      [.1, .2].forEach(y => { put(ft, new T.TorusGeometry(.058, .007, 6, 16), toon('#1d1d22'), { p: [0, y, 0], r: [PI / 2, 0, 0], noInk: 1 }); put(ft, box(.016, .014, .01), metal, { p: [0, y, .06], noInk: 1 }); });
+    });
+    // head: messy shoulder-length white hair (pivot strands for the sway), round shiny red shades, a grin with two fangs
+    const hd = J.head; put(hd, new T.SphereGeometry(.104, 20, 14, 0, PI * 2, 0, 1.66), hairC, { p: [0, .07, -.014], r: [-.7, 0, 0], s: [1.06, 1.08, 1.1], name: 'hairCap' });
+    [-1, 1].forEach(sd => [0, 1, 2].forEach(i => { const a = grp(hd, 'hair' + (sd > 0 ? 'L' : 'R') + i, sd * (.08 + i * .012), .12 - i * .018, -.02 - i * .016); put(a, caps(.022, .14), hairC, { p: [0, -.08, 0], r: [.05, 0, sd * .08], name: 'hairA' }); const b = grp(a, 'hairB' + (sd > 0 ? 'L' : 'R') + i, 0, -.16, 0); put(b, caps(.017, .15 - i * .02), hairC, { p: [0, -.08, 0], r: [.1, 0, sd * .05], noInk: 1 }); }));
+    for (let i = 0; i < 4; i++) { const a = grp(hd, 'hairBack' + i, (i - 1.5) * .045, .13, -.09); put(a, caps(.026, .22), hairC, { p: [0, -.13, -.01], r: [.2, 0, (i - 1.5) * .08], noInk: 1 }); }
+    put(hd, new T.SphereGeometry(.052, 12, 8), hairC, { p: [-.01, .165, .06], r: [.55, 0, .25], s: [1.6, .7, .45], noInk: 1 });   // swept fringe
+    [-1, 1].forEach(sd => { put(hd, new T.TorusGeometry(.028, .0045, 6, 20), toon('#b9bec8'), { p: [sd * .038, .076, .1], noInk: 1 }); put(hd, new T.CircleGeometry(.0265, 20), new T.MeshBasicMaterial({ color: '#e4202e' }), { p: [sd * .038, .076, .099], noInk: 1, name: 'lens' }); });
+    put(hd, box(.026, .005, .005), toon('#b9bec8'), { p: [0, .08, .101], noInk: 1 });
+    put(hd, new T.TorusGeometry(.03, .0042, 5, 14, PI), toon('#3a1014'), { p: [0, -.002, .088], r: [0, 0, PI], noInk: 1, name: 'grin' });   // the grin: an arc curving up at the corners
+    [-1, 1].forEach(sd => put(hd, cone(.0042, .016), toon('#fbf8f0'), { p: [sd * .012, -.026, .088], r: [PI, 0, 0], noInk: 1, name: 'fang' + (sd > 0 ? 'L' : 'R') }));
+    J.root.updateMatrixWorld(true); return rig;
+  }
+
   /* ---------- props: snapping, attaching and the guitar strap ---------- */
   const _q = new T.Quaternion(), _q2 = new T.Quaternion(), _v = v3(0, 0, 0), _m = new T.Matrix4(), _m2 = new T.Matrix4();
   /* parent `prop.group` to `parent` so that its anchor sits at (pos, rotation) in the parent's frame; the group's own transform is overwritten, never accumulated */
@@ -221,25 +271,29 @@
      hip {p:[x,y,z], r:[rx,ry,rz]}  spine / chest / neck / head [rx,ry,rz]  footL / footR {p:[x,y,z] (root space, y = sole height), yaw, toe}
      handL / handR {p:[x,y,z] (chest space) | follow:{prop, anchor, off:[x,y,z]}, q:[rx,ry,rz] (chest space), pole:[x,y,z]}  curlL / curlR 0..1 (4 fingers)  thumbL / thumbR 0..1 */
   function solve(rig, P) {
-    P = P || {}; const J = rig.J, hp = P.hip || {};
-    J.hips.position.set((hp.p ? hp.p[0] : 0), DIM.hips + (hp.p ? hp.p[1] : 0), (hp.p ? hp.p[2] : 0)); J.hips.rotation.copy(E(hp.r || [0, 0, 0]));
+    P = P || {}; const J = rig.J, hp = P.hip || {}, D = J.root.userData.D || DIM;
+    J.hips.position.set((hp.p ? hp.p[0] : 0), D.hips + (hp.p ? hp.p[1] : 0), (hp.p ? hp.p[2] : 0)); J.hips.rotation.copy(E(hp.r || [0, 0, 0]));
     J.spine.rotation.copy(E(P.spine || [0, 0, 0])); J.chest.rotation.copy(E(P.chest || [0, 0, 0])); J.neck.rotation.copy(E(P.neck || [0, 0, 0])); J.head.rotation.copy(E(P.head || [0, 0, 0]));
     J.root.updateMatrixWorld(true);
     const inv = _m.copy(J.hips.matrixWorld).invert(), rw = J.root.matrixWorld;   // feet: root-space targets -> hips frame -> two-bone IK
     [['L', 1], ['R', -1]].forEach(([s, sd]) => {
-      const f = P['foot' + s] || {}, fp = f.p || [sd * .11, 0, 0]; _tg.set(fp[0], fp[1] + DIM.ankle, fp[2]).applyMatrix4(rw).applyMatrix4(inv); const th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s];
-      ik2(th, sh, _tg, _t.set(sd * .12, 0, 1), DIM.thigh, DIM.shin); _q.copy(J.hips.quaternion).multiply(th.quaternion).multiply(sh.quaternion).invert(); ft.quaternion.copy(_q).multiply(_q2.setFromEuler(new T.Euler(f.toe || 0, f.yaw || 0, 0)));
+      const f = P['foot' + s] || {}, fp = f.p || [sd * .11, 0, 0]; _tg.set(fp[0], fp[1] + D.ankle, fp[2]).applyMatrix4(rw).applyMatrix4(inv); const th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s];
+      ik2(th, sh, _tg, _t.set(sd * .12, 0, 1), D.thigh, D.shin); _q.copy(J.hips.quaternion).multiply(th.quaternion).multiply(sh.quaternion).invert(); ft.quaternion.copy(_q).multiply(_q2.setFromEuler(new T.Euler(f.toe || 0, f.yaw || 0, 0)));
     });
     J.root.updateMatrixWorld(true); const cinv = _m2.copy(J.chest.matrixWorld).invert();   // hands: chest-space targets (or a prop anchor) -> arm IK; the hand takes the requested chest-space orientation
     [['L', 1], ['R', -1]].forEach(([s, sd]) => {
       const h = P['hand' + s] || {}, ua = J['uA' + s], fa = J['fA' + s], hd = J['hand' + s];
       if (h.follow) { const pr = rig.props[h.follow.prop], an = pr.anchors[h.follow.anchor]; pr.group.updateMatrixWorld(true); an.updateWorldMatrix(true, false); _tg.set(0, 0, 0); if (h.follow.off) _tg.set(h.follow.off[0], h.follow.off[1], h.follow.off[2]); _tg.applyMatrix4(an.matrixWorld).applyMatrix4(cinv); }
       else { const p = h.p || [sd * .22, -.5, .02]; _tg.set(p[0], p[1], p[2]); }
-      const pl = h.pole || [sd * .7, -.45, -.25]; ik2(ua, fa, _tg, _t.set(pl[0], pl[1], pl[2]), DIM.upper, DIM.fore);
+      const pl = h.pole || [sd * .7, -.45, -.25]; ik2(ua, fa, _tg, _t.set(pl[0], pl[1], pl[2]), D.upper, D.fore);
       _q.copy(ua.quaternion).multiply(fa.quaternion).invert(); hd.quaternion.copy(_q).multiply(_q2.setFromEuler(E(h.q || [0, 0, 0])));
       const c = P['curl' + s] == null ? .22 : P['curl' + s], tb = P['thumb' + s] == null ? .2 : P['thumb' + s];
+      if (rig.curlZ) {   // palm-in hands (the Vampire): the fingers curl medially, about Z, toward the palm; the thumb tucks across the front of it
+        rig.fingers[s].forEach((f, i) => { const k = c * (1 - i * .04), spread = (P['spread' + s] || 0) * (i - 1.5) * .12; f[0].rotation.set(0, 0, -sd * k * 1.25); f[0].rotation.x = spread; f[1].rotation.set(0, 0, -sd * k * 1.5); f[2].rotation.set(0, 0, -sd * k * 1.0); });
+        rig.thumbs[s][0].rotation.set(-.35 - tb * .25, 0, -sd * (.1 + tb * .8)); rig.thumbs[s][1].rotation.set(0, 0, -sd * tb * .9);
+      } else {
       rig.fingers[s].forEach((f, i) => { const k = c * (1 - i * .04); f[0].rotation.x = -k * 1.25; f[1].rotation.x = -k * 1.5; f[2].rotation.x = -k * 1.0; f[0].rotation.z = 0; });
-      rig.thumbs[s][0].rotation.set(-.5 - tb * .5, 0, sd * (-.25 + tb * .35)); rig.thumbs[s][1].rotation.x = -tb * .8;
+      rig.thumbs[s][0].rotation.set(-.5 - tb * .5, 0, sd * (-.25 + tb * .35)); rig.thumbs[s][1].rotation.x = -tb * .8; }
     });
     J.root.updateMatrixWorld(true);
     if (rig.strap) updateStrap(rig);
@@ -307,12 +361,15 @@
     });
     if (byName.cigarette && bones.head) bones.head.attach(byName.cigarette);   // the cigarette rides the head bone; cigarette_lip / cigarette_ember stay as its children
     if (rig.strap && byName.strap_shoulder && byName.strap_back) { rig.strapPts = ['strap_shoulder', 'strap_back'].map(n => J.chest.worldToLocal(byName[n].getWorldPosition(new T.Vector3()))); }
+    const fb = [];   // finger bones (fgL0_a .. fgR3_c, thumbL_a, thumbL_b, ...): the same retarget, from the proxy's finger pivots. The Vampire's file has them, the Violinist's and Guitarist's do not.
+    ['L', 'R'].forEach(s => { if (rig.fingers && rig.fingers[s]) rig.fingers[s].forEach((f, i) => f.forEach((p, j) => { const n = 'fg' + s + i + '_' + 'abc'[j]; if (bones[n]) fb.push([bones[n], p, n]); })); if (rig.thumbs && rig.thumbs[s]) rig.thumbs[s].forEach((p, j) => { const n = 'thumb' + s + '_' + 'ab'[j]; if (bones[n]) fb.push([bones[n], p, n]); }); });
     const restPos = bones.hips.position.clone(), hq = parW.hips.clone().invert();
     rig.glb = { tier, root, bones, byName, U };
     rig.glbSync = () => {
       J.root.updateMatrixWorld(true);
       for (const n in J) { const b = bones[n]; if (b) b.quaternion.copy(parW[n]).invert().multiply(J[n].quaternion).multiply(restW[n]); }
-      _gv.copy(J.hips.position); _gv.y -= DIM.hips; bones.hips.position.copy(restPos).add(_gv.applyQuaternion(hq));
+      fb.forEach(f => f[0].quaternion.copy(parW[f[2]]).invert().multiply(f[1].quaternion).multiply(restW[f[2]]));
+      _gv.copy(J.hips.position); _gv.y -= (J.root.userData.D || DIM).hips; bones.hips.position.copy(restPos).add(_gv.applyQuaternion(hq));
       root.updateMatrixWorld(true);
       Object.keys(nodes).forEach(k => { const n = nodes[k], g = rig.props[k].group; g.updateMatrixWorld(true); _gm.copy(n.parent.matrixWorld).invert().multiply(g.matrixWorld).decompose(n.position, n.quaternion, n.scale); n.updateMatrixWorld(true); });
     };
@@ -334,6 +391,6 @@
     return P.then(g => attachGLB(rig, g, tier)).catch(e => { console.warn('[VG.L5] glb failed, procedural body for', id, e); return rig; });
   }
 
-  const BUILD = { violinist: buildViolinist, guitarist: buildGuitarist };
+  const BUILD = { violinist: buildViolinist, guitarist: buildGuitarist, vampire: buildVampire };
   VG.L5 = { loadGLB, attachGLB, update, basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
 })();
