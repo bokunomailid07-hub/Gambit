@@ -1,0 +1,263 @@
+/* Void Gambit - Level 5 character kit (VG.L5), Stage 1: architecture of the first two centerpiece characters, the Violinist and the Metal Guitarist.
+   NOT wired into the game yet (no theme registers it): it only exposes VG.L5.build(id) so the previews and the later stages can use it.
+
+   Design rules (so the later stages cannot reintroduce the Theme 2 / 3 bugs):
+   - One pivot hierarchy per character, realistic-anime proportions (about 7.5 heads, 1.63 m before hair). Left = +X, right = -X, facing +Z, feet on y = 0.
+   - Every pose is a PURE FUNCTION of a pose table: VG.L5.solve(rig, pose) writes every joint rotation / position from scratch, so nothing accumulates between frames (no idle pop,
+     no pelvis drift). Arms and legs are solved by two-bone IK from hand / foot targets; fingers curl per hand; the hips, spine, chest, neck and head take plain Euler angles.
+   - Props are real objects with named anchors (violin: neckGrip, chin, bridge; bow: frogGrip, contact; guitar: neckGrip, strumGrip, strapTop, strapTail). A hand can FOLLOW a
+     prop anchor ('follow'), and a prop can be re-parented (hand / chin / strap) without moving: the grip is snapped, never nudged.
+   - Hair strands, coat panels and the guitar strap are separate pivots / a fixed-topology ribbon, ready for the Stage 2 spring cloth without rebuilding anything.
+   - Geometry is plain three.js r147 (lathe / capsule / extrude), toon shaded with a 3-step ramp and an optional inverted-hull ink outline (Stage 4 replaces it with the final
+     hand-drawn ink). */
+(function () {
+  'use strict';
+  const T = window.THREE, VG = (window.VG = window.VG || {});
+  const PI = Math.PI, v3 = (x, y, z) => new T.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  /* ---------- materials ---------- */
+  const RAMP = (() => { const t = new T.DataTexture(new Uint8Array([70, 70, 80, 255, 160, 160, 170, 255, 255, 255, 255, 255]), 3, 1, T.RGBAFormat); t.minFilter = t.magFilter = T.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; })();
+  const _mc = {};
+  const toon = (hex, o) => { const k = hex + (o ? JSON.stringify(o) : ''); return _mc[k] || (_mc[k] = new T.MeshToonMaterial(Object.assign({ color: hex, gradientMap: RAMP }, o || {}))); };
+  const glow = (hex, k) => { const key = 'g' + hex + k; return _mc[key] || (_mc[key] = new T.MeshBasicMaterial({ color: new T.Color(hex).multiplyScalar(k || 1) })); };
+  const INK = new T.ShaderMaterial({ side: T.BackSide, uniforms: { uW: { value: .0032 }, uC: { value: new T.Color('#0b0a0e') } },
+    vertexShader: 'uniform float uW; void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normalize(normal) * uW, 1.0); }', fragmentShader: 'uniform vec3 uC; void main(){ gl_FragColor = vec4(uC, 1.0); }' });
+
+  /* ---------- geometry helpers (every factory returns a fresh geometry; limb pieces hang DOWN from their joint) ---------- */
+  const hang = g => { g.translate(0, -g.parameters.height / 2, 0); return g; };
+  const cyl = (rt, rb, h, seg) => hang(new T.CylinderGeometry(rt, rb, h, seg || 14));
+  const sph = (r, ws, hs) => new T.SphereGeometry(r, ws || 14, hs || 10);
+  const caps = (r, len) => new T.CapsuleGeometry(r, len, 4, 10);
+  const box = (w, h, d) => new T.BoxGeometry(w, h, d);
+  function ext(pts, depth, bev) { const s = new T.Shape(); pts.forEach((p, i) => (i ? s.lineTo(p[0], p[1]) : s.moveTo(p[0], p[1]))); const g = new T.ExtrudeGeometry(s, { depth, bevelEnabled: bev > 0, bevelThickness: bev, bevelSize: bev, bevelSegments: 2, curveSegments: 10 }); g.translate(0, 0, -depth / 2); return g; }
+  function smooth(pts, n) { return new T.SplineCurve(pts.map(p => new T.Vector2(p[0], p[1]))).getPoints(n).map(p => [p.x, p.y]); }
+  function put(parent, geo, mat, o) {
+    o = o || {}; const m = new T.Mesh(geo, mat); if (o.p) m.position.set(o.p[0], o.p[1], o.p[2]); if (o.r) m.rotation.set(o.r[0], o.r[1], o.r[2]); if (o.s) m.scale.set(o.s[0], o.s[1], o.s[2]);
+    m.castShadow = true; if (o.name) m.name = o.name; parent.add(m);
+    if (!o.noInk) { const k = new T.Mesh(geo, INK); k.userData.ink = 1; m.add(k); } return m;
+  }
+  const grp = (parent, name, x, y, z) => { const g = new T.Group(); g.name = name || ''; g.position.set(x || 0, y || 0, z || 0); parent.add(g); return g; };
+
+  /* ---------- skeleton ---------- */
+  const DIM = { hips: .93, spine: .08, chest: .22, neck: .16, head: .07, shW: .205, shY: .11, upper: .29, fore: .27, hipW: .09, hipY: -.035, thigh: .42, shin: .40, ankle: .075 };
+  function skeleton() {
+    const root = new T.Group(); root.name = 'L5root'; const J = { root };
+    const j = (n, parent, x, y, z) => { const g = grp(parent, n, x, y, z); J[n] = g; return g; };
+    j('hips', root, 0, DIM.hips, 0); j('spine', J.hips, 0, DIM.spine, 0); j('chest', J.spine, 0, DIM.chest, 0); j('neck', J.chest, 0, DIM.neck, 0); j('head', J.neck, 0, DIM.head, 0);
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => {
+      j('uA' + s, J.chest, sd * DIM.shW, DIM.shY, 0); j('fA' + s, J['uA' + s], 0, -DIM.upper, 0); j('hand' + s, J['fA' + s], 0, -DIM.fore, 0);
+      j('th' + s, J.hips, sd * DIM.hipW, DIM.hipY, 0); j('sh' + s, J['th' + s], 0, -DIM.thigh, 0); j('ft' + s, J['sh' + s], 0, -DIM.shin, 0);
+    });
+    return J;
+  }
+  /* a hand: palm + 4 two-segment fingers + a thumb, every finger its own pivot so grips are posed by curl values (clean finger weights for the later skinned version) */
+  function hand(J, s, sd, skin, glove, fingerless) {
+    const h = J['hand' + s], F = [], gm = glove ? toon(glove) : toon(skin), sk = toon(skin);
+    put(h, box(.082, .09, .034), gm, { p: [0, -.047, 0], name: 'palm' + s }); put(h, sph(.036, 10, 8), gm, { p: [0, 0, 0] });
+    [[-.030, .040, .032], [-.010, .046, .035], [.010, .043, .034], [.030, .034, .028]].forEach((f, i) => {
+      const fa = grp(h, 'fg' + s + i, sd * f[0], -.092, 0), fb = grp(fa, 'fgb' + s + i, 0, -f[1], 0), fc = grp(fb, 'fgc' + s + i, 0, -f[2], 0);
+      const open = fingerless && i < 3 ? sk : gm; put(fa, cyl(.0125, .0115, f[1], 8), gm, { noInk: 1 }); put(fb, cyl(.0115, .0105, f[2], 8), open, { noInk: 1 }); put(fc, cyl(.0105, .008, .026, 8), open, { noInk: 1 }); F.push([fa, fb, fc]);
+    });
+    const ta = grp(h, 'th' + s + 'x', sd * .042, -.02, .01), tb = grp(ta, 'thb' + s, 0, -.04, 0); ta.rotation.set(-.5, 0, sd * -.25); put(ta, cyl(.014, .012, .04, 8), gm, { noInk: 1 }); put(tb, cyl(.012, .009, .036, 8), gm, { noInk: 1 });
+    return { fingers: F, thumb: [ta, tb] };
+  }
+  /* shared body: boots / trousers / sleeves are chosen per character */
+  function face(J, o) {
+    const hd = J.head, skin = toon(o.skin), anchors = {};
+    put(hd, sph(.088, 18, 14), skin, { p: [0, .065, 0], s: [1, 1.1, 1.02], name: 'skull' }); put(hd, sph(.066, 14, 10), skin, { p: [0, .012, .022], s: [1, .86, .96], name: 'jaw' });
+    put(hd, cyl(.047, .052, .09, 12), skin, { p: [0, .005, -.01], noInk: 1 });   // neck root
+    [-1, 1].forEach(sd => {
+      put(hd, sph(.022, 8, 6), skin, { p: [sd * .088, .06, -.005], s: [.5, 1, .8] });   // ear
+      put(hd, box(.05, .009, .012), toon(o.brow || o.hair), { p: [sd * .036, .098, .083], r: [0, 0, sd * (o.browTilt || .16)], noInk: 1 });   // brow (tilt = mood)
+      put(hd, sph(.021, 10, 8), toon('#f4f1ea'), { p: [sd * .036, .075, .078], s: [1, .8, .35], noInk: 1 });   // eye white
+      put(hd, sph(.0135, 10, 8), o.eyeGlow ? glow(o.eye, o.eyeGlow) : toon(o.eye), { p: [sd * .036, .075, .083], s: [1, 1, .4], noInk: 1, name: 'iris' + (sd > 0 ? 'L' : 'R') });
+    });
+    put(hd, cyl(.013, .018, .036, 8), skin, { p: [0, .062, .092], r: [-.25, 0, 0], noInk: 1 }); put(hd, box(.034, .006, .008), toon(o.lip || '#a8706a'), { p: [0, -.012, .082], noInk: 1 });
+    anchors.mouth = grp(hd, 'mouthAnchor', o.mouthX || 0, -.012, .09); anchors.chinTip = grp(hd, 'chinTip', 0, -.055, .06);
+    return anchors;
+  }
+
+  /* ---------- the Violinist ---------- */
+  function violin() {
+    const g = new T.Group(); g.name = 'violin'; const wood = toon('#8a3f1c'), dark = toon('#17110d'), maple = toon('#b9783a'), L = {};
+    const half = [[0, .178], [.04, .176], [.062, .165], [.066, .135], [.052, .1], [.034, .082], [.036, .06], [.056, .035], [.082, .0], [.093, -.045], [.088, -.1], [.064, -.14], [.03, -.158], [0, -.16]];
+    const R = smooth(half, 40), shp = R.concat(R.slice(0, -1).reverse().map(p => [-p[0], p[1]]));
+    put(g, ext(shp, .036, .006), wood, { p: [0, 0, 0], name: 'body' });
+    put(g, ext(shp.map(p => [p[0] * .86, p[1] * .9 + .005]), .002, 0), maple, { p: [0, 0, .0215], noInk: 1 });   // top plate highlight
+    put(g, box(.036, .3, .012), dark, { p: [0, .26, .022], r: [-.06, 0, 0], name: 'fingerboard' }); put(g, box(.028, .3, .012), wood, { p: [0, .26, .0, ], r: [-.06, 0, 0], noInk: 1 });
+    put(g, box(.03, .06, .02), wood, { p: [0, .44, .012] }); put(g, sph(.024, 10, 8), wood, { p: [0, .475, .008], s: [.9, 1.15, 1] });   // pegbox + scroll
+    [-1, 1].forEach(sd => { put(g, cyl(.006, .006, .034, 6), dark, { p: [sd * .02, .44, .012], r: [0, 0, PI / 2], noInk: 1 }); put(g, cyl(.006, .006, .034, 6), dark, { p: [sd * .02, .41, .012], r: [0, 0, PI / 2], noInk: 1 }); });
+    [-.012, -.004, .004, .012].forEach(x => put(g, cyl(.0012, .0012, .5, 4), toon('#cfc9b8'), { p: [x, .24, .03], noInk: 1 }));   // strings
+    put(g, box(.05, .03, .012), maple, { p: [0, -.02, .04], noInk: 1 }); put(g, box(.05, .005, .016), maple, { p: [0, -.062, .036], noInk: 1 });   // bridge + tailpiece
+    put(g, ext([[-.012, .045], [-.008, .075], [-.012, .1], [-.016, .075]], .003, 0), dark, { p: [-.045, -.02, .0225], noInk: 1 }); put(g, ext([[.012, .045], [.008, .075], [.012, .1], [.016, .075]], .003, 0), dark, { p: [.045, -.02, .0225], noInk: 1 });   // f-holes
+    put(g, ext([[-.04, 0], [.04, 0], [.052, -.05], [-.052, -.05]], .012, .004), dark, { p: [-.07, -.1, -.026], noInk: 1, name: 'chinrest' });
+    ['neckGrip', 'chin', 'bridge', 'scroll', 'tail'].forEach(n => { L[n] = grp(g, n, 0, 0, 0); });
+    L.neckGrip.position.set(0, .30, .0); L.chin.position.set(-.07, -.11, -.02); L.bridge.position.set(0, -.02, .05); L.scroll.position.set(0, .49, 0); L.tail.position.set(0, -.17, 0);
+    return { group: g, anchors: L };
+  }
+  function bow() {
+    const g = new T.Group(); g.name = 'bow'; const stick = toon('#5a2c1a'), A = {};   // the stick runs along +Y from the frog (y = 0) to the tip (y = .72)
+    put(g, cyl(.0075, .0052, .72, 8), stick, { p: [0, .72, 0], noInk: 1 }); put(g, box(.016, .05, .022), toon('#0d0b0b'), { p: [0, .022, 0] }); put(g, box(.02, .02, .02), toon('#c9c3b2'), { p: [0, .06, 0], noInk: 1 });
+    put(g, box(.0035, .66, .02), toon('#efe9d8'), { p: [0, .38, .012], r: [0, 0, 0], noInk: 1, name: 'hair' }); put(g, sph(.011, 8, 6), stick, { p: [0, .725, 0], s: [1, 1.6, 1], noInk: 1 });
+    ['frogGrip', 'contact', 'tip'].forEach(n => { A[n] = grp(g, n, 0, 0, 0); }); A.frogGrip.position.set(0, .05, 0); A.contact.position.set(0, .34, .012); A.tip.position.set(0, .72, 0);
+    return { group: g, anchors: A };
+  }
+  function buildViolinist() {
+    const J = skeleton(), hairC = toon('#e4e7ee'), coat = toon('#18181c'), coatD = toon('#0f0f12'), vest = toon('#3c3529'), shirt = toon('#2b2a31'), trou = toon('#17171b'), boot = toon('#0d0d10', {}), metal = toon('#8c919b'), skin = '#d9b79d';
+    const H = hand(J, 'L', 1, skin, '#101013', true), H2 = hand(J, 'R', -1, skin, '#101013', false); const rig = { id: 'violinist', J, fingers: { L: H.fingers, R: H2.fingers }, thumbs: { L: H.thumb, R: H2.thumb }, props: {}, parts: {} };
+    const A = face(J, { skin, eye: '#25e07c', eyeGlow: 1.15, hair: '#cfd3dc', browTilt: .2, mouthX: 0 }); rig.anchors = A;
+    // torso
+    put(J.hips, cyl(.15, .16, .15, 18), trou, { p: [0, .04, 0], s: [1, 1, .72], name: 'pelvis' }); put(J.spine, cyl(.138, .15, .16, 18), vest, { p: [0, .06, 0], s: [1, 1, .72] });
+    put(J.chest, cyl(.172, .14, .42, 18), coat, { p: [0, .19, 0], s: [1, 1, .72], name: 'coatChest' }); put(J.chest, box(.15, .3, .012), vest, { p: [0, .06, .118], noInk: 1 });
+    [-1, 1].forEach(sd => { put(J.chest, ext([[0, .13], [sd * .1, .2], [sd * .125, .1], [sd * .09, -.05], [sd * .01, -.07]], .014, .004), coat, { p: [0, .06, .122], name: 'lapel' }); });
+    [[.045, .17], [.045, .1], [.045, .03], [-.045, .17], [-.045, .1], [-.045, .03], [.045, -.04], [-.045, -.04]].forEach(b => put(J.chest, sph(.0075, 8, 6), metal, { p: [b[0], b[1] + .02, .135], s: [1, 1, .6], noInk: 1 }));   // double-breasted buttons
+    put(J.neck, cyl(.044, .05, .1, 12), skin === '' ? shirt : toon(skin), { p: [0, .02, 0], noInk: 1 }); put(J.neck, new T.TorusGeometry(.062, .02, 8, 16), shirt, { p: [0, -.01, 0], r: [PI / 2, 0, 0], s: [1, 1, 1.2] }); put(J.neck, sph(.024, 8, 6), shirt, { p: [0, -.035, .06] });   // cravat
+    // popped structured collar: two side wings and a back panel around the neck
+    const col = grp(J.chest, 'collar', 0, .15, 0); [-1, 1].forEach(sd => { put(col, ext([[0, 0], [sd * .075, .0], [sd * .085, .115], [sd * .03, .08]], .012, .003), coat, { p: [0, 0, .06], r: [-.12, 0, 0], name: 'collarWing' }); });
+    put(col, box(.19, .11, .014), coat, { p: [0, .055, -.075], r: [.3, 0, 0], name: 'collarBack' });
+    // belt + buckle
+    put(J.spine, cyl(.15, .15, .03, 18), toon('#0b0b0d'), { p: [0, .04, 0], s: [1.03, 1, .75] }); put(J.spine, box(.03, .028, .012), metal, { p: [0, .025, .115], noInk: 1 });
+    // coat skirt: 5 panels hinged at the hips so the legs never poke through and the Stage 3 gait can swing them; hem at mid-calf
+    const SK = [['skirtF', -PI / 4, PI / 2], ['skirtL', PI / 4, PI / 2], ['skirtBL', 3 * PI / 4, PI / 4 - .03], ['skirtBR', PI + .03, PI / 4 - .03], ['skirtR', 5 * PI / 4, PI / 2]];
+    SK.forEach(a => { const p = grp(J.hips, a[0], 0, .0, 0); rig.parts[a[0]] = p; put(p, hang(new T.CylinderGeometry(.168, .262, .6, 14, 1, true, a[1], a[2])), toon('#18181c', { side: T.DoubleSide }), { s: [1, 1, .8], name: a[0] + 'Mesh' }); });
+    put(J.hips, box(.025, .6, .004), coatD, { p: [0, -.3, .21], noInk: 1 });   // centre-front seam
+    // arms: leather sleeves with strap cuffs; the right glove is a full glove, the left leaves the finger tips bare (violin hand)
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => {
+      const ua = J['uA' + s], fa = J['fA' + s]; put(ua, sph(.062, 12, 10), coat, { noInk: 1 }); put(ua, cyl(.058, .05, DIM.upper, 14), coat, { name: 'sleeveU' + s }); put(fa, sph(.05, 12, 8), coat, { noInk: 1 });
+      put(fa, cyl(.05, .042, DIM.fore, 14), coat, { name: 'sleeveF' + s }); put(fa, new T.TorusGeometry(.047, .009, 6, 16), toon('#0b0b0d'), { p: [0, -.2, 0], r: [PI / 2, 0, 0] }); put(fa, box(.02, .02, .012), metal, { p: [sd * .0, -.2, .049], noInk: 1 });
+      const th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s]; put(th, cyl(.082, .062, DIM.thigh, 14), trou, { name: 'thigh' + s }); put(th, sph(.082, 12, 10), trou, { noInk: 1 }); put(sh, cyl(.06, .045, DIM.shin, 14), trou, { name: 'shin' + s }); put(sh, sph(.055, 10, 8), trou, { noInk: 1 });
+      put(ft, cyl(.05, .058, .13, 12), boot, { p: [0, .05, 0] }); put(ft, caps(.05, .13), boot, { p: [0, -.03, .06], r: [PI / 2, 0, 0], s: [1, 1.15, .78] }); put(ft, box(.1, .022, .27), toon('#080809'), { p: [0, -.07, .06], noInk: 1 });
+    });
+    // hair: silver swept back, a messy bun with a tie, short side locks (3-segment pivots, hair0..2) and a beard + moustache
+    const hd = J.head; put(hd, sph(.099, 18, 12, 0), hairC, { p: [0, .075, -.012], s: [1.02, 1.06, 1.06], name: 'hairCap' });
+    [[-1, 0], [1, 0]].forEach(([sd]) => { const a = grp(hd, 'hairSide' + (sd > 0 ? 'L' : 'R'), sd * .09, .12, .0); put(a, caps(.018, .08), hairC, { p: [0, -.04, -.01], r: [.1, 0, sd * .1], noInk: 1 }); const b = grp(a, 'hairSideB' + (sd > 0 ? 'L' : 'R'), 0, -.09, -.01); put(b, caps(.014, .07), hairC, { p: [0, -.035, -.005], r: [.15, 0, 0], noInk: 1 }); });
+    const bun = grp(hd, 'bun', 0, .17, -.09); put(bun, sph(.05, 12, 9), hairC, { name: 'bunBall' }); put(bun, new T.TorusGeometry(.04, .006, 6, 14), toon('#1a1a1e'), { r: [PI / 2, 0, 0], noInk: 1, p: [0, -.03, 0] });
+    rig.parts.bun = bun; for (let i = 0; i < 3; i++) { const st = grp(hd, 'hairBack' + i, (i - 1) * .035, .12, -.085); put(st, caps(.014, .16), hairC, { p: [0, -.09, -.02], r: [.25, 0, (i - 1) * .1], noInk: 1 }); }
+    const beard = toon('#dde0e8'); put(hd, sph(.064, 14, 10), beard, { p: [0, -.025, .035], s: [1, .78, .85], name: 'beard' }); put(hd, sph(.045, 10, 8), beard, { p: [0, -.075, .04], s: [.9, .8, .8], noInk: 1 });
+    [-1, 1].forEach(sd => put(hd, caps(.011, .05), beard, { p: [sd * .028, .004, .088], r: [0, 0, PI / 2 + sd * -.25], noInk: 1 }));
+    // props
+    const V = violin(), B = bow(); rig.props.violin = V; rig.props.bow = B; return rig;
+  }
+
+  /* ---------- the Metal Guitarist ---------- */
+  function guitar() {
+    const g = new T.Group(); g.name = 'guitar'; const body = toon('#26272d'), red = glow('#ff2438', 1.6), metal = toon('#a7adb7'), dark = toon('#0d0d10'), L = {};
+    const R = [[0, .13], [.05, .15], [.095, .3], [.115, .17], [.16, .1], [.225, .07], [.185, .0], [.215, -.1], [.14, -.095], [.11, -.17], [.07, -.38], [.025, -.3], [0, -.29]];
+    const full = R.concat(R.slice(1, -1).reverse().map(p => [-p[0], p[1]])); put(g, ext(full, .045, .008), body, { name: 'body' });
+    put(g, ext(full.map(p => [p[0] * .8, p[1] * .78 - .01]), .003, 0), toon('#3b1117'), { p: [0, 0, .0235], noInk: 1 });   // darker red-stained inset
+    put(g, box(.05, .6, .028), toon('#2a1a14'), { p: [0, .38, -.002], name: 'neck' }); put(g, box(.042, .6, .008), dark, { p: [0, .38, .016], noInk: 1, name: 'fretboard' });
+    for (let i = 0; i < 10; i++) put(g, box(.043, .0022, .004), metal, { p: [0, .12 + i * .05, .0205], noInk: 1 });   // frets
+    for (let i = 0; i < 5; i++) put(g, box(.007, .018, .004), toon('#d6d0c4'), { p: [0, .16 + i * .1, .0205], noInk: 1 });   // inlays
+    put(g, ext([[-.03, 0], [.03, 0], [.05, .09], [.03, .12], [.045, .17], [0, .15], [-.045, .17], [-.03, .12], [-.05, .09]], .03, .005), body, { p: [0, .66, 0], name: 'headstock' });
+    [-1, 1].forEach(sd => [0, 1, 2].forEach(i => put(g, cyl(.005, .005, .024, 6), metal, { p: [sd * .042, .68 + i * .035, 0], r: [0, 0, PI / 2], noInk: 1 })));
+    [.07, -.06].forEach(y => put(g, box(.06, .03, .012), red, { p: [0, y, .0265], noInk: 1, name: 'pickup' })); put(g, box(.07, .02, .012), metal, { p: [0, -.16, .0265], noInk: 1 });
+    [-.13, -.09].forEach((y, i) => put(g, cyl(.012, .012, .014, 8), dark, { p: [.1 - i * .04, y, .03], r: [PI / 2, 0, 0], noInk: 1 }));
+    for (let i = 0; i < 6; i++) put(g, cyl(.0011, .0011, .75, 4), toon('#d9dbe0'), { p: [-.0125 + i * .005, .36, .0245], noInk: 1 });   // strings
+    put(g, cyl(.012, .012, .012, 8), metal, { p: [.0, .295, .0], r: [PI / 2, 0, 0], noInk: 1 });
+    ['neckGrip', 'strumGrip', 'strapTop', 'strapTail', 'jack'].forEach(n => { L[n] = grp(g, n, 0, 0, 0); });
+    L.neckGrip.position.set(0, .3, -.002); L.strumGrip.position.set(0, -.035, .03); L.strapTop.position.set(-.07, .28, -.01); L.strapTail.position.set(.04, -.36, -.01); L.jack.position.set(.18, -.12, .0);
+    return { group: g, anchors: L };
+  }
+  function buildGuitarist() {
+    const J = skeleton(), hairC = toon('#dfe2e9'), jack = toon('#141417'), jackD = toon('#0c0c0e'), tee = toon('#3a2a2c'), jean = toon('#2d3544'), skinHex = '#e7c6ad', boot = toon('#2f2a25'), metal = toon('#aab0ba');
+    const HL = hand(J, 'L', 1, skinHex, '#171518', true), HR = hand(J, 'R', -1, skinHex, '#171518', true); const rig = { id: 'guitarist', J, fingers: { L: HL.fingers, R: HR.fingers }, thumbs: { L: HL.thumb, R: HR.thumb }, props: {}, parts: {} };
+    rig.anchors = face(J, { skin: skinHex, eye: '#222', hair: '#cfd3dc', browTilt: -.1, lip: '#b07a70' });
+    // torso: short spiked leather jacket over a torn tee
+    put(J.hips, cyl(.15, .16, .15, 18), jean, { p: [0, .04, 0], s: [1, 1, .7] }); put(J.spine, cyl(.135, .148, .16, 18), tee, { p: [0, .06, 0], s: [1, 1, .7] }); put(J.chest, cyl(.172, .14, .42, 18), jack, { p: [0, .19, 0], s: [1, 1, .74], name: 'jacketChest' });
+    put(J.chest, box(.12, .28, .01), tee, { p: [0, .08, .118], noInk: 1 }); [-1, 1].forEach(sd => put(J.chest, ext([[0, .14], [sd * .115, .21], [sd * .135, .06], [sd * .1, -.1], [sd * .01, -.06]], .016, .004), jack, { p: [0, .06, .124], name: 'lapel' }));
+    [-1, 1].forEach(sd => { const col = grp(J.chest, 'collar' + (sd > 0 ? 'L' : 'R'), sd * .06, .16, .05); put(col, ext([[0, 0], [sd * .06, .01], [sd * .07, .09], [sd * .015, .06]], .012, .003), jack, { r: [-.1, 0, 0] }); });
+    put(J.neck, cyl(.044, .05, .1, 12), toon(skinHex), { p: [0, .02, 0], noInk: 1 });
+    // chain across the chest, studded belt with a hanging wallet chain
+    for (let i = 0; i < 9; i++) { const a = -.9 + i * .22; put(J.chest, new T.TorusGeometry(.011, .003, 5, 8), metal, { p: [Math.sin(a) * .15, .1 - Math.cos(a) * .035 + (i % 2) * .004, Math.cos(a) * .12 + .02], r: [i % 2 ? 0 : PI / 2, a, 0], noInk: 1 }); }
+    put(J.spine, cyl(.15, .15, .035, 18), toon('#0b0b0d'), { p: [0, .04, 0], s: [1.04, 1, .74] }); for (let i = 0; i < 10; i++) { const a = -PI * .45 + i * PI * .1; put(J.spine, cone(.007, .016), metal, { p: [Math.sin(a) * .157, .02, Math.cos(a) * .116], r: [PI / 2, 0, -a], noInk: 1 }); }
+    const chain = grp(J.hips, 'wallet', -.12, -.02, .1); for (let i = 0; i < 6; i++) put(chain, new T.TorusGeometry(.011, .003, 5, 8), metal, { p: [-.01 * i * .4, -.022 * i, .02 + Math.sin(i * .5) * .01], r: [i % 2 ? 0 : PI / 2, 0, 0], noInk: 1 });
+    // jacket skirt (short, to the hip) as two hinged panels, and ripped jeans
+    [['jackF', -PI / 2.2, PI / 1.1], ['jackB', PI - PI / 2.6, PI / 1.3]].forEach(a => { const p = grp(J.hips, a[0], 0, .02, 0); rig.parts[a[0]] = p; put(p, hang(new T.CylinderGeometry(.165, .19, .2, 14, 1, true, a[1], a[2])), toon('#141417', { side: T.DoubleSide }), { s: [1, 1, .78] }); });
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => {
+      const ua = J['uA' + s], fa = J['fA' + s]; put(ua, sph(.064, 12, 10), jack, { noInk: 1 }); put(ua, cyl(.06, .05, DIM.upper, 14), jack); put(fa, sph(.05, 12, 8), jack, { noInk: 1 }); put(fa, cyl(.05, .042, DIM.fore, 14), jack);
+      for (let i = 0; i < 4; i++) { const a = i * PI / 2 + .4; put(ua, cone(.012, .05), metal, { p: [Math.cos(a) * .052, .0, Math.sin(a) * .052 + 0], r: [Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1], noInk: 1 }); }   // shoulder spikes
+      put(fa, cyl(.052, .052, .06, 12), toon('#0c0c0e'), { p: [0, -.19, 0] }); for (let i = 0; i < 6; i++) { const a = i * PI / 3; put(fa, cone(.007, .02), metal, { p: [Math.cos(a) * .054, -.215, Math.sin(a) * .054], r: [Math.sin(a) * 1.5, 0, -Math.cos(a) * 1.5], noInk: 1 }); }   // wrist cuff studs
+      const th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s]; put(th, cyl(.08, .058, DIM.thigh, 14), jean); put(th, sph(.08, 12, 10), jean, { noInk: 1 }); put(sh, cyl(.057, .043, DIM.shin, 14), jean); put(sh, sph(.054, 10, 8), jean, { noInk: 1 });
+      put(sh, box(.06, .05, .018), toon(skinHex), { p: [0, -.04, .052], r: [-.15, 0, 0], noInk: 1 });   // torn knee
+      put(ft, cyl(.056, .064, .14, 12), boot, { p: [0, .06, 0] }); put(ft, caps(.055, .13), boot, { p: [0, -.03, .06], r: [PI / 2, 0, 0], s: [1, 1.15, .8] }); put(ft, box(.11, .03, .28), toon('#0b0a09'), { p: [0, -.068, .06], noInk: 1 });
+    });
+    // head: long silver hair as pivot strands (3 per side, 2 segments each, for the Stage 2 sway), round red shades, a cigarette in the mouth corner
+    const hd = J.head; put(hd, sph(.099, 18, 12), hairC, { p: [0, .075, -.014], s: [1.04, 1.07, 1.08], name: 'hairCap' });
+    [-1, 1].forEach(sd => [0, 1, 2].forEach(i => { const a = grp(hd, 'hair' + (sd > 0 ? 'L' : 'R') + i, sd * (.075 + i * .012), .125 - i * .02, -.02 - i * .016); put(a, caps(.021, .13), hairC, { p: [0, -.075, 0], r: [.05, 0, sd * .06], name: 'hairA' }); const b = grp(a, 'hairB' + (sd > 0 ? 'L' : 'R') + i, 0, -.15, 0); put(b, caps(.017, .16 - i * .02), hairC, { p: [0, -.085, 0], r: [.1, 0, sd * .05], noInk: 1 }); }));
+    for (let i = 0; i < 4; i++) { const a = grp(hd, 'hairBack' + i, (i - 1.5) * .045, .13, -.09); put(a, caps(.025, .2), hairC, { p: [0, -.12, -.01], r: [.2, 0, (i - 1.5) * .08], noInk: 1 }); }
+    put(hd, box(.075, .075, .02), hairC, { p: [0, .16, .06], r: [.55, 0, 0], noInk: 1 });   // fringe
+    [-1, 1].forEach(sd => { put(hd, new T.TorusGeometry(.027, .0045, 6, 18), toon('#b01822'), { p: [sd * .037, .076, .098], noInk: 1 }); put(hd, new T.CircleGeometry(.025, 18), new T.MeshBasicMaterial({ color: '#d4222e', transparent: true, opacity: .8 }), { p: [sd * .037, .076, .097], noInk: 1 }); });
+    put(hd, box(.026, .005, .005), toon('#b01822'), { p: [0, .078, .099], noInk: 1 }); put(hd, ext([[-.02, 0], [.02, 0], [.014, -.022], [-.014, -.022]], .004, 0), toon('#6b5a4c'), { p: [0, -.026, .088], noInk: 1 });   // bridge + stubble
+    const cig = grp(hd, 'cigarette', .03, -.014, .09); put(cig, cyl(.0045, .0045, .075, 6), toon('#efe9dc'), { r: [PI / 2 - .25, .3, 0], p: [0, 0, 0], noInk: 1 }); put(cig, sph(.006, 6, 5), glow('#ff6a2a', 1.8), { p: [.024, -.016, .071], noInk: 1, name: 'ember' }); rig.anchors.cigTip = grp(cig, 'cigTip', .024, -.016, .074);
+    rig.props.guitar = guitar(); return rig;
+  }
+  function cone(r, h) { return new T.ConeGeometry(r, h, 6); }
+
+  /* ---------- props: snapping, attaching and the guitar strap ---------- */
+  const _q = new T.Quaternion(), _q2 = new T.Quaternion(), _v = v3(0, 0, 0), _m = new T.Matrix4(), _m2 = new T.Matrix4();
+  /* parent `prop.group` to `parent` so that its anchor sits at (pos, rotation) in the parent's frame; the group's own transform is overwritten, never accumulated */
+  function snap(prop, anchor, parent, pos, rot) {
+    parent.add(prop.group); const a = prop.anchors[anchor]; if (rot.isQuaternion) _q.copy(rot); else _q.setFromEuler(new T.Euler(rot[0], rot[1], rot[2]));
+    prop.group.quaternion.copy(_q).multiply(_q2.copy(a.quaternion).invert()); prop.group.position.copy(v3(pos[0], pos[1], pos[2]).sub(_v.copy(a.position).applyQuaternion(prop.group.quaternion)));
+    prop.group.scale.setScalar(1);
+  }
+
+  /* a rotation from two wanted directions: where the prop's +Y (its long axis) and its +Z (its face / top plate normal) should point in the parent's frame */
+  function basis(yDir, zDir) { const y = v3(yDir[0], yDir[1], yDir[2]).normalize(), z = v3(zDir[0], zDir[1], zDir[2]); z.addScaledVector(y, -z.dot(y)).normalize(); const x = new T.Vector3().crossVectors(y, z); return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z)); }
+
+  /* ---------- the solver ---------- */
+  const DOWN = v3(0, -1, 0), _d = v3(0, 0, 0), _dn = v3(0, 0, 0), _pp = v3(0, 0, 0), _el = v3(0, 0, 0), _en = v3(0, 0, 0), _t = v3(0, 0, 0), _tg = v3(0, 0, 0);
+  function ik2(up, lo, tgt, pole, L1, L2) {   // tgt and pole in the frame of up's parent; up hangs along -Y from its own origin, lo along -Y from up
+    const s = up.position, d = _d.copy(tgt).sub(s); let r = d.length(); const rm = (L1 + L2) * .997; if (r > rm) { d.multiplyScalar(rm / r); r = rm; } if (r < .03) { r = .03; if (d.lengthSq() < 1e-8) d.set(0, -1, 0); d.setLength(r); }
+    const dn = _dn.copy(d).normalize(), a = (L1 * L1 - L2 * L2 + r * r) / (2 * r), h = Math.sqrt(Math.max(0, L1 * L1 - a * a)), pp = _pp.copy(pole); pp.addScaledVector(dn, -pp.dot(dn)); if (pp.lengthSq() < 1e-6) pp.set(0, 0, 1); pp.normalize();
+    const el = _el.copy(s).addScaledVector(dn, a).addScaledVector(pp, h), end = _en.copy(s).add(d);
+    up.quaternion.setFromUnitVectors(DOWN, _t.copy(el).sub(s).normalize()); lo.quaternion.setFromUnitVectors(DOWN, _t.copy(end).sub(el).normalize().applyQuaternion(_q.copy(up.quaternion).invert()));
+  }
+  const E = a => new T.Euler(a[0], a[1], a[2]);
+  /* pose table (all optional; every omitted value falls back to the neutral stand, so a pose never inherits last frame's):
+     hip {p:[x,y,z], r:[rx,ry,rz]}  spine / chest / neck / head [rx,ry,rz]  footL / footR {p:[x,y,z] (root space, y = sole height), yaw, toe}
+     handL / handR {p:[x,y,z] (chest space) | follow:{prop, anchor, off:[x,y,z]}, q:[rx,ry,rz] (chest space), pole:[x,y,z]}  curlL / curlR 0..1 (4 fingers)  thumbL / thumbR 0..1 */
+  function solve(rig, P) {
+    P = P || {}; const J = rig.J, hp = P.hip || {};
+    J.hips.position.set((hp.p ? hp.p[0] : 0), DIM.hips + (hp.p ? hp.p[1] : 0), (hp.p ? hp.p[2] : 0)); J.hips.rotation.copy(E(hp.r || [0, 0, 0]));
+    J.spine.rotation.copy(E(P.spine || [0, 0, 0])); J.chest.rotation.copy(E(P.chest || [0, 0, 0])); J.neck.rotation.copy(E(P.neck || [0, 0, 0])); J.head.rotation.copy(E(P.head || [0, 0, 0]));
+    J.root.updateMatrixWorld(true);
+    const inv = _m.copy(J.hips.matrixWorld).invert(), rw = J.root.matrixWorld;   // feet: root-space targets -> hips frame -> two-bone IK
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => {
+      const f = P['foot' + s] || {}, fp = f.p || [sd * .11, 0, 0]; _tg.set(fp[0], fp[1] + DIM.ankle, fp[2]).applyMatrix4(rw).applyMatrix4(inv); const th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s];
+      ik2(th, sh, _tg, _t.set(sd * .12, 0, 1), DIM.thigh, DIM.shin); _q.copy(J.hips.quaternion).multiply(th.quaternion).multiply(sh.quaternion).invert(); ft.quaternion.copy(_q).multiply(_q2.setFromEuler(new T.Euler(f.toe || 0, f.yaw || 0, 0)));
+    });
+    J.root.updateMatrixWorld(true); const cinv = _m2.copy(J.chest.matrixWorld).invert();   // hands: chest-space targets (or a prop anchor) -> arm IK; the hand takes the requested chest-space orientation
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => {
+      const h = P['hand' + s] || {}, ua = J['uA' + s], fa = J['fA' + s], hd = J['hand' + s];
+      if (h.follow) { const pr = rig.props[h.follow.prop], an = pr.anchors[h.follow.anchor]; pr.group.updateMatrixWorld(true); an.updateWorldMatrix(true, false); _tg.set(0, 0, 0); if (h.follow.off) _tg.set(h.follow.off[0], h.follow.off[1], h.follow.off[2]); _tg.applyMatrix4(an.matrixWorld).applyMatrix4(cinv); }
+      else { const p = h.p || [sd * .22, -.5, .02]; _tg.set(p[0], p[1], p[2]); }
+      const pl = h.pole || [sd * .7, -.45, -.25]; ik2(ua, fa, _tg, _t.set(pl[0], pl[1], pl[2]), DIM.upper, DIM.fore);
+      _q.copy(ua.quaternion).multiply(fa.quaternion).invert(); hd.quaternion.copy(_q).multiply(_q2.setFromEuler(E(h.q || [0, 0, 0])));
+      const c = P['curl' + s] == null ? .22 : P['curl' + s], tb = P['thumb' + s] == null ? .2 : P['thumb' + s];
+      rig.fingers[s].forEach((f, i) => { const k = c * (1 - i * .04); f[0].rotation.x = -k * 1.25; f[1].rotation.x = -k * 1.5; f[2].rotation.x = -k * 1.0; f[0].rotation.z = 0; });
+      rig.thumbs[s][0].rotation.set(-.5 - tb * .5, 0, sd * (-.25 + tb * .35)); rig.thumbs[s][1].rotation.x = -tb * .8;
+    });
+    J.root.updateMatrixWorld(true);
+    if (rig.strap) updateStrap(rig);
+  }
+
+  /* guitar strap: a fixed-topology ribbon (N segments, vertex buffer rewritten in place, no allocation) from the guitar's upper pin over the left shoulder and across the back to its tail pin */
+  function makeStrap(rig, N) {
+    N = N || 16; const geo = new T.BufferGeometry(), pos = new Float32Array((N + 1) * 2 * 3), idx = []; for (let i = 0; i < N; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setIndex(idx); const m = new T.Mesh(geo, toon('#16161a', { side: T.DoubleSide })); m.frustumCulled = false; rig.J.root.add(m); rig.strap = { mesh: m, N, pts: [v3(0, 0, 0), v3(0, 0, 0), v3(0, 0, 0), v3(0, 0, 0)] };
+    const sp = rig.strap.pts; rig.strap.curve = new T.CatmullRomCurve3(sp); return rig.strap;
+  }
+  const _sp = v3(0, 0, 0), _nx = v3(0, 0, 0);
+  function updateStrap(rig) {
+    const S = rig.strap, g = rig.props.guitar, J = rig.J, rinv = _m.copy(J.root.matrixWorld).invert(), pts = S.pts;
+    g.anchors.strapTop.getWorldPosition(pts[0]); J.chest.localToWorld(pts[1].set(.15, .2, .0)); J.chest.localToWorld(pts[2].set(-.02, .2, -.14)); g.anchors.strapTail.getWorldPosition(pts[3]);   // pin, over the shoulder, across the back, tail pin
+    for (let i = 0; i < 4; i++) pts[i].applyMatrix4(rinv); const pa = S.mesh.geometry.attributes.position, w = .028;
+    for (let i = 0; i <= S.N; i++) { S.curve.getPoint(i / S.N, _sp); S.curve.getTangent(i / S.N, _nx); _nx.cross(v3(0, 0, 1)).normalize().multiplyScalar(w); if (_nx.lengthSq() < 1e-8) _nx.set(w, 0, 0); pa.setXYZ(i * 2, _sp.x - _nx.x, _sp.y - _nx.y, _sp.z - _nx.z); pa.setXYZ(i * 2 + 1, _sp.x + _nx.x, _sp.y + _nx.y, _sp.z + _nx.z); }
+    pa.needsUpdate = true;
+  }
+  function setInk(rig, on) { rig.J.root.traverse(o => { if (o.userData && o.userData.ink) o.visible = !!on; }); }
+
+  const BUILD = { violinist: buildViolinist, guitarist: buildGuitarist };
+  VG.L5 = { basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
+})();
