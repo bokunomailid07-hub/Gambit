@@ -1,0 +1,88 @@
+<!doctype html><meta charset="utf-8"><title>Level 5 - GLB preview</title>
+<style>html,body{margin:0;background:#cfc7b4}canvas{display:block}</style>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="../play/js/l5_rigs.js"></script>
+<body><script>
+/* Dev harness for the sculpted Level 5 characters (play/assets/l5/<id>_<full|mobile>.glb). Not part of the game.
+   The pose tables of tools/l5_preview.html drive the procedural rig (js/l5_rigs.js) as an INVISIBLE proxy: its solved joint rotations are retargeted onto the .glb bones
+   (q_node = restWorld(parent)^-1 * q_joint * restWorld(bone), so the bone orientations in the file do not matter), its props' world matrices move the .glb props,
+   the cigarette follows the head, and the strap is rebuilt from the .glb anchors (guitar_strapTop -> strap_shoulder -> strap_back -> guitar_strapTail).
+   Skirt / hair: the _SKIRT and _HAIR vertex masks in the file feed a vertex-shader sway (uSwing, uK); the amplitudes here are set by hand per pose, gameplay motion drives them later.
+   usage: l5_glb_preview.html?q=full|mobile&w=1800&h=1000      window.L5G.ready is set when the sheet has been drawn */
+const T = THREE, L5 = VG.L5, Q = new URLSearchParams(location.search), QUAL = Q.get('q') || 'full', W = +Q.get('w') || 1800, H = +Q.get('h') || 1000;
+const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.setClearColor('#cfc7b4'); r.setScissorTest(true); document.body.appendChild(r.domElement);
+const sc = new T.Scene(); sc.add(new T.HemisphereLight('#fff6e8', '#6b5f55', .5)); const key = new T.DirectionalLight('#fff0d8', .78); key.position.set(3, 5, 4); sc.add(key); const rim = new T.DirectionalLight('#ffc890', .38); rim.position.set(-4, 3, -4); sc.add(rim);
+const B = L5.basis, v = (a, b) => [a, b];
+/* pose tables (stage 1: rest stands and the prop-holding poses that prove the anchors; the finisher poses come in stage 3) */
+const POSES = {
+  violinist: {
+    rest(rg) { const V = rg.props.violin, Bw = rg.props.bow, J = rg.J;
+      L5.snap(V, 'neckGrip', J.handL, [0, -.055, .02], B([0, 1, -.18], [-1, 0, 0])); L5.snap(Bw, 'frogGrip', J.handR, [0, -.05, .02], B([0, -.92, .38], [1, 0, 0]));
+      return { hip: { p: [0, 0, 0] }, head: [.04, 0, 0], footL: { p: [.11, 0, 0], yaw: -.1 }, footR: { p: [-.11, 0, 0], yaw: .1 }, handL: { p: [.23, -.55, .06], q: [0, 0, 0] }, handR: { p: [-.2, -.47, .08], q: [0, 0, 0] }, curlL: .75, curlR: .75 }; },
+    play(rg) { const V = rg.props.violin, Bw = rg.props.bow, J = rg.J;
+      L5.snap(V, 'chin', J.head, [.05, -.05, .035], B([.22, -.16, .96], [-.05, 1, .12])); L5.snap(Bw, 'contact', V.group, [0, -.012, .045], B([-1, .05, 0], [0, 0, -1]));
+      return { hip: { p: [0, -.02, 0], r: [0, -.1, 0] }, spine: [.06, .1, 0], chest: [0, .12, 0], neck: [.05, -.12, .1], head: [.1, -.2, .18], footL: { p: [.13, 0, .06], yaw: -.3 }, footR: { p: [-.12, 0, -.1], yaw: .3 },
+        handL: { follow: { prop: 'violin', anchor: 'neckGrip', off: [0, 0, -.015] }, q: [-1.2, 0, 1.5], pole: [.2, -.5, .4] }, handR: { follow: { prop: 'bow', anchor: 'frogGrip' }, q: [-.6, 0, 0], pole: [-.4, -.4, -.5] }, curlL: .55, curlR: .8 }; }
+  },
+  guitarist: {
+    rest(rg) { const G = rg.props.guitar, J = rg.J; L5.snap(G, 'strapTop', J.chest, [.0, -.12, .12], B([.93, .3, .1], [0, 0, 1]));
+      return { hip: { p: [.02, -.01, 0], r: [0, 0, .05] }, spine: [0, 0, -.04], head: [.06, .12, .06], footL: { p: [.15, 0, 0], yaw: -.25 }, footR: { p: [-.14, 0, .02], yaw: .2 },
+        handL: { follow: { prop: 'guitar', anchor: 'neckGrip', off: [0, 0, -.03] }, q: [-.2, 0, 1.4], pole: [.4, -.5, .2] }, handR: { follow: { prop: 'guitar', anchor: 'strumGrip', off: [0, 0, .02] }, q: [-1.1, 0, -.9], pole: [-.5, -.4, -.1] }, curlL: .65, curlR: .45 }; },
+    play(rg) { const G = rg.props.guitar, J = rg.J; L5.snap(G, 'strapTop', J.chest, [.0, -.1, .14], B([.9, .42, .05], [-.05, -.1, 1]));
+      return { hip: { p: [0, -.12, 0], r: [0, -.15, .0] }, spine: [.2, .1, 0], chest: [.1, .15, 0], head: [.3, .1, 0], footL: { p: [.38, 0, .12], yaw: -.5 }, footR: { p: [-.34, 0, -.1], yaw: .3 },
+        handL: { follow: { prop: 'guitar', anchor: 'neckGrip', off: [0, 0, -.03] }, q: [-.2, 0, 1.4], pole: [.4, -.5, .2] }, handR: { follow: { prop: 'guitar', anchor: 'strumGrip', off: [0, 0, .02] }, q: [-1.1, 0, -.9], pole: [-.5, -.4, -.1] }, curlL: .65, curlR: .55 }; }
+  }
+};
+
+const RAMP = (() => { const t = new T.DataTexture(new Uint8Array([85, 85, 95, 255, 150, 150, 160, 255, 225, 225, 230, 255]), 3, 1, T.RGBAFormat); t.minFilter = t.magFilter = T.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; })();
+const U = { uT: { value: 0 }, uSwing: { value: new T.Vector3() }, uK: { value: new T.Vector2(1, 1) } };
+function swayMaterial(m) {   // toon + vertex colours + the _skirt / _hair sway hook (r147 lower-cases custom glTF attributes)
+  const t = new T.MeshToonMaterial({ vertexColors: true, gradientMap: RAMP });
+  t.onBeforeCompile = s => { Object.assign(s.uniforms, U);
+    s.vertexShader = 'attribute float _skirt; attribute float _hair; uniform float uT; uniform vec3 uSwing; uniform vec2 uK;\n' + s.vertexShader.replace('#include <begin_vertex>', `
+      vec3 transformed = vec3( position );
+      float sk = _skirt * uK.x, hr = _hair * uK.y;
+      float wob = sin(uT * 2.1 + position.y * 9.0) * .5 + sin(uT * 3.7 + position.x * 13.0) * .25;
+      transformed += uSwing * (sk + hr * 1.4);                                  /* the whole panel / strand swings against the motion, more toward the hem and the tips (the mask grows that way) */
+      transformed.x += wob * (sk * .010 + hr * .016); transformed.z += wob * (sk * .012 + hr * .010); transformed.y -= (sk + hr) * length(uSwing) * .35;`); };
+  t.customProgramCacheKey = () => 'l5sway'; return t; }
+const loader = new T.GLTFLoader(), load = id => new Promise((ok, bad) => loader.load('../play/assets/l5/' + id + '_' + QUAL + '.glb', ok, undefined, bad));
+const CH = {};
+function wrap(id, g) {
+  const root = g.scene, bones = {}, byName = {}; root.traverse(o => { byName[o.name] = o; if (o.isBone) bones[o.name] = o; });
+  root.traverse(o => { if (o.isMesh && o.geometry.attributes.color) { const sw = o.isSkinnedMesh && o.geometry.attributes._skirt; o.material = sw ? swayMaterial(o.material) : new T.MeshToonMaterial({ vertexColors: true, gradientMap: RAMP }); o.frustumCulled = false; }
+    else if (o.isMesh && o.material.emissive) o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity, 1.4); });
+  root.updateMatrixWorld(true); const restW = {}, parW = {}, restPos = bones.hips.position.clone();
+  for (const n in bones) { restW[n] = bones[n].getWorldQuaternion(new T.Quaternion()); parW[n] = bones[n].parent.getWorldQuaternion(new T.Quaternion()); }
+  const cig = byName.cigarette, head = bones.head; let cigRel = null; if (cig) { cigRel = new T.Matrix4().copy(head.matrixWorld).invert().multiply(cig.matrixWorld); }
+  const o = { id, root, bones, byName, restW, parW, restPos, cig, cigRel, rg: L5.build(id), strap: null };
+  if (id === 'guitarist') { const N = 20, geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(new Float32Array((N + 1) * 2 * 3), 3)); const idx = []; for (let i = 0; i < N; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } geo.setIndex(idx);
+    const m = new T.Mesh(geo, new T.MeshToonMaterial({ color: '#16161a', gradientMap: RAMP, side: T.DoubleSide })); m.frustumCulled = false; sc.add(m); o.strap = { m, N, pts: [0, 1, 2, 3].map(() => new T.Vector3()) }; o.strap.curve = new T.CatmullRomCurve3(o.strap.pts); }
+  return o; }
+const _q = new T.Quaternion(), _v = new T.Vector3();
+function apply(c, pose, t) {
+  const rg = c.rg, P = POSES[c.id][pose](rg); L5.solve(rg, P);
+  for (const n in rg.J) { const b = c.bones[n]; if (!b) continue; b.quaternion.copy(c.parW[n]).invert().multiply(rg.J[n].quaternion).multiply(c.restW[n]); }
+  _v.copy(rg.J.hips.position); _v.y -= 0.93; _v.applyQuaternion(_q.copy(c.parW.hips).invert()); c.bones.hips.position.copy(c.restPos).add(_v);
+  c.root.updateMatrixWorld(true);
+  const place = (nodeName, prop) => { const n = c.byName[nodeName]; if (!n || !prop) return; prop.group.updateMatrixWorld(true); n.matrix.copy(prop.group.matrixWorld); n.matrix.decompose(n.position, n.quaternion, n.scale); n.matrixAutoUpdate = true; n.updateMatrixWorld(true); };
+  place('violin_' + QUAL, rg.props.violin); place('bow_' + QUAL, rg.props.bow); place('guitar_' + QUAL, rg.props.guitar);
+  if (c.cig) { c.cig.matrix.copy(c.bones.head.matrixWorld).multiply(c.cigRel); c.cig.matrix.decompose(c.cig.position, c.cig.quaternion, c.cig.scale); c.cig.updateMatrixWorld(true); }
+  if (c.strap) { const S = c.strap, w = n => c.byName[n].getWorldPosition(_v.clone()); S.pts[0].copy(w('guitar_strapTop')); S.pts[1].copy(w('strap_shoulder')); S.pts[2].copy(w('strap_back')); S.pts[3].copy(w('guitar_strapTail'));
+    const pa = S.m.geometry.attributes.position, side = new T.Vector3(), tg = new T.Vector3(), p = new T.Vector3();
+    for (let i = 0; i <= S.N; i++) { S.curve.getPoint(i / S.N, p); S.curve.getTangent(i / S.N, tg); side.crossVectors(tg, new T.Vector3(0, 0, 1)); if (side.lengthSq() < 1e-6) side.set(1, 0, 0); side.normalize().multiplyScalar(.014); pa.setXYZ(i * 2, p.x - side.x, p.y - side.y, p.z - side.z); pa.setXYZ(i * 2 + 1, p.x + side.x, p.y + side.y, p.z + side.z); } pa.needsUpdate = true; S.m.visible = true; }
+  const play = pose === 'play'; U.uT.value = t; U.uSwing.value.set(play ? .05 : 0, 0, play ? -.07 : -.004); U.uK.value.set(1, 1);
+}
+const VIEWS = [   // [id, pose, azimuth deg, elevation deg, distance, target y, fov]
+  ['violinist', 'rest', 22, 4, 5.6, .85, 26], ['violinist', 'play', 38, 4, 5.6, .85, 26], ['guitarist', 'rest', 22, 4, 5.6, .85, 26], ['guitarist', 'play', 38, 4, 5.6, .85, 26],
+  ['violinist', 'rest', 200, 4, 5.6, .85, 26], ['violinist', 'rest', 12, 2, 1.1, 1.50, 22], ['guitarist', 'rest', 200, 4, 5.6, .85, 26], ['guitarist', 'rest', 12, 2, 1.1, 1.50, 22]];
+(async () => {
+  for (const id of ['violinist', 'guitarist']) { const g = await load(id); CH[id] = wrap(id, g); }
+  const cols = 4, rows = 2, cw = W / cols, ch = H / rows; const cam = new T.PerspectiveCamera(26, cw / ch, .05, 50);
+  VIEWS.forEach((v, i) => { const [id, pose, az, el, dist, ty, fov] = v, c = CH[id]; for (const k in CH) { const on = k === id; CH[k].root.visible = on; if (CH[k].strap) CH[k].strap.m.visible = on; }
+    apply(c, pose, 1.3); const a = az * Math.PI / 180, e = el * Math.PI / 180; cam.fov = fov; cam.updateProjectionMatrix(); cam.position.set(Math.sin(a) * Math.cos(e) * dist, ty + Math.sin(e) * dist, Math.cos(a) * Math.cos(e) * dist); cam.lookAt(0, ty, 0);
+    const x = (i % cols) * cw, y = H - (Math.floor(i / cols) + 1) * ch; r.setViewport(x, y, cw, ch); r.setScissor(x, y, cw, ch); sc.add(c.root); r.render(sc, cam); sc.remove(c.root); });
+  window.L5G = { ready: 1, quality: QUAL }; document.title = 'L5 GLB preview READY';
+})().catch(e => { document.title = 'L5 GLB preview ERROR ' + e; console.error(e); });
+</script>

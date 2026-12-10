@@ -1,0 +1,413 @@
+"""Void Gambit - Level 5 (Violinist / Metal Guitarist) production pipeline: raw image-to-3D meshes -> rigged, decimated .glb (Full and Mobile).
+
+Runs inside Blender 5.x (live through the MCP:  exec(open('.../l5_pipeline.py').read(), {'__file__': '.../l5_pipeline.py'})  and then  run('violinist') / run('guitarist')).
+Input : tools/raw_glb/level5_raw/<violinist|guitarist|violin|guitar>_raw.glb  (Hunyuan3D-2mini, single image, no texture) and the cut-out views in tools/raw_glb/inputs/level5/crops/
+Output: play/assets/l5/<id>_full.glb and <id>_mobile.glb. Each file holds: the skinned body (armature named like play/js/l5_rigs.js: hips, spine, chest, neck, head, uA/fA/hand/th/sh/ft + L/R),
+        the props as separate unskinned meshes (violinist: violin + bow; guitarist: guitar), each with its anchor empties (the names l5_rigs.js uses: neckGrip, chin, bridge, scroll, tail / frogGrip, contact, tip /
+        neckGrip, strumGrip, strapTop, strapTail, jack), and vertex colours (COLOR_0) projected from the reference view.
+Conventions: Blender Z up, character faces -Y (glTF +Z, as l5_rigs.js), its LEFT hand is +X, feet on z = 0, 1 unit = 1 m. Joint positions are the DIM table of l5_rigs.js (the game's own rig).
+"""
+import bpy, bmesh, math, os, json
+import numpy as np
+from mathutils import Vector, Matrix
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(globals().get('__file__', 'C:/Users/bokun/Documents/Gambit/tools/blender/l5_pipeline.py')), '..', '..'))
+RAW = os.path.join(ROOT, 'tools', 'raw_glb', 'level5_raw'); CROPS = os.path.join(ROOT, 'tools', 'raw_glb', 'inputs', 'level5', 'crops'); OUT = os.path.join(ROOT, 'play', 'assets', 'l5')
+DIM = dict(hips=.93, spine=.08, chest=.22, neck=.16, head=.07, shW=.205, shY=.11, upper=.29, fore=.27, hipW=.09, hipY=-.035, thigh=.42, shin=.40, ankle=.075)
+BODY_H = {'violinist': 1.66, 'guitarist': 1.66}                      # total height incl. hair; the rig stands 1.63 m before hair
+TRIS = {'full': dict(body=14000, prop=3000), 'mobile': dict(body=4500, prop=1000)}
+
+
+def log(*a): print('[l5]', *a, flush=True)
+def objs(): return bpy.data.objects
+def sel_only(o):
+    bpy.context.view_layer.update()
+    for x in list(bpy.context.view_layer.objects):
+        if x is not None: x.select_set(False)
+    o.select_set(True); bpy.context.view_layer.objects.active = o
+
+
+# ------------------------------------------------------------------------------------------------ mesh helpers
+def import_raw(name, new):
+    before = set(objs()); bpy.ops.import_scene.gltf(filepath=os.path.join(RAW, name + '_raw.glb'))
+    for o in set(objs()) - before:
+        if o.type == 'MESH': o.name = new; o.parent = None; mw = o.matrix_world.copy(); o.matrix_world = mw; sel_only(o); bpy.ops.object.transform_apply(location=True, rotation=True, scale=True); ob = o
+        else: objs().remove(o, do_unlink=True)
+    return ob
+
+
+def keep_islands(o, min_frac=.01):
+    bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table(); seen = set(); isl = []
+    for f in bm.faces:
+        if f.index in seen: continue
+        st = [f]; seen.add(f.index); cur = []
+        while st:
+            c = st.pop(); cur.append(c)
+            for e in c.edges:
+                for g in e.link_faces:
+                    if g.index not in seen: seen.add(g.index); st.append(g)
+        isl.append(cur)
+    big = max(len(i) for i in isl); kill = [f for i in isl if len(i) < big * min_frac for f in i]
+    bmesh.ops.delete(bm, geom=kill, context='FACES'); bm.to_mesh(o.data); bm.free(); o.data.update(); return len(isl)
+
+
+def cut_box(o, pred):
+    """delete every vertex whose co (object space) satisfies pred(co) -- used for the sheet's guide-line rod and the smoke curl"""
+    bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.delete(bm, geom=[v for v in bm.verts if pred(v.co)], context='VERTS'); bm.to_mesh(o.data); bm.free(); o.data.update()
+
+
+def bbox(o):
+    a = np.array([o.matrix_world @ v.co for v in o.data.vertices]); return a.min(0), a.max(0)
+
+
+def normalise(o, height, front='-Y'):
+    """uniform scale to `height`, feet on z = 0, centred on x / y of the torso (median of the vertices, so a held prop or a cape does not skew it), then apply"""
+    lo, hi = bbox(o); s = height / (hi[2] - lo[2]); o.scale = (s, s, s); sel_only(o); bpy.ops.object.transform_apply(scale=True)
+    a = np.array([v.co for v in o.data.vertices]); lo = a.min(0); sel = a[(a[:, 2] > lo[2] + .35) & (a[:, 2] < lo[2] + 1.1)]; cx, cy = np.median(sel[:, 0]), np.median(sel[:, 1])
+    for v in o.data.vertices: v.co.x -= cx; v.co.y -= cy; v.co.z -= lo[2]
+    o.data.update()
+
+
+def decimate(o, target):
+    bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5); bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free()
+    n = len(o.data.polygons)
+    if n > target:
+        m = o.modifiers.new('dec', 'DECIMATE'); m.decimate_type = 'COLLAPSE'; m.ratio = target / n; m.use_collapse_triangulate = True; sel_only(o); bpy.ops.object.modifier_apply(modifier=m.name)
+    o.data.update(); return len(o.data.polygons)
+
+
+def smooth_shade(o):
+    for p in o.data.polygons: p.use_smooth = True
+
+
+# ------------------------------------------------------------------------------------------------ armature
+def joint_table():
+    """world positions (x, y, z) of every bone head of l5_rigs.js skeleton() in Blender axes (x = three x, y = -three z, z = three y); the rig is symmetric about x = 0"""
+    D = DIM; hips = D['hips']; spine = hips + D['spine']; chest = spine + D['chest']; neck = chest + D['neck']; head = neck + D['head']; J = {'hips': (0, 0, hips), 'spine': (0, 0, spine), 'chest': (0, 0, chest), 'neck': (0, 0, neck), 'head': (0, 0, head)}
+    for s, sd in (('L', 1), ('R', -1)):
+        ua = (sd * D['shW'], 0, chest + D['shY']); fa = (ua[0], 0, ua[2] - D['upper']); hd = (ua[0], 0, fa[2] - D['fore'])
+        th = (sd * D['hipW'], 0, hips + D['hipY']); sh = (th[0], 0, th[2] - D['thigh']); ft = (th[0], 0, sh[2] - D['shin'])
+        J.update({'uA' + s: ua, 'fA' + s: fa, 'hand' + s: hd, 'th' + s: th, 'sh' + s: sh, 'ft' + s: ft})
+    return J
+
+
+def fit_arms(o, J):
+    """the sculpts hold their arms away from the body (A-pose, the sleeves flare out), the game's skeleton hangs them straight down at |x| = .205, right through the hip and thigh. Bind weights against that
+    skeleton would let the arm bones claim the jacket flank and the outer thigh. So the elbow and wrist joints are moved sideways (x only, the heights stay the rig's) onto the sculpt's own arm: the arm's
+    outer surface at that height, minus the arm radius. The shoulder stays where the rig has it."""
+    co = np.array([v.co for v in o.data.vertices]); J = dict(J)
+    for s, sd in (('L', 1), ('R', -1)):
+        for b, rad in (('fA', .05), ('hand', .042)):
+            x0, y0, z0 = J[b + s]; m = (np.abs(co[:, 2] - z0) < .045) & (co[:, 0] * sd > .15)
+            if m.sum() > 20: x = float(np.clip(np.percentile(co[m][:, 0] * sd, 92) - rad, .20, .40)) * sd; J[b + s] = (x, y0, z0)
+    return J
+
+
+PARENT = {'hips': None, 'spine': 'hips', 'chest': 'spine', 'neck': 'chest', 'head': 'neck'}
+for _s in 'LR': PARENT.update({'uA' + _s: 'chest', 'fA' + _s: 'uA' + _s, 'hand' + _s: 'fA' + _s, 'th' + _s: 'hips', 'sh' + _s: 'th' + _s, 'ft' + _s: 'sh' + _s})
+
+
+def build_armature(J, name='L5rig'):
+    arm = bpy.data.armatures.new(name); ao = bpy.data.objects.new(name, arm); bpy.context.scene.collection.objects.link(ao); bpy.context.view_layer.update(); sel_only(ao); bpy.ops.object.mode_set(mode='EDIT')
+    kids = {}
+    for b, p in PARENT.items():
+        if p: kids.setdefault(p, []).append(b)
+    eb = {}
+    for b in PARENT:
+        e = arm.edit_bones.new(b); e.head = Vector(J[b]); k = kids.get(b)
+        if k: tail = Vector(J[k[0]])
+        elif b == 'head': tail = Vector(J[b]) + Vector((0, 0, .17))
+        elif b.startswith('hand'): tail = Vector(J[b]) + Vector((0, 0, -.09))
+        elif b.startswith('ft'): tail = Vector(J[b]) + Vector((0, -.12, -.075))
+        else: tail = Vector(J[b]) + Vector((0, 0, -.05))
+        if (tail - e.head).length < 1e-4: tail = e.head + Vector((0, 0, -.05))
+        e.tail = tail; eb[b] = e
+    for b, p in PARENT.items():
+        if p: eb[b].parent = eb[p]; eb[b].use_connect = False
+    bpy.ops.object.mode_set(mode='OBJECT'); return ao
+
+
+# ------------------------------------------------------------------------------------------------ colours projected from the reference view
+def project_colours(o, crop, face_dir=-1, head_z=None, lift=(.78, 1.25)):
+    """Orthographic projection of the crop onto the mesh along Y: the crop's figure bounding box is mapped onto the mesh's x / z extent (the generator built the mesh from this very view).
+    Only surfaces that FACE the camera take the image. The back and the sides are not in the picture, so they get a colour from what is known: the median front colour of the same height band
+    (jacket, coat, trousers), and in the head region the hair colour (so the face - red shades, eyes, beard - can never be smeared over the back of the head or the bun). Finally a gamma / gain lift
+    (col ** g * k) so leather folds and hair read instead of crushing to black. Written as the COLOR_0 attribute `Col`."""
+    img = bpy.data.images.load(os.path.join(CROPS, crop), check_existing=False); W, H = img.size                          # Blender has no PIL: read the pixels through bpy (rows run bottom-up)
+    im = np.array(img.pixels[:], np.float32).reshape(H, W, 4)[::-1, :, :3]; bpy.data.images.remove(img)
+    bg = im[4, 4]; fig = np.abs(im - bg).max(2) > .12; fig[:, :int(W * .30)] = False; fig[:, int(W * .72):] = False     # the sheet's guide lines sit in the margins
+    ys, xs = np.where(fig); x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
+    im0 = im.copy(); fm = fig.copy(); im = im.copy()                                                                 # the mesh silhouette is a few px wider than the line art: grow the figure colours outwards so the paper colour never bleeds in
+    for _ in range(4): fm = fm & np.roll(fm, 1, 0) & np.roll(fm, -1, 0) & np.roll(fm, 1, 1) & np.roll(fm, -1, 1)               # erode: the figure's edge pixels are anti-aliased blends with the paper, they must not seed the growth
+    for _ in range(56):
+        acc = np.zeros_like(im); cnt = np.zeros(fm.shape, np.float32)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)): acc += np.roll(im, (dy, dx), (0, 1)) * np.roll(fm, (dy, dx), (0, 1))[..., None]; cnt += np.roll(fm, (dy, dx), (0, 1))
+        grow = (~fm) & (cnt > 0); im[grow] = acc[grow] / cnt[grow][:, None]; fm |= grow
+    me = o.data; me.update(); co = np.array([v.co for v in me.vertices]); nrm = np.array([v.normal for v in me.vertices]); lo, hi = co.min(0), co.max(0)
+    # ONE uniform scale from the figure's height (the width is unreliable: sleeves, a held prop and the sheet's guide-line stubs change the bounding box), x centred on the torso (median of the figure's pixels over the chest rows)
+    sc = (hi[2] - lo[2]) / (y1 - y0); band = fig[y0 + int((y1 - y0) * .28):y0 + int((y1 - y0) * .48)]; xc = float(np.median(np.where(band)[1]))
+    v = 1 - (co[:, 2] - lo[2]) / (hi[2] - lo[2]); px = np.clip((xc + co[:, 0] / sc).astype(int), 0, W - 1); py = np.clip((y0 + v * (y1 - y0)).astype(int), 0, H - 1)
+    img_col = np.zeros((len(co), 3), np.float32)
+    for dy in (-2, 0, 2):                                                                           # a small neighbourhood: the line art is thin, one pixel would pick the ink
+        for dx in (-2, 0, 2): img_col += im[np.clip(py + dy, 0, H - 1), np.clip(px + dx, 0, W - 1)]
+    img_col /= 9                                                                                    # nf > 0: the surface faces the camera (face_dir = -1: the front looks toward -Y, so a normal with y < 0 faces it)
+    nf = -nrm[:, 1] if face_dir < 0 else nrm[:, 1]
+    zrel = co[:, 2]; head0 = (hi[2] - .24) if head_z is None else head_z
+    w = smooth_step((nf - .15) / .55); w = np.where(zrel > head0, smooth_step((nf - .30) / .40), w)       # the head turns away sooner: the sides of the skull are hair, not face
+    # per-height-band median of the colours that were seen from the front
+    seen = nf > .5; band = np.floor((zrel - lo[2]) / .05).astype(int); bandcol = np.zeros_like(img_col); allmed = np.median(img_col[seen & (zrel < head0)], 0)
+    for b in np.unique(band):
+        m = seen & (np.abs(band - b) <= 1) & (zrel < head0)
+        bandcol[band == b] = np.median(img_col[m], 0) if m.sum() > 25 else allmed
+    sat = img_col.max(1) - img_col.min(1); lum = img_col.mean(1); hair = seen & (zrel > head0) & (lum > .45) & (sat < .16)                         # silver / white hair seen from the front of the head
+    haircol = np.median(img_col[hair], 0) if hair.sum() > 20 else np.array([.78, .79, .82], np.float32)
+    bandcol[zrel > head0] = haircol
+    col = w[:, None] * img_col + (1 - w[:, None]) * bandcol * .92
+    # face: the line art's shading / hatching at head scale turns into blotches on a 4-14k triangle head. Skin-coloured vertices of the front of the head go to the head's median skin tone (soft blend), hair and the dark features keep their colour.
+    hs = (zrel > head0) & (nf > .35); sk_lum = col.mean(1); sk_sat = col.max(1) - col.min(1); skin_like = hs & (col[:, 0] >= col[:, 1] - .02) & (col[:, 1] >= col[:, 2] - .02) & (sk_lum > .40) & (sk_lum < .90) & (sk_sat > .06) & (sk_sat < .40)
+    if skin_like.sum() > 30: skin_med = np.median(col[skin_like], 0); col[skin_like] = .35 * col[skin_like] + .65 * skin_med
+    col = np.clip(col, 0, 1) ** lift[0] * lift[1]; col = (np.clip(col, 0, 1) ** 2.2).astype(np.float32)        # the image is sRGB-encoded; COLOR_0 in glTF is LINEAR, so convert after the lift (storing the encoded values as they are washes everything out)
+    if 'Col' in me.color_attributes: me.color_attributes.remove(me.color_attributes['Col'])
+    ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT'); ca.data.foreach_set('color', np.concatenate([col, np.ones((len(co), 1), np.float32)], 1).ravel())
+    mat = bpy.data.materials.new(o.name + '_mat'); mat.use_nodes = True; nt = mat.node_tree; bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+    cn = nt.nodes.new('ShaderNodeVertexColor'); cn.layer_name = 'Col'; nt.links.new(cn.outputs[0], bsdf.inputs['Base Color']); bsdf.inputs['Roughness'].default_value = 1.0
+    for k in ('Specular IOR Level', 'Specular'):                                                   # no Fresnel sheen: the white rims on every silhouette in the preview were the specular, not the colours
+        if k in bsdf.inputs: bsdf.inputs[k].default_value = 0.0
+    me.materials.clear(); me.materials.append(mat)
+    def blobs(mask):                                                                                # centroids (mesh x, z) and radius (m) of the left / right halves of a colour mask in the crop
+        out = {}; yy, xx = np.where(mask & fig)
+        if len(xx) < 6: return out
+        mid = xc
+        # for a front view the image LEFT is the character's RIGHT (-X)
+        for sd, sel in ((-1, xx < mid), (1, xx >= mid)):
+            if sel.sum() < 3: continue
+            cx, cy = xx[sel].mean(), yy[sel].mean(); r_px = max(2.0, math.sqrt(sel.sum() / math.pi))
+            out[sd] = ((cx - xc) * sc, lo[2] + (1 - (cy - y0) / (y1 - y0)) * (hi[2] - lo[2]), r_px * sc)
+        return out
+    r_, g_, b_ = im0[..., 0], im0[..., 1], im0[..., 2]; top_rows = np.zeros_like(fig); top_rows[y0:y0 + int((y1 - y0) * .16)] = True                        # the face is in the top 16 % of the figure
+    feat = {'red': blobs((r_ > .60) & (g_ < .32) & (b_ < .32) & top_rows), 'green': blobs((g_ > r_ + .12) & (g_ > b_ + .04) & (g_ > .42) & top_rows)}
+    return col, feat
+
+
+# ------------------------------------------------------------------------------------------------ skinning
+def seg_dist(p, a, b):
+    ab = b - a; t = np.clip(((p - a) @ ab) / (ab @ ab + 1e-9), 0, 1); q = a + t[:, None] * ab; return np.linalg.norm(p - q, axis=1)
+
+
+def smooth_step(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
+
+
+def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10):
+    """proximity weights: each vertex follows the bones whose segment is nearest (inverse-distance^3, 3 strongest bones, normalised) and the weights are smoothed over the mesh edges. Bone heat is not used:
+    generator meshes are not manifold, so heat fails or leaves ungrouped vertices.
+    arm_clamp: the arm bones (uA / fA / hand) only influence vertices OUTSIDE the torso: the influence ramps in from |x| = .17 to .23 (the torso half width; at the shoulder the edge moves in to |x| = .12 so the
+      shoulder cap still follows the arm), so lifting an arm to hold the guitar never drags the jacket flank, skirt or hips with it.
+    leg_ramp = (z_full, z_zero): the leg bones (th / sh / ft) fade out between those heights, so the jacket skirt and the waist follow the hips, not the thighs (the Guitarist's jacket ends at the hips).
+    torso_passes: extra smoothing of the hips / spine / chest columns only, so the pelvis and spine bend as one skin, not in steps."""
+    co = np.array([v.co for v in o.data.vertices]); names = list(PARENT); kids = {}
+    for b, p in PARENT.items():
+        if p: kids.setdefault(p, []).append(b)
+    seg = {}
+    for b in names:
+        a = np.array(J[b], float); k = kids.get(b); t = np.array(J[k[0]], float) if k else a + (np.array([0, 0, .17]) if b == 'head' else np.array([0, 0, -.09]) if b.startswith('hand') else np.array([0, -.1, -.07]) if b.startswith('ft') else np.array([0, 0, -.05]))
+        seg[b] = (a, t)
+    d = np.stack([seg_dist(co, *seg[b]) for b in names], 1)
+    for i, b in enumerate(names):                                                           # limbs do not claim the central column of the torso / head
+        if b[:2] in ('uA', 'fA') or b.startswith('hand'): sd = 1 if b.endswith('L') else -1; d[:, i] += np.where((co[:, 0] * sd < .12) & (co[:, 2] > J['hips'][2] - .05), .25, 0)
+    W = 1 / (d + .02) ** 3
+    ax, az = np.abs(co[:, 0]), co[:, 2]
+    if arm_clamp:
+        xin = .17 - .05 * smooth_step((az - 1.25) / .08); f = smooth_step((ax - xin) / .06)
+        for i, b in enumerate(names):
+            if b[:2] in ('uA', 'fA') or b.startswith('hand'): W[:, i] *= np.maximum(f, 1e-4)
+    if leg_ramp:
+        f = 1 - smooth_step((az - leg_ramp[0]) / (leg_ramp[1] - leg_ramp[0]))
+        for i, b in enumerate(names):
+            if b[:2] in ('th', 'sh', 'ft'): W[:, i] *= np.maximum(f, 1e-4)
+    keep = np.argsort(-W, 1)[:, :3]; M = np.zeros_like(W); np.put_along_axis(M, keep, np.take_along_axis(W, keep, 1), 1); M /= M.sum(1, keepdims=True)
+    bm = bmesh.new(); bm.from_mesh(o.data); bm.verts.ensure_lookup_table(); nb = [[e.other_vert(v).index for e in v.link_edges] for v in bm.verts]; bm.free()
+    for _ in range(6):                                                                      # Laplacian smoothing of the weights over the surface
+        N = np.array([M[n].mean(0) if n else M[i] for i, n in enumerate(nb)]); M = .5 * M + .5 * N
+    tcols = [names.index(b) for b in ('hips', 'spine', 'chest')]
+    for _ in range(torso_passes):                                                           # extra smoothing of the pelvis / spine / chest columns only
+        N = np.array([M[n].mean(0) if n else M[i] for i, n in enumerate(nb)]); M[:, tcols] = .4 * M[:, tcols] + .6 * N[:, tcols]; M /= M.sum(1, keepdims=True)
+    k4 = np.argsort(-M, 1)[:, :4]; M4 = np.zeros_like(M); np.put_along_axis(M4, k4, np.take_along_axis(M, k4, 1), 1); M = M4; M[M < .02] = 0; M /= M.sum(1, keepdims=True)
+    o.vertex_groups.clear(); vg = {b: o.vertex_groups.new(name=b) for b in names}
+    for i in range(len(co)):
+        for j in np.nonzero(M[i])[0]: vg[names[j]].add([i], float(M[i, j]), 'REPLACE')
+    for m in list(o.modifiers): o.modifiers.remove(m)
+    mod = o.modifiers.new('Armature', 'ARMATURE'); mod.object = ao; o.parent = ao
+    return M
+
+
+def add_masks(o, who, col):
+    """vertex masks the in-engine vertex shader reads (glTF custom attributes _SKIRT / _HAIR, 0..1, PER VERTEX, so they survive decimation):
+       _SKIRT  the coat skirt (Violinist: everything between the waist and the hem) / the leather jacket skirt (Guitarist: only the dark leather below the waist, not the blue jeans), 0 at the waist, 1 at the hem
+       _HAIR   silver hair: 0 at the roots, rising to 1 at the tips (and 1 over the whole bun), so the sway grows toward the ends"""
+    co = np.array([v.co for v in o.data.vertices]); z = co[:, 2]; hi = co.max(0); col = col ** (1 / 2.2)                       # masks read the colour in the perceptual space the thresholds were tuned in
+    if who == 'violinist': sk = smooth_step((.93 - z) / .40) * (z > .50)
+    else:
+        leather = (col.mean(1) < .30) & (col[:, 2] - col[:, 0] < .06); sk = smooth_step((.98 - z) / .14) * (z > .76) * leather
+    head0 = hi[2] - .24; lum = col.mean(1); sat = col.max(1) - col.min(1); hair = (z > head0 - .10) & (lum > .38) & (sat < .20) | (z > head0 + .12)
+    hm = smooth_step((hi[2] - .06 - z) / .24) * hair
+    if who == 'violinist': hm = np.maximum(hm, ((co[:, 1] > .035) & (z > hi[2] - .20) & hair).astype(float))      # the bun
+    for name, arr in (('_SKIRT', sk), ('_HAIR', hm)):
+        if name in o.data.attributes: o.data.attributes.remove(o.data.attributes[name])
+        a = o.data.attributes.new(name, 'FLOAT', 'POINT'); a.data.foreach_set('value', arr.astype(np.float32))
+
+
+# ------------------------------------------------------------------------------------------------ props
+def empty(name, loc, parent, bone=None, world=False):
+    e = bpy.data.objects.new(name, None); e.empty_display_type = 'PLAIN_AXES'; e.empty_display_size = .02; bpy.context.scene.collection.objects.link(e); e.parent = parent
+    if bone: e.parent_type = 'BONE'; e.parent_bone = bone
+    bpy.context.view_layer.update()
+    if world: e.matrix_world = Matrix.Translation(Vector(loc))
+    else: e.location = loc
+    return e
+
+
+def prop_from_raw(raw, name, length, bottom):
+    """the prop mesh in the SAME frame as the l5_rigs.js prop (so its anchor table applies unchanged): long axis +Z in Blender (= +Y in three), face toward -Y (= +Z in three), the tail / bottom end at z = `bottom`, centred on x = 0
+    and on the body's thickness. `length` is the l5_rigs.js total length of the prop (violin -.17 .. .50, guitar -.38 .. .83)."""
+    o = import_raw(raw, name); keep_islands(o, .05); lo, hi = bbox(o); s = length / (hi[2] - lo[2]); o.scale = (s, s, s); sel_only(o); bpy.ops.object.transform_apply(scale=True)
+    lo, hi = bbox(o); off = Vector(((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] - bottom))
+    for v in o.data.vertices: v.co -= off
+    o.data.update(); return o
+
+
+def make_bow(length=.72):
+    """the bow is too thin for image-to-3D (it comes out a flat slab): a stick (tapered cylinder), frog, tip and the hair ribbon, matching bow() in l5_rigs.js. Long axis +Z (Blender), frog at z = 0."""
+    def cyl(r1, r2, h, z, seg=8):
+        bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=seg, radius1=r1, radius2=r2, depth=h)
+        for v in bm.verts: v.co.z += z
+        me = bpy.data.meshes.new('b'); bm.to_mesh(me); bm.free(); return me
+    def box(w, d, h, y, z):
+        bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); [setattr(v, 'co', Vector((v.co.x * w, v.co.y * d + y, v.co.z * h + z))) for v in bm.verts]; me = bpy.data.meshes.new('b'); bm.to_mesh(me); bm.free(); return me
+    bm = bmesh.new()
+    for me in (cyl(.0052, .0075, length, length / 2), box(.016, .022, .05, 0, .022), box(.02, .02, .02, 0, .06), box(.0035, .02, length * .9, -.012, length * .5)):
+        bm.from_mesh(me); bpy.data.meshes.remove(me)
+    me = bpy.data.meshes.new('bow'); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('bow', me); bpy.context.scene.collection.objects.link(o)
+    m = flat_mat('bow_mat', '#4a2616', .7); o.data.materials.append(m); return o
+
+
+def flat_mat(name, hexcol, rough=.8, emit=None, strength=1.0):
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name); m.use_nodes = True; b = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'); c = Vector([int(hexcol[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+    lin = [x ** 2.2 for x in c]; b.inputs['Base Color'].default_value = (*lin, 1); b.inputs['Roughness'].default_value = rough
+    if emit: e = Vector([int(emit[i:i + 2], 16) / 255 for i in (1, 3, 5)]); b.inputs['Emission Color'].default_value = (*[x ** 2.2 for x in e], 1); b.inputs['Emission Strength'].default_value = strength
+    return m
+
+
+# ------------------------------------------------------------------------------------------------ face decals and the cigarette
+def surface_hit(body, p, d=Vector((0, 1, 0))):
+    """ray from p along d (default: from in front of the face toward +Y) onto the body mesh -> (point, normal) or (None, None)"""
+    ok, loc, nrm, idx = body.ray_cast(Vector(p), d, distance=2.0); return (loc, nrm) if ok else (None, None)
+
+
+def disc(name, centre, normal, radius, mat, sx=1.0, sz=1.0, seg=28, lift=.0035, parent=None, head_bone_group=True):
+    bm = bmesh.new(); bmesh.ops.create_circle(bm, cap_ends=True, segments=seg, radius=1.0)
+    for v in bm.verts: v.co = Vector((v.co.x * radius * sx, 0, v.co.y * radius * sz))                # a disc in the XZ plane, facing -Y
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o)
+    q = Vector((0, -1, 0)).rotation_difference(Vector(normal).normalized()); o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = q; o.location = Vector(centre) + Vector(normal).normalized() * lift
+    o.data.materials.append(mat); sel_only(o); bpy.ops.object.transform_apply(location=True, rotation=True, scale=True); return o
+
+
+def bind_to_head(o, ao):
+    vg = o.vertex_groups.new(name='head'); vg.add(list(range(len(o.data.vertices))), 1.0, 'REPLACE'); m = o.modifiers.new('Armature', 'ARMATURE'); m.object = ao; o.parent = ao
+
+
+def face_decals(who, body, ao, feat):
+    """crisp face detail as separate emissive discs skinned 100 % to the head bone: Guitarist = round red shades (lens + dark rim + bridge), Violinist = emerald irises on white eye whites.
+    The centres come from the reference view itself (the red lenses / green irises found in the crop, mapped through the same projection as the colours) so they do not depend on decimation, and are snapped onto
+    the face surface by a ray; when the crop has no usable blob the rig's own eye positions are used."""
+    co = np.array([v.co for v in body.data.vertices]); top = co[:, 2].max(); out = []
+    key = 'red' if who == 'guitarist' else 'green'; bl = feat.get(key, {})
+    if len(bl) == 2 and abs(bl[1][0] - bl[-1][0]) > .04 and abs(bl[1][1] - bl[-1][1]) < .02: xs = (abs(bl[1][0]) + abs(bl[-1][0])) / 2; zc = (bl[1][1] + bl[-1][1]) / 2; src = 'crop'
+    else: xs, zc, src = .037, top - .12, 'rig fallback'
+    xs = float(np.clip(xs, .03, .045)); log(who, 'eye line z', round(zc, 3), 'half spacing', round(xs, 3), '(' + src + ')')
+    if who == 'guitarist':
+        lens = flat_mat('lens_red', '#d4222e', .2, '#ff2a38', 1.4); rim = flat_mat('shade_rim', '#14090b', .5)
+        for sd in (1, -1):
+            loc, nrm = surface_hit(body, (sd * xs, -.5, zc))
+            if loc is None: continue
+            nrm = Vector((nrm.x * .4, -abs(nrm.y), nrm.z * .4)).normalized()
+            out.append(disc('shade_rim' + ('L' if sd > 0 else 'R'), loc, nrm, .0305, rim, lift=.0030)); out.append(disc('shade_lens' + ('L' if sd > 0 else 'R'), loc, nrm, .0255, lens, lift=.0046))
+        loc, nrm = surface_hit(body, (0, -.5, zc + .006))
+        if loc is not None: out.append(disc('shade_bridge', loc, Vector((0, -1, 0)), .0085, rim, sx=1.6, sz=.28, lift=.0040))
+    else:
+        white = flat_mat('eye_white', '#e9e7df', .4); iris = flat_mat('eye_emerald', '#25e07c', .2, '#25e07c', 1.6)
+        for sd in (1, -1):
+            loc, nrm = surface_hit(body, (sd * xs, -.5, zc))
+            if loc is None: continue
+            nrm = Vector((nrm.x * .4, -abs(nrm.y), nrm.z * .4)).normalized()
+            out.append(disc('eye_white' + ('L' if sd > 0 else 'R'), loc, nrm, .0125, white, sx=1.25, sz=.62, lift=.0030)); out.append(disc('eye_emerald' + ('L' if sd > 0 else 'R'), loc, nrm, .0078, iris, lift=.0046))
+    for o in out: bind_to_head(o, ao)
+    return out, zc
+
+
+def cigarette(body, ao, zc):
+    """the cigarette as its own prop (paper + filter + a glowing ember tip), at the left corner of the mouth, tilted up and out. Anchors: cigarette_lip (the filter end, the mouth grip) and cigarette_ember (the tip)."""
+    loc, nrm = surface_hit(body, (.028, -.5, zc - .062))
+    if loc is None: loc = Vector((.028, -.09, zc - .062))
+    L = .075; bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=8, radius1=.0045, radius2=.0045, depth=L)
+    for v in bm.verts: v.co.z += L / 2                                                         # the lip end at the origin, the ember end at +Z
+    me = bpy.data.meshes.new('cig'); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('cigarette', me); bpy.context.scene.collection.objects.link(o)
+    me.materials.append(flat_mat('cig_paper', '#efe9dc', .9)); me.materials.append(flat_mat('cig_ember', '#ff6a2a', .5, '#ff5a1c', 4.0)); me.materials.append(flat_mat('cig_filter', '#8a6a4c', .9))
+    for p in me.polygons:
+        zc_ = sum(me.vertices[i].co.z for i in p.vertices) / len(p.vertices); p.material_index = 1 if zc_ > L - .004 else (2 if zc_ < .02 else 0)
+    # lie it along the direction forward / up / outward (+X) from the lip
+    d = Vector((.30, -.78, .38)).normalized(); o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(d); o.location = Vector(loc) + Vector((0, -.004, 0))
+    sel_only(o); bpy.ops.object.transform_apply(rotation=True); o.location = o.location                                           # keep the origin at the lip
+    ex = [empty('cigarette_lip', (0, 0, 0), o), empty('cigarette_ember', tuple(d * L), o)]; return o, ex                  # the rotation is baked into the mesh, so the ember end is d * L, not +Z
+
+
+def strap_anchors(body, ao):
+    """body-side strap anchors, parented to the chest bone so they follow the torso: strap_shoulder = the top of the left (+X) shoulder, strap_back = the middle of the back between the shoulder blades
+    (both snapped to the mesh surface: ray down onto the shoulder, ray from behind onto the back). l5_rigs.js updateStrap() runs the strap guitar-pin -> shoulder -> back -> guitar tail-pin through these."""
+    top, _ = surface_hit(body, (.15, 0, 1.9), Vector((0, 0, -1))); back, _ = surface_hit(body, (0, .6, 1.22), Vector((0, -1, 0)))
+    a = Vector(top) + Vector((0, 0, .004)) if top is not None else Vector((.15, 0, 1.36)); b = Vector(back) + Vector((0, .004, 0)) if back is not None else Vector((0, .14, 1.22))
+    return [empty('strap_shoulder', a, ao, 'chest', True), empty('strap_back', b, ao, 'chest', True)]
+
+
+def export(objects, path):
+    for x in bpy.context.view_layer.objects: x.select_set(False)
+    for x in objects: x.select_set(True)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=False, export_skins=True, export_yup=True, export_attributes=True, export_vertex_color='ACTIVE', export_animations=False, export_texcoords=False)
+    log('exported', path, round(os.path.getsize(path) / 1024), 'KB')
+
+
+# ------------------------------------------------------------------------------------------------ driver
+CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)]),
+       'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')])}
+# anchor tables = play/js/l5_rigs.js (three x, y, z) -> Blender (x, -z, y)
+ANCH = {'violin': {'neckGrip': (0, 0, .30), 'chin': (-.07, .02, -.11), 'bridge': (0, -.05, -.02), 'scroll': (0, 0, .49), 'tail': (0, 0, -.17)},
+        'bow': {'frogGrip': (0, 0, .05), 'contact': (0, -.012, .34), 'tip': (0, 0, .72)},
+        'guitar': {'neckGrip': (0, .002, .30), 'strumGrip': (0, -.03, -.035), 'strapTop': (-.07, .01, .28), 'strapTail': (.04, .01, -.36), 'jack': (.18, 0, -.12)}}
+
+
+def clean_character(who, o):                                                                # NB: runs AFTER normalise() (height 1.66 m), the thresholds are in metres
+    if who == 'guitarist':                                                                  # the sheet's horizontal guide line (a thin rod across the shoulders at z 1.34 - 1.42, outboard of |x| = .22; the jacket's own shoulder line stays below 1.36) and the cigarette smoke curl (above the brow, beyond |x| = .14)
+        cut_box(o, lambda c: (c.z > 1.36 and abs(c.x) > .22) or (c.z > 1.52 and abs(c.x) > .14))
+    keep_islands(o, .02)
+
+
+def run(who, sizes=('full', 'mobile')):
+    cfg = CFG[who]
+    for o in list(objs()): objs().remove(o, do_unlink=True)
+    body0 = import_raw(cfg['raw'], who + '_hi'); normalise(body0, BODY_H[who]); clean_character(who, body0)
+    J = fit_arms(body0, joint_table()); res = {}; log(who, 'elbow / wrist x', round(J['fAL'][0], 3), round(J['handL'][0], 3), round(J['fAR'][0], 3), round(J['handR'][0], 3))
+    for q in sizes:
+        t = TRIS[q]; body = body0.copy(); body.data = body0.data.copy(); body.name = who + '_' + q; bpy.context.scene.collection.objects.link(body); bpy.context.view_layer.update()
+        n = decimate(body, t['body']); smooth_shade(body); col, feat = project_colours(body, cfg['crop']); add_masks(body, who, col)
+        ao = build_armature(J, 'L5rig_' + q); skin(body, ao, J, cfg['arm_clamp'], cfg['leg_ramp']); exp = [ao, body]
+        decals, zc = face_decals(who, body, ao, feat); exp += decals
+        if who == 'guitarist':
+            cg, ex = cigarette(body, ao, zc); exp += [cg] + ex; exp += strap_anchors(body, ao)
+        for pname, raw, length, bottom, crop in cfg['props']:
+            p = make_bow(length) if raw is None else prop_from_raw(raw, pname, length, bottom); p.name = pname + '_' + q
+            if raw is not None: decimate(p, t['prop']); smooth_shade(p); project_colours(p, crop, lift=(.85, 1.12))
+            for an, loc in ANCH[pname].items(): exp.append(empty(pname + '_' + an, loc, p))                        # '_' not '.': three.js strips dots from node names on load
+            p.location = (0, 0, 0); exp.append(p)
+        export(exp, os.path.join(OUT, who + '_' + q + '.glb')); res[q] = n
+        for e in exp: objs().remove(e, do_unlink=True)
+    return res
