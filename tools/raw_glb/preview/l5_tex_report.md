@@ -139,3 +139,10 @@ The face took most of its colour from the old 35 px head crop, which gave brown 
 - **Guitarist:** see the Guitarist face fix above (the larger new front drawing as a forced face layer).
 - **Violinist:** see the Violinist face fix above (the larger new front drawing drives the face and beard).
 - **Vampire:** see the Vampire face fix above (painted face wins over the 60 px sheet head).
+
+## White Queen, human form (`white_queen_human`)
+
+- **Files:** `play/assets/l5/white_queen_human_full.glb` (1,303 KB, 2048 atlas, 16,384 triangles incl. eye decals) and `white_queen_human_mobile.glb` (487 KB, 1024 atlas, 5,284 triangles). 17 bones (the standard joints, no finger bones yet), height 1.80 m. No earlier files existed, so nothing was replaced.
+- **Sources:** front, side (faces left) and back cut from `white_queen_human_turnaround.png`; the 3/4 view is not baked. Pipeline: `run('white_queen_human')` in `tools/blender/l5_pipeline.py`, no manual steps.
+- **Face:** the drawn eyes are lined up with the blue-pupil decals (eye line 17 cm under the top of the hair, two-landmark front alignment). The sheet's head is only about 66 px wide, so the drawn beard does not land on the sculpt's jaw: the jaw, chin and moustache zone is tinted silver and a thin mouth line is drawn.
+- **Could not fix:** the beard reads as a flat grey mask in close-ups; the hair is a plain grey shell; the brow and fringe are blocky; a pale rectangle on the front of the neck is the drawn collar projected onto the sculpt; no flannel bleed onto the beard was seen. Hands and fingers are the sculpt's own (no finger bones). Arms-raised and deep-step texture checks were not run.

@@ -626,7 +626,7 @@ def face_decals(who, body, ao, feat):
     co = np.array([v.co for v in body.data.vertices]); top = co[:, 2].max(); out = []
     key = 'red' if who in ('guitarist', 'vampire') else 'green'; bl = feat.get(key, {})
     if len(bl) == 2 and abs(bl[1][0] - bl[-1][0]) > .04 and abs(bl[1][1] - bl[-1][1]) < .02: xs = (abs(bl[1][0]) + abs(bl[-1][0])) / 2; zc = (bl[1][1] + bl[-1][1]) / 2; src = 'crop'
-    else: xs, zc, src = .037, top - .12, 'rig fallback'
+    else: xs, zc, src = .037, top - (.173 if who == 'white_queen_human' else .12), 'rig fallback'          # the human White Queen: the eyes sit 17 cm under the top of the hair, as drawn
     xs = float(np.clip(xs, .03, .045)); log(who, 'eye line z', round(zc, 3), 'half spacing', round(xs, 3), '(' + src + ')')
     if who in ('guitarist', 'vampire'):
         lens = flat_mat('lens_red', '#d4222e', .12 if who == 'vampire' else .2, '#ff2a38', 1.6 if who == 'vampire' else 1.4); rim = flat_mat('shade_rim', '#2a2a30' if who == 'vampire' else '#14090b', .35 if who == 'vampire' else .5)
@@ -1363,12 +1363,17 @@ def cut_guitarist_views():
     cut_sheet('guitarist_turnaround.png', (78, 586, 312, 1126), 'guitarist_front.png'); cut_sheet('guitarist_turnaround.png', (328, 586, 552, 1126), 'guitarist_back.png'); cut_sheet('guitarist_turnaround.png', (406, 30, 548, 568), 'guitarist_side.png')
 
 
+def cut_wqh_views():
+    """the human White Queen's turnaround sheet (864 x 1152: front, side facing left, back, 3/4): one view per file; the 3/4 is a cross-check only"""
+    for nm, box in (('front', (34, 296, 258, 928)), ('side', (268, 296, 408, 928)), ('back', (418, 296, 634, 928))): cut_sheet('white_queen_human_turnaround.png', box, 'wqh_%s.png' % nm)
+
+
 TEX = {'violinist': dict(views=dict(front='violinist_front.png', side='violinist_side.png', back='violinist_back.png'), side_front='left', head=.24, share=.38, layers=[dict(file='violinist_front.png', kind='front'), dict(file='violinist_back.png', kind='back'), dict(file='violinist_side.png', kind='side'),
         dict(file='violinist_nf.png', kind='front', cols=(0, 1), y0=42, y1=1117, xc=435.0, gain=2.2, zone=zone_vface, noforce=True, lm=dict(px=(430.0, 131.0, 45.0), x=.038, z=1.54))]), 'guitarist': dict(views=dict(front='guitarist_front.png', side='guitarist_side.png', back='guitarist_back.png'), side_front='left', head=.24, share=.38, stubble=dict(cheek=(.035, .068, 1.405, 1.470), mouth=(1.418, 1.462), mw=.046, jaw=(1.388, 1.432), hair=dict(z0=1.375, lm=.70, k=.33, rgb=(.80, .82, .85))), layers=[dict(file='guitarist_front.png', kind='front', lm=dict(color='red', rows=(40, 105), cols=(200, 340), x=.0319, z=1.4981)), dict(file='guitarist_back.png', kind='back'), dict(file='guitarist_side.png', kind='side', mir=.6),
         dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=1.5, zone=zone_new_front, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981), noforce=True),
         dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=3.2, force=.8, zone=zone_gface, noforce=True, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981)),
         dict(file='guitarist_nb.png', kind='back', cols=(0, 1), y0=67, y1=1116, xc=434.5, gain=1.5, zone=zone_new_back),
-        dict(file='guitarist_ns.png', kind='side', cols=(0, 1), y0=69, y1=1115, xc=404.0, yc=-.105, gain=1.5, zone=zone_new_side, mir=.6, lm=dict(color='red', rows=(120, 200), cols=(380, 440), x=.0319, z=1.4981))]), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10), keep=(1.452, 1.705, .086, .12))}
+        dict(file='guitarist_ns.png', kind='side', cols=(0, 1), y0=69, y1=1115, xc=404.0, yc=-.105, gain=1.5, zone=zone_new_side, mir=.6, lm=dict(color='red', rows=(120, 200), cols=(380, 440), x=.0319, z=1.4981))]), 'white_queen_human': dict(views=dict(front='wqh_front.png', side='wqh_side.png', back='wqh_back.png'), side_front='left', head=.24, share=.38, beard=(1.502, 1.590, .082, (.80, .79, .78), .7, (1.545, .005)), layers=[dict(file='wqh_front.png', kind='front', lm=dict(px=(281.1, 76.3, 24.2), x=.037, z=1.627)), dict(file='wqh_back.png', kind='back'), dict(file='wqh_side.png', kind='side')]), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10), keep=(1.452, 1.705, .086, .12))}
 
 
 def _dil(a, k):   # grey dilation / erosion by 3x3 rolls (k = +1 max, -1 min)
@@ -1539,6 +1544,10 @@ def bake_tex(who, q, body, S, extra_warp=None):
         fpx = mid + P[:, 0] / s_; fpy = ly + (fc['lens_z'] - P[:, 2]) / s_; cosf = -N[:, 1]
         z_ = smooth_step((fc['xm'] - np.abs(P[:, 0])) / .02) * smooth_step((P[:, 2] - (fc['lens_z'] - fc['below'])) / .02) * smooth_step(((fc['lens_z'] + fc['above']) - P[:, 2]) / .02) * np.clip((cosf - .35) / .4, 0, 1)
         out = out * (1 - fc['mix'] * z_)[:, None] + sample(dict(im=fs, W=fs.shape[1], H=fs.shape[0]), fpx, fpy) * (fc['mix'] * z_)[:, None]; log('face layer: lens sep px', round(sep, 1), 'scale mm/px', round(s_ * 1000, 2), 'texels', int((z_ > .05).sum()))
+    if cfg.get('beard'):                                                                                   # the drawing's silver beard does not land on the sculpt's jaw (the head is ~60 px wide): tint the jaw / chin / moustache zone silver, keep the drawn luminance, and draw a thin mouth line
+        bz0, bz1, xm_, rgb_, k_, ml = cfg['beard']; fz = np.clip((-N[:, 1] - .05) / .3, 0, 1); zone = smooth_step((P[:, 2] - bz0) / .02) * smooth_step((bz1 - P[:, 2]) / .03) * smooth_step((xm_ - np.abs(P[:, 0])) / .012) * fz
+        lum_ = np.clip(out.mean(1, keepdims=True), .25, .8); out = out * (1 - k_ * zone)[:, None] + np.array(rgb_)[None, :] * (.86 + .3 * (lum_ - .25)) * (k_ * zone)[:, None]
+        lz_, lh_ = ml; line = smooth_step(1 - np.abs(P[:, 2] - lz_) / lh_) * smooth_step((.024 - np.abs(P[:, 0])) / .006) * fz; out = out * (1 - .75 * line)[:, None] + np.array([.40, .26, .24])[None, :] * (.75 * line)[:, None]
     # lighten the sheet's drawn shadows a little (the game applies its own toon shading)
     if cfg.get('stubble'):
         out = clean_mouth(P, N, out, cfg['stubble'])
@@ -1603,7 +1612,7 @@ def vampire_warp(view, P, px, py, sc, sh):
 TEXWARP['vampire'] = vampire_warp
 CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, tris=TRIS_VI, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)], tex=True),
        'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), tris=TRIS_GI, props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')], tex=True),
-       'white_queen_human': dict(raw='white_queen_human', crop='white_queen_human_front.png', arm_clamp=True, leg_ramp=None, props=[], tris={'full': dict(body=16200, prop=0), 'mobile': dict(body=5100, prop=0)}),
+       'white_queen_human': dict(raw='white_queen_human', crop='white_queen_human_front.png', arm_clamp=True, leg_ramp=None, props=[], tex=True, tris={'full': dict(body=16200, prop=0), 'mobile': dict(body=5100, prop=0)}),
        'vampire': dict(raw='vampire', crop='vampire_front.png', arm_clamp=True, leg_ramp=None, props=[], fingers=True, tris=TRIS_V, feat_rows=.125, tex=True)}
 # anchor tables = play/js/l5_rigs.js (three x, y, z) -> Blender (x, -z, y)
 ANCH = {'violin': {'neckGrip': (0, 0, .30), 'chin': (-.07, .02, -.11), 'bridge': (0, -.05, -.02), 'scroll': (0, 0, .49), 'tail': (0, 0, -.17)},
@@ -1689,6 +1698,7 @@ def run(who, sizes=('full', 'mobile')):
         if cfg.get('tex') and TEXON:
             if who == 'guitarist': cut_guitarist_views()
             if who == 'violinist': cut_violinist_views(); exp = merge_beard(body, exp)
+            if who == 'white_queen_human': cut_wqh_views()
             bake_tex(who, q, body, 2048 if q == 'full' else 1024, extra_warp=TEXWARP.get(who))
         export(exp, os.path.join(OUT, who + '_' + q + TEXSUF + '.glb'), tex=bool(cfg.get('tex') and TEXON)); res[q] = n
         for e in exp: objs().remove(e, do_unlink=True)
