@@ -234,7 +234,7 @@ def finger_joints(o, J, k=1.0, glove=None, ext=.03):
     return head, tip, par, info
 
 
-def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, tips=None, fing=None, skirt=None, skirt_leg=.30, skirt_keep2=.30, skirt_wid=.30, arm_block=None, arm_radius=None, fixed=None, write=True):
+def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, tips=None, fing=None, skirt=None, skirt_leg=.30, skirt_keep2=.30, skirt_wid=.30, arm_block=None, arm_radius=None, fixed=None, write=True, foot_cap=False):
     """proximity weights: each vertex follows the bones whose segment is nearest (inverse-distance^3, 3 strongest bones, normalised) and the weights are smoothed over the mesh edges. Bone heat is not used:
     generator meshes are not manifold, so heat fails or leaves ungrouped vertices.
     arm_clamp: the arm bones (uA / fA / hand, and the finger bones) only influence vertices OUTSIDE the torso: the influence ramps in from |x| = .17 to .23 (the torso half width; at the shoulder the edge moves in to |x| = .12 so the
@@ -269,6 +269,10 @@ def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, 
         f = 1 - smooth_step((az - leg_ramp[0]) / (leg_ramp[1] - leg_ramp[0]))
         for i, b in enumerate(names):
             if LEG_RE.match(b): W[:, i] *= np.maximum(f, 1e-4)
+    if foot_cap:                                                                             # a foot bone never claims anything above the shin (a hand hanging beside the thigh would otherwise take foot weight once the arm bones are blocked)
+        for i, b in enumerate(names):
+            if b.startswith('ft'): W[:, i] *= np.maximum(1 - smooth_step((az - .30) / .15), 1e-4)
+            if b.startswith('sh'): W[:, i] *= np.maximum(1 - smooth_step((az - .62) / .15), 1e-4)
     if arm_block is not None:
         for i, b in enumerate(names):
             if isarm[i]: W[:, i] *= np.maximum(1 - arm_block, 1e-4)
@@ -293,7 +297,7 @@ def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, 
         lt = M[:, Ls + Rs].sum(1); c2 = (1 - skirt_keep2) * kk; M[:, Ls + Rs] *= (1 - c2)[:, None]; M[:, names.index('hips')] += lt * c2
         lt = M[:, Ls + Rs].sum(1); lw = M[:, Ls].sum(1); rw = M[:, Rs].sum(1); sL = smooth_step(co[:, 0] / skirt_wid * .5 + .5)
         tgt = (1 - kk) * (lw / np.maximum(lt, 1e-6)) + kk * sL
-        Ls.sort(key=lambda i: names[i][:2]); Rs.sort(key=lambda i: names[i][:2])                # th / sh / ft in the same order on both sides
+        Ls.sort(key=lambda i: ('th', 'sh', 'ft').index(names[i][:2])); Rs.sort(key=lambda i: ('th', 'sh', 'ft').index(names[i][:2]))                # th / sh / ft in the same order on both sides
         fk = smooth_step(kk / .15); ty = M[:, Ls] + M[:, Rs]; ty = np.stack([ty[:, 0] + fk * (ty[:, 1] + ty[:, 2]), ty[:, 1] * (1 - fk), ty[:, 2] * (1 - fk)], 1)   # the same split on both sides; a coat hem hangs from the thighs, so on the skirt the shin / foot share folds into the thigh
         M[:, Ls] = ty * tgt[:, None]; M[:, Rs] = ty * (1 - tgt)[:, None]; M /= np.maximum(M.sum(1, keepdims=True), 1e-6)     # (glTF keeps 4 influences: hips + thL + thR is 3, so no side is dropped at the middle)
     if fixed:                                                                                # explicit rows (finger tubes): each ring of a finger shares between its own two bones, nothing else
@@ -565,18 +569,28 @@ def prop_from_raw(raw, name, length, bottom):
 
 
 def make_bow(length=.72):
-    """the bow is too thin for image-to-3D (it comes out a flat slab): a stick (tapered cylinder), frog, tip and the hair ribbon, matching bow() in l5_rigs.js. Long axis +Z (Blender), frog at z = 0."""
-    def cyl(r1, r2, h, z, seg=8):
-        bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=seg, radius1=r1, radius2=r2, depth=h)
-        for v in bm.verts: v.co.z += z
-        me = bpy.data.meshes.new('b'); bm.to_mesh(me); bm.free(); return me
-    def box(w, d, h, y, z):
-        bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); [setattr(v, 'co', Vector((v.co.x * w, v.co.y * d + y, v.co.z * h + z))) for v in bm.verts]; me = bpy.data.meshes.new('b'); bm.to_mesh(me); bm.free(); return me
-    bm = bmesh.new()
-    for me in (cyl(.0052, .0075, length, length / 2), box(.016, .022, .05, 0, .022), box(.02, .02, .02, 0, .06), box(.0035, .02, length * .9, -.012, length * .5)):
-        bm.from_mesh(me); bpy.data.meshes.remove(me)
-    me = bpy.data.meshes.new('bow'); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('bow', me); bpy.context.scene.collection.objects.link(o)
-    m = flat_mat('bow_mat', '#4a2616', .7); o.data.materials.append(m); return o
+    """the bow: a slender dark stick (tapered), an ebony frog with a dark-metal ferrule, a tip block, and the taut pale hair ribbon running from the frog to the tip block, JOINED to both (it overlaps each by 6 mm), matching bow() in l5_rigs.js. Long axis +Z, frog at z = 0. Three materials: stick, ebony / metal, hair."""
+    bm = bmesh.new(); L = length; ST, FR, HR = 0, 1, 2; parts = []
+    def cyl(r1, r2, h, z, mat, seg=8):
+        b = bmesh.new(); bmesh.ops.create_cone(b, cap_ends=True, cap_tris=False, segments=seg, radius1=r1, radius2=r2, depth=h)
+        for v in b.verts: v.co.z += z
+        parts.append((b, mat))
+    def box(w, d, h, y, z, mat):
+        b = bmesh.new(); bmesh.ops.create_cube(b, size=1)
+        for v in b.verts: v.co = Vector((v.co.x * w, v.co.y * d + y, v.co.z * h + z))
+        parts.append((b, mat))
+    cyl(.0048, .0034, L, L / 2, ST); box(.015, .022, .052, -.004, .030, FR); box(.0185, .020, .012, -.004, .060, FR); box(.0075, .020, .060, -.012, .020, FR)      # stick, frog (ebony), ferrule, the frog's heel carrying the hair
+    box(.012, .020, .026, -.010, L - .012, FR); box(.016, .014, .016, -.0035, L - .004, ST)                                                                  # tip block + head
+    box(.0070, .0014, L - .060 + .012, -.0135, .044 + (L - .060 + .012) / 2 - .006, HR)                                                                       # the hair ribbon: from inside the frog's heel to inside the tip block
+    me = bpy.data.meshes.new('bow'); verts, tris, mats = [], [], []
+    for b, mat in parts:
+        base = len(verts); verts += [tuple(v.co) for v in b.verts]; b.faces.ensure_lookup_table()
+        for f in b.faces:
+            idx = [v.index + base for v in f.verts]; tris += [(idx[0], idx[i], idx[i + 1]) for i in range(1, len(idx) - 1)]; mats += [mat] * (len(idx) - 2)
+        b.free()
+    me.from_pydata(verts, [], tris); me.update(); o = bpy.data.objects.new('bow', me); bpy.context.scene.collection.objects.link(o)
+    for m in (flat_mat('bow_stick', '#2a160e', .45), flat_mat('bow_ebony', '#17100d', .35), flat_mat('bow_hair', '#ebe5d3', .85)): o.data.materials.append(m)
+    me.polygons.foreach_set('material_index', mats); me.polygons.foreach_set('use_smooth', [False] * len(tris)); me.update(); return o
 
 
 def flat_mat(name, hexcol, rough=.8, emit=None, strength=1.0):
@@ -624,12 +638,12 @@ def face_decals(who, body, ao, feat):
         loc, nrm = surface_hit(body, (0, -.5, zc + .006))
         if loc is not None: out.append(disc('shade_bridge', loc, Vector((0, -1, 0)), .0085, rim, sx=1.6, sz=.28, lift=.0090 if who == 'vampire' else .0040))
     else:
-        white = flat_mat('eye_white', '#e9e7df', .4); iris = flat_mat('eye_emerald', '#25e07c', .2, '#25e07c', 1.6)
+        white = flat_mat('eye_white', '#e9e7df', .4); iris = flat_mat('eye_emerald', '#1fa85a', .2, '#1fa85a', .9)
         for sd in (1, -1):
             loc, nrm = surface_hit(body, (sd * xs, -.5, zc))
             if loc is None: continue
             nrm = Vector((nrm.x * .4, -abs(nrm.y), nrm.z * .4)).normalized()
-            out.append(disc('eye_white' + ('L' if sd > 0 else 'R'), loc, nrm, .0125, white, sx=1.25, sz=.62, lift=.0030)); out.append(disc('eye_emerald' + ('L' if sd > 0 else 'R'), loc, nrm, .0078, iris, lift=.0046))
+            out.append(disc('eye_white' + ('L' if sd > 0 else 'R'), loc, nrm, .0100, white, sx=1.25, sz=.55, lift=.0030)); out.append(disc('eye_emerald' + ('L' if sd > 0 else 'R'), loc, nrm, .0058, iris, lift=.0046))
     for o in out: bind_to_head(o, ao)
     return out, zc
 
@@ -736,6 +750,12 @@ def eye_line(feat, top):
     if len(bl) == 2 and abs(bl[1][0] - bl[-1][0]) > .04 and abs(bl[1][1] - bl[-1][1]) < .02: xs = (abs(bl[1][0]) + abs(bl[-1][0])) / 2; zc = (bl[1][1] + bl[-1][1]) / 2
     else: xs, zc = .037, top - .12
     return float(zc), float(np.clip(xs, .03, .045))
+
+
+def eye_line_g(feat, top):
+    bl = feat.get('green', {})
+    if len(bl) == 2 and abs(bl[1][0] - bl[-1][0]) > .04 and abs(bl[1][1] - bl[-1][1]) < .02: return float((bl[1][1] + bl[-1][1]) / 2)
+    return float(top - .12)
 
 
 def mouth_curve(x, zm, half=.036, lift=.011): return zm + lift * (x / half) ** 2
@@ -940,7 +960,131 @@ def make_claws(ao, FJ, tips, q, mat):
     m = o.modifiers.new('Armature', 'ARMATURE'); m.object = ao; o.parent = ao; log('claws', q, len(T), 'triangles'); return o
 
 
-CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)]),
+# ------------------------------------------------------------------------------------------------ Violinist detail: silver hair + low bun, tanned face with a heavy brow, full beard relief, black leather coat, damask vest, scarf, hardware
+TRIS_VI = {'full': dict(body=11600, prop=1800), 'mobile': dict(body=3700, prop=700)}
+SILVER = '#d8dbe0'
+
+
+def mk_colour_mesh(name, V, T, cols, hair=0.0, smooth=True):
+    """a small extra mesh that carries the same attributes as the body (Col, _SKIRT, _HAIR) so the loader gives it the body's toon material; skinned 100 % to the head by the caller"""
+    me = bpy.data.meshes.new(name); me.from_pydata([tuple(v) for v in V], [], [tuple(t) for t in T]); me.update()
+    ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT'); ca.data.foreach_set('color', np.concatenate([np.clip(cols, 0, 1), np.ones((len(V), 1))], 1).astype(np.float32).ravel())
+    for nm, val in (('_SKIRT', 0.0), ('_HAIR', hair)):
+        a = me.attributes.new(nm, 'FLOAT', 'POINT'); a.data.foreach_set('value', np.full(len(V), val, np.float32) if np.isscalar(val) else np.asarray(val, np.float32))
+    me.polygons.foreach_set('use_smooth', [smooth] * len(T)); me.update(); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); return o
+
+
+def violinist_detail(co, F, col, att, zc, mobile):
+    """face (refined, tanned, brow ridge pushed forward, eye sockets), silver hair (smoothed at the back), the black leather coat, the damask vest and the layered scarf are painted / shaped on the body in vertex colours (written linear, like every material here);
+    returns the new arrays plus `extra`: the beard triangles (a relief shell) and the bun (centre, radius) to be built as separate head-bound meshes."""
+    def box(c, x, zlo, zhi, ylim): return (np.abs(c[:, 0]) < x) & (c[:, 2] > zlo) & (c[:, 2] < zhi) & (c[:, 1] < ylim)
+    cen = co[F].mean(1); co, F, col, att = refine(co, F, col, att, box(cen, .095, zc - .165, zc + .06, -.06))
+    x, y, z = co[:, 0], co[:, 1], co[:, 2]; top = z.max()
+    pc = col[:, :3] ** (1 / 2.2); lum0 = pc.mean(1); hairm = ((z > zc + .062) | (np.abs(x) > .105) | (y > .0)) & (z > zc - .20) & (lum0 > .26)
+    fx = (np.abs(x) < .105) & (z > zc - .165) & (z < zc + .075) & (y < -.05)
+    soft = smooth_step((.105 - np.abs(x)) / .03) * smooth_step((z - (zc - .17)) / .02) * smooth_step(((zc + .075) - z) / .02) * fx
+    co = laplace(co, F, soft, 10 if not mobile else 5, .5); x, y, z = co[:, 0], co[:, 1], co[:, 2]
+    # brow ridge: the band above the eyes stands out, the sockets sink a little
+    brow = np.exp(-(((z - (zc + .020)) / .011) ** 2)) * smooth_step((.08 - np.abs(x)) / .03) * soft; sock = np.exp(-(((z - (zc - .004)) / .008) ** 2 + ((np.abs(x) - .037) / .020) ** 2)) * soft
+    co = co.copy(); co[:, 1] += -.0065 * brow + .0020 * sock
+    c = col[:, :3].copy(); skin = hexlin('#cfa282'); sk_w = soft * smooth_step(((zc + .062) - z) / .016) * np.where(z > zc - .03, smooth_step((.090 - np.abs(x)) / .014), 1.0)          # skin fades into the sideburns at the temples
+    cheek = np.exp(-(((np.abs(x) - .056) / .030) ** 2 + ((z - (zc - .034)) / .026) ** 2)); nose = np.exp(-((x / .018) ** 2 + ((z - (zc - .030)) / .024) ** 2)) * .5
+    base = skin[None, :] * (1 - .16 * np.maximum(cheek, nose) - .22 * sock - .12 * brow)[:, None]
+    c = c * (1 - sk_w)[:, None] + base * sk_w[:, None]
+    for sd in (1, -1):                                                                          # heavy silver-grey brows, a furrow line between them
+        t = np.clip((np.abs(x) - .012) / .045, 0, 1); bz = zc + .026 + .006 * t; d = np.where(x * sd > 0, np.abs(z - bz), 1.0); w = (1 - smooth_step((d - .0040) / .0030)) * (np.abs(x) > .010) * (np.abs(x) < .060)
+        c = c * (1 - .9 * w * soft)[:, None] + hexlin('#8f949b')[None, :] * (.9 * w * soft)[:, None]
+    fur = np.exp(-((x / .004) ** 2 + ((z - (zc + .028)) / .010) ** 2)) * soft; c = c * (1 - .35 * fur)[:, None]
+    # beard + moustache: silver over the lower face, darker at the roots (where it meets the skin), tapering to a point at the chin
+    btop = zc - .064 + .034 * smooth_step((np.abs(x) - .028) / .040); beard = smooth_step((btop - z) / .010) * smooth_step((.085 - np.abs(x) * (1 + .6 * np.clip(((zc - .06) - z) / .09, 0, 1))) / .018) * smooth_step((z - (zc - .185)) / .012) * (y < -.05) * soft
+    must = np.exp(-(((np.abs(x) - .016) / .020) ** 2 + ((z - (zc - .052)) / .008) ** 2)) * (y < -.05) * soft
+    bw = np.clip(np.maximum(beard, must), 0, 1); rootk = np.clip(1 - smooth_step((bw - .1) / .6), 0, 1) * .35
+    silver = hexlin(SILVER)[None, :] * (1 - rootk)[:, None] * (.92 + .08 * np.sin(x * 420 + z * 310))[:, None]
+    c = c * (1 - bw)[:, None] + silver * bw[:, None]
+    mouth = np.exp(-(((x / .020) ** 2) + ((z - (zc - .074)) / .0028) ** 2)) * (y < -.05) * soft; c = c * (1 - .55 * mouth)[:, None] + hexlin('#5a3a34')[None, :] * (.55 * mouth)[:, None]   # the lip line under the moustache
+    # hair: silver-white, strands kept as brightness variation, the back smoothed
+    lum = c.mean(1); hm = hairm & (soft < .3); k_ = np.clip(.95 + .55 * (lum0 - np.median(lum0[hm])) / max(float(lum0[hm].std()), 1e-3) * .10, .8, 1.15)
+    strand = .90 + .10 * np.sin(x * 210 + z * 70 + np.sin(z * 130) * 2.0) + .05 * np.sin(x * 520 - z * 160); c[hm] = (hexlin(SILVER)[None, :] * (k_ * strand)[hm][:, None]); back = hm & (y > .0)
+    co = laplace(co, F, back.astype(float), 8, .6)
+    # the black leather coat (matte, with the folds kept as brightness), the vest and the scarf
+    x, y, z = co[:, 0], co[:, 1], co[:, 2]; head = (z > zc - .20) & (np.abs(x) < .16)
+    vest = (np.abs(x) < .085) & (z > .86) & (z < 1.31) & (y < -.06); scarf = (z > 1.285) & (z < 1.47) & (np.abs(x) < .13) & (y < .06) & ~head
+    others = ~(hm | (soft > .05) | vest | scarf | head) & (z < 1.50); base_l = lum0[others]; med = float(np.median(base_l)) if others.any() else .2
+    kk = np.clip(lum0 / max(med, 1e-3), .55, 1.6); leather = hexlin('#16171a')[None, :] * kk[:, None] ** 1.4; c[others] = leather[others]
+    vw = vest.astype(float); pat = (np.sin((x + z * .4) * 330) * np.sin((x - z * .4) * 330) > 0).astype(float); damask = hexlin('#1d1b19')[None, :] * (1 - pat)[:, None] + hexlin('#3a342b')[None, :] * pat[:, None]
+    c = c * (1 - vw)[:, None] + damask * vw[:, None] * np.clip(kk, .8, 1.25)[:, None]
+    sw = scarf.astype(float); fold = .5 + .5 * np.sin(z * 210 + x * 70 + np.sin(x * 90) * 2); grey = hexlin('#24262b')[None, :] * (1 - fold)[:, None] + hexlin('#55585f')[None, :] * fold[:, None]
+    c = c * (1 - sw)[:, None] + grey * sw[:, None]
+    seam = np.exp(-(((z - (1.34 - .05 * (np.abs(x) / .2) ** 1.5 * 0 - .035 * np.clip(np.abs(x) / .18, 0, 1))) / .004) ** 2)) * (y > .02) * others * (np.abs(x) < .20)      # a yoke seam across the shoulder blades, a little lighter
+    vent = np.exp(-((x / .003) ** 2)) * (y > .02) * (z < .60) * (z > .22) * others                                                       # the centre vent: a dark line
+    c = c * (1 - .5 * seam)[:, None] + hexlin('#3a3c42')[None, :] * (.5 * seam)[:, None]; c = c * (1 - .7 * vent)[:, None] + hexlin('#08080a')[None, :] * (.7 * vent)[:, None]
+    col2 = col.copy(); col2[:, :3] = np.clip(c, 0, 1)
+    # the bun: low, at the back of the head, a little above the nape; the beard shell: the triangles under the nose, pushed out along the normals and drawn down to a point at the chin
+    hv = hm & (z > zc - .10); yb = float(y[hv].max()) if hv.any() else .09; bun = (np.array([0, yb + .004, zc - .050]), .048 if not mobile else .045)
+    vn = vnormals(co, F); fb = (bw[F].mean(1) > .45); Fb = F[fb]; used = np.unique(Fb); remap = -np.ones(len(co), int); remap[used] = np.arange(len(used))
+    bv = co[used] + vn[used] * .0055; lowk = smooth_step(((zc - .115) - bv[:, 2]) / .05); bv[:, 2] -= .026 * lowk; bv[:, 1] -= .010 * lowk; bv[:, 0] *= (1 - .35 * lowk)
+    bcol = silver[used] * (.96 + .08 * np.sin(bv[:, 0] * 520 + bv[:, 2] * 380))[:, None] * (1 - .25 * rootk[used])[:, None]
+    log('violinist face: %d beard triangles, bun centre %s' % (len(Fb), np.round(bun[0], 3)))
+    return co, F, col2, att, dict(beard=(bv, remap[Fb], bcol), bun=bun, zc=zc)
+
+
+def make_beard_and_bun(extra, ao, mobile):
+    out = []; bv, bt, bcol = extra['beard']
+    if len(bt): o = mk_colour_mesh('beard', bv, bt, bcol, 0.0); bind_to_head(o, ao); out.append(o)
+    ce, r = extra['bun']; bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1 if mobile else 2, radius=1.0)
+    for v in bm.verts: v.co = Vector((v.co.x * r * 1.0, v.co.y * r * .92, v.co.z * r * .86)) + Vector(ce)
+    V = np.array([tuple(v.co) for v in bm.verts]); T = [tuple(v.index for v in f.verts) for f in bm.faces]; bm.free()
+    rng = np.random.RandomState(4); cb = hexlin(SILVER)[None, :] * (.85 + .15 * np.sin(V[:, 0] * 260 + V[:, 2] * 210))[:, None]
+    o = mk_colour_mesh('bun', V, T, cb, 1.0); bind_to_head(o, ao); out.append(o); return out
+
+
+def make_hw_violinist(body, ao, J, q):
+    """dark-metal buttons (two columns of six), cuff belts with buckles and epaulettes, as ONE skinned mesh with two materials (`metal_dark`, `leather_black`); hard normals on every part"""
+    full = q == 'full'; seg = 12 if full else 6; P = Parts(); MET, LEA = 0, 1; A = lambda *v: np.array(v, float)
+    def stud(p, n, r, bone):                                                                     # a flat button: a ring of 6 / 8 around a raised centre
+        n = A(*n) / (np.linalg.norm(n) + 1e-9); u = np.cross(n, (0, 0, 1)); u = u / (np.linalg.norm(u) + 1e-9); w = np.cross(n, u); m = 8 if full else 6
+        V = [np.array(p) + r * (u * math.cos(2 * math.pi * i / m) + w * math.sin(2 * math.pi * i / m)) for i in range(m)] + [np.array(p) + n * r * .55]; P.add(V, [(i, (i + 1) % m, m) for i in range(m)], MET, bone)
+    for sd in (1, -1):                                                                           # double-breasted: two columns of six
+        for i, zb in enumerate(np.linspace(1.22, .80, 6)):
+            loc, nrm = ray(body, (sd * .082, -.7, zb), (0, 1, 0), 1.0)
+            if loc is None: continue
+            nrm = nrm / (np.linalg.norm(nrm) + 1e-9)
+            if nrm[1] > -.35: continue
+            stud(loc + nrm * .002, nrm, .0105 if full else .012, 'chest' if zb > 1.10 else 'spine')
+    for s_, sd in (('L', 1), ('R', -1)):
+        eb, wr = A(*J['fA' + s_]), A(*J['hand' + s_]); ax = (wr - eb) / np.linalg.norm(wr - eb); c = eb + (wr - eb) * .82; c, R = limb_ring(body, c, ax, seg)
+        u, w = P.ring(c, ax, R, .030, LEA, 'fA' + s_, seg, .0045)                                 # the cuff belt
+        d = A(sd * .5, -.85, 0); d /= np.linalg.norm(d); loc, nrm = ray(body, c, d, .3)
+        if loc is not None:
+            nrm = nrm / (np.linalg.norm(nrm) + 1e-9); t = np.cross(ax, nrm); t /= np.linalg.norm(t) + 1e-9; P.box(loc + nrm * .0075, t, nrm, ax, .0095, .0035, .0155, MET, 'fA' + s_)
+        pts, nr = [], []                                                                         # the epaulette: a strap over the top of the shoulder, with a stud at the outer end
+        for xx in np.linspace(.125, .215, 5 if full else 3):
+            loc, nrm = ray(body, (sd * xx, -.01, 1.50), (0, 0, -1), .6)
+            if loc is not None and nrm[2] > .35: pts.append(loc); nr.append(nrm / (np.linalg.norm(nrm) + 1e-9))
+        if len(pts) > 2:
+            P.strip(pts, nr, .034, .0045, LEA, 'chest', A(0, 1, 0)); stud(pts[-2] + nr[-2] * .0075, nr[-2], .0085, 'chest')
+    pts, nr = [], []                                                                             # the waist belt across the back of the coat
+    for xx in np.linspace(-.19, .19, 11 if full else 6):
+        loc, nrm = ray(body, (xx, .7, .98), (0, -1, 0), 1.2)
+        if loc is not None: pts.append(loc); nr.append(nrm / (np.linalg.norm(nrm) + 1e-9))
+    if len(pts) > 3: P.strip(pts, nr, .030, .0045, LEA, 'spine', A(0, 0, 1))
+    me = bpy.data.meshes.new('violinist_hw_' + q); me.from_pydata([tuple(v) for v in P.V], [], P.T); me.update(); o = bpy.data.objects.new('violinist_hw_' + q, me); bpy.context.scene.collection.objects.link(o)
+    met = flat_mat('metal_dark', '#3c3e44', .30); met.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = .85; lea = flat_mat('leather_black', '#202125', .5); lea.use_backface_culling = False
+    me.materials.append(met); me.materials.append(lea); me.polygons.foreach_set('material_index', P.M); me.polygons.foreach_set('use_smooth', [False] * len(P.T)); me.update()
+    for b in sorted(set(P.G)): o.vertex_groups.new(name=b)
+    for i, b in enumerate(P.G): o.vertex_groups[b].add([i], 1.0, 'REPLACE')
+    m = o.modifiers.new('Armature', 'ARMATURE'); m.object = ao; o.parent = ao; log('violinist hardware', q, len(P.T), 'triangles, bones', sorted(set(P.G))); return o
+
+
+def violin_recolour(o):
+    """dark polished mahogany body (#3a1f12) with the carved detail kept as brightness, ebony-dark neck / fingerboard / scroll (#1e100a); written linear, so Three.js does not shift it orange"""
+    me = o.data; n = len(me.vertices); co = np.array([v.co for v in me.vertices]); col = np.empty(n * 4, np.float32); me.color_attributes['Col'].data.foreach_get('color', col); col = col.reshape(-1, 4).astype(float)
+    lum = (col[:, :3] ** (1 / 2.2)).mean(1); k = np.clip(.55 + 1.3 * (lum - np.median(lum)) / max(float(lum.std()), 1e-3) * .22, .45, 1.9)
+    neck = smooth_step((co[:, 2] - .125) / .03); base = hexlin('#3a1f12')[None, :] * (1 - neck)[:, None] + hexlin('#1e100a')[None, :] * neck[:, None]
+    col[:, :3] = np.clip(base * k[:, None], 0, 1); me.color_attributes['Col'].data.foreach_set('color', col.astype(np.float32).ravel())
+
+
+CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, tris=TRIS_VI, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)]),
        'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')]),
        'vampire': dict(raw='vampire', crop='vampire_front.png', arm_clamp=True, leg_ramp=None, props=[], fingers=True, tris=TRIS_V, feat_rows=.125)}
 # anchor tables = play/js/l5_rigs.js (three x, y, z) -> Blender (x, -z, y)
@@ -965,7 +1109,9 @@ def run(who, sizes=('full', 'mobile')):
         for attempt in range(3):                                                                # the Vampire's hands and seam patches add triangles: re-decimate until the body lands on the budget
             body = body0.copy(); body.data = body0.data.copy(); body.name = who + '_' + q; bpy.context.scene.collection.objects.link(body); bpy.context.view_layer.update()
             n = decimate(body, tgt); smooth_shade(body); col, feat = project_colours(body, cfg['crop'], feat_rows=cfg.get('feat_rows', .16), glove_fix=bool(cfg.get('fingers'))); sk = add_masks(body, who, col, DIM['hips'] * k)
-            Jq, parent, tips, finfo = J, None, None, None; armblk = None; fixed = None; flat = None
+            Jq, parent, tips, finfo = J, None, None, None; armblk = None; fixed = None; flat = None; extra = None
+            if who == 'violinist':
+                co_, F_, col_, att_ = mesh_arrays(body); co_, F_, col_, att_, extra = violinist_detail(co_, F_, col_, att_, eye_line_g(feat, float(co_[:, 2].max())), q == 'mobile'); set_mesh(body, co_, F_, col_, att_); sk = att_['_SKIRT']
             if cfg.get('fingers'):                                                              # measured on this size's own mesh and colours (the glove = the black vertices outboard of the torso)
                 gl = (col.max(1) < (.07)) & (np.abs(np.array([v.co.x for v in body.data.vertices])) > .19)
                 FJ, tips, FPAR, finfo = finger_joints(body, J, k, glove=gl); Jq = dict(J); Jq.update(FJ); parent = dict(PARENT); parent.update(FPAR)
@@ -985,16 +1131,30 @@ def run(who, sizes=('full', 'mobile')):
                 tot = len(body.data.polygons); log(who, q, 'body triangles', tot, 'target', t['body'], 'attempt', attempt)
                 if abs(tot - t['body']) < .04 * t['body'] or attempt == 2: break
                 tgt = int(tgt - (tot - t['body'])); objs().remove(body, do_unlink=True); objs().remove(ao, do_unlink=True)
+            elif who == 'violinist':                                                          # the sleeves are fused to the coat flank in the sculpt: the same seam split as the Vampire (a sleeve class and a coat class, separate weights)
+                co_, F_, col_, att_ = mesh_arrays(body); zz = co_[:, 2]; near = np.full(len(co_), 9.0); legd = np.full(len(co_), 9.0)
+                for s_ in 'LR':
+                    hd = np.array(J['hand' + s_]); near = np.minimum(near, np.minimum(seg_dist(co_, np.array(J['fA' + s_]), hd), seg_dist(co_, hd, hd + (0, 0, -.10))))
+                    legd = np.minimum(legd, np.minimum(seg_dist(co_, np.array(J['th' + s_]), np.array(J['sh' + s_])), seg_dist(co_, np.array(J['sh' + s_]), np.array(J['ft' + s_]))))
+                armblk = smooth_step((.90 - zz) / .04) * (near > .085)                              # below the cuffs only the hand and the sleeve's own end follow the arm bones: the coat flank beside a raised arm does not
+                skw = smooth_step((legd - .095) / .03) * smooth_step((.93 - zz) / .40) * smooth_step((zz - .22) / .08)      # the coat skirt = what stands off the legs (the trousers inside the coat are not skirt), so the hem follows the hips and both legs, not one leg
+                M_, names_ = skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=None, skirt=skw, skirt_leg=.12, skirt_keep2=.12, arm_block=armblk, arm_radius=.070, write=False, foot_cap=True)
+                cuff = np.zeros(len(co_), bool)
+                for s_, sd_ in (('L', 1), ('R', -1)):
+                    e_, w_ = np.array(J['fA' + s_]), np.array(J['hand' + s_]); a_ = e_ + .7 * (w_ - e_); b_ = w_ + np.array([0, 0, -.13]); cuff |= (seg_dist(co_, a_, b_) < .052) & (co_[:, 0] * sd_ > .19)          # the cuff AND the whole mitten (it hangs beside the coat skirt and must leave with the arm)
+                co_, F_, col_, att_, M_, flat = split_seam(co_, F_, col_, att_, M_, names_, seeds=cuff); set_mesh(body, co_, F_, col_, att_, flat); write_skin(body, ao, names_, M_); break
             else:
                 skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=finfo, skirt=None, arm_block=armblk); break
         exp = [ao, body]
         decals, zc = face_decals(who, body, ao, feat); exp += decals
+        if who == 'violinist': exp += make_beard_and_bun(extra, ao, q == 'mobile') + [make_hw_violinist(body, ao, Jq, q)]
         if who == 'guitarist':
             cg, ex = cigarette(body, ao, zc); exp += [cg] + ex; exp += strap_anchors(body, ao)
         if who == 'vampire': exp += fangs(body, ao, zc) + vampire_anchors(body, ao, finfo, zc) + [make_hardware(body, ao, Jq, q), make_claws(ao, FJ, tips, q, flat_mat('claw_black', '#0a0a0e', .16))]
         for pname, raw, length, bottom, crop in cfg['props']:
             p = make_bow(length) if raw is None else prop_from_raw(raw, pname, length, bottom); p.name = pname + '_' + q
             if raw is not None: decimate(p, t['prop']); smooth_shade(p); project_colours(p, crop, lift=(.85, 1.12))
+            if pname == 'violin': violin_recolour(p)
             for an, loc in ANCH[pname].items(): exp.append(empty(pname + '_' + an, loc, p))                        # '_' not '.': three.js strips dots from node names on load
             p.location = (0, 0, 0); exp.append(p)
         export(exp, os.path.join(OUT, who + '_' + q + '.glb')); res[q] = n
