@@ -501,7 +501,7 @@
   }
   function enter(ctx) {
     if (!G) build(ctx); else if (!G.parent) ctx.scene.add(G); if (!E.env) E.env = envMap(ctx.renderer); const sc = ctx.scene;
-    const ob = VG.S3 && VG.S3.orb; if (ob) { ob.elMin = .03; if (ob.elT > .4) { ob.elT = .28; ob.rT = Math.max(ob.rT, 15.5); } const cam = VG.S3.camera; if (cam && !E.fov0) { E.fov0 = cam.fov; cam.fov = 44; cam.updateProjectionMatrix(); } }   // the backdrop only shows near the horizon: let the orbit go low and start there
+    const ob = VG.S3 && VG.S3.orb; if (ob) { ob.elMin = .03; if (ob.elT > .4) { ob.elT = .28; ob.rT = Math.max(ob.rT, 15.5); } const cam = VG.S3.camera; if (cam && !E.fov0) { E.fov0 = cam.fov; cam.fov = 52; cam.updateProjectionMatrix(); } }   // the backdrop only shows near the horizon: let the orbit go low and start there
     if (!ENV.base) ENV.base = { fog: sc.fog, env: sc.environment, bg: ctx.bgScene.background, exp: ctx.S.grade.exposure.value, bloom: [ctx.S.grade.bloom.strength, ctx.S.grade.bloom.radius, ctx.S.grade.bloom.threshold], hl: ENV.hlCols };
     saved = ENV.base; ctx.stoneObjs.forEach(o => { o.visible = false; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = false; E0.dust.visible = false; }
     G.visible = true; sc.fog = new T.FogExp2(FOGC, .0031); sc.environment = E.env; ctx.bgScene.background = new T.Color(SKYC);
@@ -521,7 +521,7 @@
   function update(S, dt, t, camera) {
     if (!G || !G.visible) return; E.t += dt; const tt = E.t;
     E.sky.position.copy(camera.position); E.sky.material.uniforms.uT.value = tt;
-    { const ob = VG.S3.orb, lo = Math.max(0, Math.min(1, (.40 - ob.el) / .28)); ob.lookUp = (ob.lookUp || 0) + (lo * 3.1 - (ob.lookUp || 0)) * Math.min(1, dt * 3); }   // the lower the camera, the higher it looks, so the castle and moon come into frame
+    { const ob = VG.S3.orb, lo = Math.max(0, Math.min(1, (.40 - ob.el) / .28)); ob.lookUp = (ob.lookUp || 0) + (lo * 4.0 - (ob.lookUp || 0)) * Math.min(1, dt * 3); }   // the lower the camera, the higher it looks, so the castle and moon come into frame
     // storm wind: slow gust waves; the rain, mist and cloth all lean with it
     const g = clamp(.5 + .5 * Math.sin(tt * .37) * Math.sin(tt * .13 + 1.1) + (ENV.vn(tt * .3, 2, 7) - .5) * .5, 0, 1), w = WIND(); if (w) { w.gust = g * g * (3 - 2 * g); w.k = .22 + .38 * w.gust; }
     E.rain.material.uniforms.uT.value = tt; E.rain.material.uniforms.uWind.value.set(.45 + g * .5, .15 + g * .2); E.rip.material.uniforms.uT.value = tt; E.rip2.material.uniforms.uT.value = tt; E.river.material.uniforms.uT.value = tt; E.mists.forEach(m => { m.material.uniforms.uT.value = tt; });
