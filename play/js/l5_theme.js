@@ -31,8 +31,13 @@
       getPose() { return { p: new T.Vector3(), d: new T.Vector3(0, 1, 0), r: 0, two: 0 }; }, anchor() { return new T.Vector3(); }, mouth() { return new T.Vector3(); },
       update(a, dt, t) {
         const L = ch.l5; if (L.busy) return; L.t += dt; const rg = L.rig;
-        if (a.speed > .12) { if (id === 'vampire') { V5.walk(rg, a.gait / (6.2 * V5.WALK_V)); } else { V5.walk(rg, a.gait / (6.2 * V5.WALK_V)); } if (L.fx && mod.fxAura) mod.fxAura(L.fx, rg, L.t, id === 'vampire' ? 0 : .3); }
-        else { if (id === 'vampire') V5.stand(rg, L.t); else mod.idle(rg, L.t); if (L.fx && mod.fxAura) mod.fxAura(L.fx, rg, L.t, id === 'vampire' ? .35 : (mod === G ? .3 : .3)); if (mod.fxWaves && L.fx) mod.fxWaves(L.fx, rg, { wave: 0, hit: 0, beats: 0, energy: 0 }, L.t); }
+        if (id === 'vampire') {   // rests on one knee; rises (0.6 s) before a move and sinks back (0.75 s) after it
+          const up = a.speed > .12 || (L.upT || 0) > 0; L.kn = Math.max(0, Math.min(1, (L.kn || 0) + (up ? dt / .6 : -dt / .75)));
+          if (L.kn >= 1 && a.speed > .12) { V5.walk(rg, a.gait / (6.2 * V5.WALK_V)); if (L.fx && mod.fxAura) mod.fxAura(L.fx, rg, L.t, 0); }
+          else { if (L.kn <= 0) V5.idle(rg, L.t); else if (L.kn >= 1) V5.stand(rg, L.t); else V5.rise(rg, L.kn); if (L.fx && mod.fxAura) mod.fxAura(L.fx, rg, L.t, .35); }
+        }
+        else if (a.speed > .12) { V5.walk(rg, a.gait / (6.2 * V5.WALK_V)); if (L.fx && mod.fxAura) mod.fxAura(L.fx, rg, L.t, .3); }
+        else { mod.idle(rg, L.t); if (L.fx && mod.fxAura) mod.fxAura(L.fx, rg, L.t, id === 'vampire' ? .35 : (mod === G ? .3 : .3)); if (mod.fxWaves && L.fx) mod.fxWaves(L.fx, rg, { wave: 0, hit: 0, beats: 0, energy: 0 }, L.t); }
         if (L5.update) L5.update(rg, dt);
       }
     };
@@ -59,7 +64,8 @@
   /* ---------- plain move ---------- */
   async function l5Move(A, B) {
     const SP = { king: .72, bishop: .8, pawn: .8 }[A.type] || .8, n = stepsTo(A, B);
-    face(A, B); await wait(.12); await go(A, B, (.9 / SP) * n + .3);
+    const vp = A.ch.l5 && A.ch.l5.id === 'vampire'; if (vp) { A.ch.l5.upT = 1; }
+    face(A, B); await wait(vp ? .62 : .12); try { await go(A, B, (.9 / SP) * n + .3); } finally { if (vp) A.ch.l5.upT = 0; }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.18);
   }
 
@@ -86,7 +92,7 @@
   }
   async function capVampire(A, V, B) {
     const L = A.ch.l5, rg = L.rig, low = tier() === 'mobile', K = V5.K, vh = (V.ch.hSq || 1.66);
-    face(A, V.pos); face(V, A.pos); L.busy = true; const stand = adj(A, V.pos, V5.VICT.z + .15); await go(A, stand, .9 + .1 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos);
+    face(A, V.pos); face(V, A.pos); const stand = adj(A, V.pos, V5.VICT.z + .15); L.upT = 1; await wait(.62); await go(A, stand, .9 + .1 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos); L.busy = true;
     const proxy = L5.build('violinist'); proxy.J.root.traverse(o => { if (o.isMesh) o.visible = false; }); proxy.J.root.scale.setScalar(vh / 1.66); A.group.add(proxy.J.root);   // an invisible stand-in for the victim: the kill drives its neck, the real piece copies its motion
     const ctx = { vamp: rg, victim: proxy, fx: L.fx, victimHeight: vh }, v0 = V.pos.clone(), vroot = V.ch.group, vfx0 = vroot.position.clone(); let thud = false, sawHit = false, fxG = false, fxB = false;
     try {
@@ -101,9 +107,10 @@
       }, ease.lin);
     } finally {
       XR.reset({ root: vroot }); vroot.rotation.set(0, 0, 0); V.zx = 0; V.group.visible = false; V.dead = true; A.group.remove(proxy.J.root);
-      if (V5.after) { try { V5.after(ctx, 0); } catch (e) {} } L.busy = false; V5.stand(rg, 0);
+      if (V5.after) { try { V5.after(ctx, 0); } catch (e) {} } L.busy = false; L.kn = 1; V5.stand(rg, 0);
     }
-    await go(A, B, .9, ease.io); X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.15);
+    try { await go(A, B, .9, ease.io); } finally { L.upT = 0; }
+    X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.15);
   }
   async function l5Cap(A, V, B) {
     const id = A.ch.l5.id, cam = VG.WM && VG.WM.camPush ? VG.WM.camPush(A, V, .6) : null;
