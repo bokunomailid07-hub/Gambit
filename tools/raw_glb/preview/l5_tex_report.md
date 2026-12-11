@@ -1,6 +1,6 @@
 # Level 5 baked colour textures
 
-Status: **Vampire only** (first of the three, per the brief). The Guitarist and Violinist are not started.
+Status: **Vampire and Guitarist** done; the Violinist is next.
 The textured Vampire is saved NEXT TO the old files (`vampire_full_tex.glb`, `vampire_mobile_tex.glb`); `vampire_full.glb` and `vampire_mobile.glb` are NOT replaced (see "Why not replaced").
 
 ## Vampire
@@ -45,5 +45,27 @@ Workbench lighting with the texture shown, not the game's toon shader.
 Both tiers export cleanly, the renders exist and the sizes are inside budget, but the face is worse than in the old files, so I kept the old `.glb` as the default and saved the textured ones as `_tex`.
 Say the word and `TEXSUF=''` replaces them.
 
-## Guitarist, Violinist
-Not started. Both sheets are single images with several views plus insert boxes, so each view has to be cut out first (the `crops/` folder has the 1024 px crops), and both need prop UV sets (guitar, violin, bow).
+## Guitarist (replaces `guitarist_full.glb` / `guitarist_mobile.glb`)
+
+Reproduce: `run('guitarist')` (`TEXSUF=''`). `cut_guitarist_views()` cuts the front, back and side figures and the guitar out of the single 864 x 1152 sheet into `tools/raw_glb/level5_raw/tex/` (front: bottom-left figure, back: bottom-middle, side: top-row profile facing left, guitar: the upright guitar on the right).
+
+| | Full | Mobile |
+|---|---|---|
+| Body atlas | 2048 JPEG q85 | 1024 JPEG q85 |
+| Guitar texture | 512 | 256 |
+| File size | 1,608 KB (old 635 KB, +973 KB; budget +1.2 MB) | 649 KB (old 249 KB, +400 KB; budget +450 KB) |
+| Triangles | unchanged | unchanged |
+
+Small mesh edit (allowed): `pull_shoulders` moves the jacket's shoulder caps in by 1 cm before skinning (hardware is built after it). Local warp: the head samples the sheet 1.3 cm higher so the drawn lenses sit under the shade meshes (`guitarist_warp`).
+The guitar gets its own UV set: Smart UV, then the sheet's front view is projected onto the faces that look toward -Y; the rest keeps the flat material colours. Its materials become one image material (no emission: the red pickups are painted red).
+Shades, cigarette, hardware (spikes, chains, zips, studs) keep their flat materials.
+
+Renders: `l5_guitarist_tex_full.png`, `l5_guitarist_tex_mobile.png` (sheet front, front / 3/4 / side / back, guitar front, face close-ups, arms forward with curled fingers, arms overhead with lean and deep step).
+- Jacket, tee, ripped jeans and boots read as the sheet; no seam down the back or the face; the shoulders are slimmer.
+- Arms forward: no coat wedges; a dark flat panel shows behind the arm in the 3/4 view. Arms overhead with the deep step: no holes; flat dark slabs show along the upper back in the side view (stretched jacket back).
+- Face: shades sit on the drawn eyes, the mouth line and stubble show; the forehead is blocky (the sheet face is about 35 px wide).
+
+Could not fix: face softness (the sheet's separate face insert is not used yet), the hair is flat silver with smears at the back, the torn-tee print is only a dark smudge, no chain or stud painting beyond the hardware meshes, the guitar's horns follow the procedural silhouette rather than the sheet's (the back of the guitar is flat dark), I did not render the fretting / picking play pose (the arms in the renders are my own angles).
+
+## Violinist
+Not started.
