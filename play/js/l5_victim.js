@@ -39,7 +39,9 @@
     mats(o).forEach((m, i) => { const c0 = o.userData.tm[i], e0 = o.userData.te[i]; if (m.color && c0) m.color.copy(c0).lerp(c, k); if (m.emissive && e0) m.emissive.copy(e0).lerp(c, k * .55); }); }); }
   function fade(root, a) {
     root.traverse(o => {
-      if (!o.isMesh || o.userData.ink || !o.material) return;
+      if (o.isMesh && (o.userData.ink || /^ink/.test(o.name || ''))) {   // the black outline hull does not fade with the body: left on it showed as a solid black silhouette at the end of every dissolve
+        if (o.userData.iv === undefined) o.userData.iv = o.visible; o.visible = o.userData.iv && a >= .98; return; }
+      if (!o.isMesh || !o.material) return;
       mats(o).forEach(m => { m.transparent = a < 1; m.depthWrite = a >= 1; m.opacity = a; });
       /* a faded mesh still casts a full-strength shadow (the shadow pass ignores opacity), which
          showed as a black silhouette on the floor and on the attacker's coat. Cast only while solid. */
