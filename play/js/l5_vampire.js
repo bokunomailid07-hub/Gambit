@@ -134,7 +134,7 @@
     const mouthT = new T.Vector3(); const nk = X.J.neck.getWorldPosition(new T.Vector3()), hd = X.J.head.getWorldPosition(new T.Vector3());
     const faceMouth = hd.clone().add(new T.Vector3(0, -.012, .0)); faceMouth.z += .07 * (1);   // the victim faces -Z; its mouth is in front of its head centre toward the Vampire (+Z of the world is the victim's back, -Z its face): see below
     faceMouth.copy(hd); faceMouth.y -= .012; faceMouth.z -= .085;                                                       // the victim's face looks toward -Z, so its mouth is 8 cm toward -Z of the head centre
-    const neckSide = nk.clone(); neckSide.y += -.02; neckSide.x += .09; neckSide.z += -.04;
+    const neckSide = nk.clone(); neckSide.y += -.02; neckSide.x += .09 + clamp((1.66 - vh) * .06, 0, .03); neckSide.z += -.04;
     mouthT.copy(faceMouth).lerp(neckSide, turn); if (t >= K.feint[0]) { mouthT.z += .06 * (1 - fe) }
     if (t >= K.lift[1]) { V.J.root.updateMatrixWorld(true); reach(V, P, mouthP, mouthT.clone().add(new T.Vector3(0, 0, .0)), 1); }
     // both hands on the victim's neck
@@ -159,7 +159,7 @@
   }
   function after(ctx, t, tk) {                                    // t = seconds since the drop; the Vampire straightens, wipes his mouth with the back of the right glove, grins
     const V = ctx.vamp, P = STAND(), up = sm(seg(t, 0, .9)), wipe = Math.sin(PI * clamp(seg(t, 1.1, 2.3), 0, 1)) * (t < 2.3 ? 1 : 0);
-    V.J.root.position.set(0, 0, .7); P.footL = { p: [.12, 0, .46], yaw: -.05, toe: 0 }; P.footR = { p: [-.12, 0, -.34], yaw: .05, toe: 0 }; const a = 1 - up; P.hip = { p: [0, -.1 * a, .02 * a], r: [0, 0, 0] }; P.spine = [.12 * a, 0, 0]; P.chest = [.05 * a, 0, 0]; P.head = [-.02 - .12 * wipe, .3 * wipe, .06 + .1 * wipe];
+    V.J.root.position.set(0, 0, .7); P.footL = { p: [.12, 0, .34], yaw: -.05, toe: 0 }; P.footR = { p: [-.12, 0, -.24], yaw: .05, toe: 0 }; const a = 1 - up; P.hip = { p: [0, -.035 * a, .02 * a], r: [0, 0, 0] }; P.spine = [.12 * a, 0, 0]; P.chest = [.05 * a, 0, 0]; P.head = [-.02 - .12 * wipe, .3 * wipe, .06 + .1 * wipe];
     P.handR = { p: [mixn(-.25, -.1, wipe), mixn(-.46, .02, wipe), mixn(.03, .24, wipe)], q: [-1.3 * wipe, 0, .6 * wipe], pole: [-.7, .1, -.3] }; P.curlR = .45; L5.solve(V, P); sway(V, t, 0, 0); return P;
   }
 
