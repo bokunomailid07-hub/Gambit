@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><title>L5 finisher + victim preview</title>
+<style>html,body{margin:0;background:#cfc7b4}canvas{display:block}</style>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="../play/js/l5_rigs.js"></script>
+<script src="../play/js/l5_vampire.js"></script>
+<script src="../play/js/l5_guitarist.js"></script>
+<script src="../play/js/l5_violinist.js"></script>
+<script src="../play/js/l5_victim.js"></script>
+<body><script>
+/* Dev harness: an attacker's finisher plus the victim reaction on the same clock. ?who=guitarist|violinist&kind=1|2|3&pose=1 (victim kneels with its rig) renders a 3 x 2 sheet and sets window.L5D_READY. Not part of the game. */
+const T = THREE, L5 = VG.L5, X = VG.L5X, Q = new URLSearchParams(location.search), W = +Q.get('w') || 1920, H = +Q.get('h') || 1260, WHO = Q.get('who') === 'violinist' ? 'violinist' : 'guitarist', KIND = +Q.get('kind') || 1, POSE = Q.get('pose') !== '0';
+const M = WHO === 'violinist' ? VG.L5I : VG.L5G, RK = WHO === 'violinist' ? 'slice' : 'sonic';
+const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.setClearColor('#cfc7b4'); r.setScissorTest(true); document.body.appendChild(r.domElement);
+const sc = new T.Scene(), cam = new T.PerspectiveCamera(26, 1, .1, 60);
+sc.add(new T.HemisphereLight('#fff6e8', '#6b5f55', .62)); const key = new T.DirectionalLight('#fff0d8', .85); key.position.set(3, 5, 4); sc.add(key);
+const floor = new T.Mesh(new T.CircleGeometry(4, 48), new T.MeshBasicMaterial({ color: '#b3aa97' })); floor.rotation.x = -Math.PI / 2; floor.position.y = -.002; sc.add(floor);
+const att = L5.build(WHO); att.J.root.position.z = -1.0; sc.add(att.J.root); const vic = L5.build('violinist'); vic.J.root.position.z = 1.0; sc.add(vic.J.root);
+const afx = M.makeFx(sc, 'full'), vfx = X.makeFx(sc, false), base = { pos: new T.Vector3(0, 0, 1.0), rotY: Math.PI };
+vic.J.root.rotation.y = Math.PI; const victim = { root: vic.J.root, height: 1.66, pose: POSE ? X.rigPose(vic) : null };
+function frame(t, x, y, w, h) {
+  const info = M.finish({ rig: att, kind: KIND }, t); M.fxAura(afx, att, t, 1); if (M.fxWaves) M.fxWaves(afx, att, info, t); if (M.fxFinish) M.fxFinish(afx, att, info, t);
+  if (!POSE || RK !== 'sonic') VG.L5V.stand(vic, 1); else VG.L5V.stand(vic, 1);
+  vic.J.root.updateMatrixWorld(true); const ri = X.at({ victim, kind: RK, fx: vfx, base }, t);
+  const a = 75 * Math.PI / 180, e = 6 * Math.PI / 180, d = 7.2, c = new T.Vector3(0, .85, 0); cam.aspect = w / h; cam.updateProjectionMatrix(); cam.position.set(Math.sin(a) * Math.cos(e) * d, c.y + Math.sin(e) * d, Math.cos(a) * Math.cos(e) * d); cam.lookAt(c);
+  r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.render(sc, cam); return ri;
+}
+window.L5D_FRAME = t => frame(t, 0, 0, W, H);
+const TS = WHO === 'violinist' ? [1.2, 2.3, 2.5, 3.0, 3.8, 4.5] : [1.2, 2.3, 3.0, 3.8, 4.8, 5.8], w = W / 3, h = H / 2; window.L5D_INFO = [];
+TS.forEach((t, i) => window.L5D_INFO.push(frame(t, (i % 3) * w, H - (Math.floor(i / 3) + 1) * h, w, h)));
+window.L5D_READY = 1;
+</script>

@@ -75,6 +75,7 @@
       burst(fx.shards, fx.nS, t, K.shatter, .9, centre, h, 2.3, .2, 2.4, .12); fx.shards.material.color.set(col.strip); fx.shards.material.size = .08;
       burst(fx.ash, fx.nA, t, K.dissolve[0], 1.0, centre, h, .5, .6, -.3, .3); fx.ash.material.color.set(col.ash); if (t < K.dissolve[0]) fx.ash.visible = false;
     }
+    if (V.pose) { V.pose({ kneel: kind === 'sonic' ? sm(seg(t, K.kneel[0], K.kneel[1])) : 0, bow: kind === 'sonic' ? clamp(pitch / .95, 0, 1) : 0 }); pitch = 0; drop = 0; }   // an L5 rig kneels and bows with its own joints
     /* the bow pivots about the hips (kneeling height), not the feet: keep that point fixed, then yaw the offset into world space */
     const pv = Math.max(.1, .5 * h - drop), c = Math.cos(pitch), sn = Math.sin(pitch), oy = pv - pv * c, oz = -pv * sn, cy = Math.cos(base.rotY), sy = Math.sin(base.rotY);
     root.position.x += oz * sy; root.position.z += oz * cy; root.position.y += oy - drop; root.rotation.x = pitch; fade(root, alpha);
@@ -82,5 +83,20 @@
   }
   function reset(V) { tint(V.root, '#ffffff', 0); fade(V.root, 1); V.root.scale.set(1, 1, 1); }
 
-  VG.L5X = { TL, COL, makeFx, fxDispose, react, reset, tint, fade };
+  /* optional pose callback for a victim that is an L5 rig: both knees down and the torso bowing forward. k = { kneel 0..1, bow 0..1 }. Pass it as victim.pose; pieces without it use the root-only motion. */
+  function rigPose(rig) {
+    const L5 = VG.L5, V = VG.L5V, lp = V.lerpPose;
+    return function (k) {
+      const P = V.STAND(), n = k.kneel, b = k.bow;
+      P.hip = { p: [0, -.46 * n, .03 * n], r: [0, 0, 0] }; P.footL = { p: [.12, .075 * n, -.36 * n], yaw: 0, toe: PI * n }; P.footR = { p: [-.12, .075 * n, -.36 * n], yaw: 0, toe: PI * n };
+      P.spine = [.1 * n + .75 * b, 0, 0]; P.chest = [.05 * n + .5 * b, 0, 0]; P.neck = [.04 * n + .35 * b, 0, 0]; P.head = [.12 * n + .4 * b, 0, .06 * (1 - b)];
+      P.handL = { p: [.3, -.42 + .1 * b, .1 + .2 * b], q: [0, 0, 0], pole: [.6, -.3, -.5] }; P.handR = { p: [-.3, -.42 + .1 * b, .1 + .2 * b], q: [0, 0, 0], pole: [-.6, -.3, -.5] };
+      L5.solve(rig, P); return P;
+    };
+  }
+  /* hook for a finisher: the attacker's hit lands at HIT_T (2.3 s, the Guitarist's and Violinist's TL.hit); the reaction runs on t - HIT_T. at(ctx, t) takes the finisher's own clock. */
+  const HIT_T = 2.3;
+  function at(ctx, t) { return react(ctx, t - HIT_T); }
+
+  VG.L5X = { HIT_T, rigPose, at, TL, COL, makeFx, fxDispose, react, reset, tint, fade };
 })();
