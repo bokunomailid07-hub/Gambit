@@ -43,8 +43,8 @@
 
   /* ---------- skeleton ---------- */
   const DIM = { hips: .93, spine: .08, chest: .22, neck: .16, head: .07, shW: .205, shY: .11, upper: .29, fore: .27, hipW: .09, hipY: -.035, thigh: .42, shin: .40, ankle: .075 };
-  function skeleton(k) {   // k: uniform scale of every DIM length (the Vampire is 1.75 m, the others 1.66 m); the rig's dims travel with the root so solve() uses the same numbers
-    const D = k ? Object.fromEntries(Object.entries(DIM).map(([n, v]) => [n, v * k])) : DIM; const root = new T.Group(); root.name = 'L5root'; root.userData.D = D; const J = { root };
+  function skeleton(k, over) {   // k: uniform scale of every DIM length (the Vampire is 1.75 m, the others 1.66 m); over: a complete dimension table of its own (the werewolf); the rig's dims travel with the root so solve() uses the same numbers
+    const D = over ? over : k ? Object.fromEntries(Object.entries(DIM).map(([n, v]) => [n, v * k])) : DIM; const root = new T.Group(); root.name = 'L5root'; root.userData.D = D; const J = { root };
     const j = (n, parent, x, y, z) => { const g = grp(parent, n, x, y, z); J[n] = g; return g; };
     j('hips', root, 0, D.hips, 0); j('spine', J.hips, 0, D.spine, 0); j('chest', J.spine, 0, D.chest, 0); j('neck', J.chest, 0, D.neck, 0); j('head', J.neck, 0, D.head, 0);
     [['L', 1], ['R', -1]].forEach(([s, sd]) => {
@@ -407,6 +407,59 @@
     if (g) { try { attachGLB(rig, cloneGLB(g), tier); } catch (e) { console.warn('[VG.L5] attach failed, procedural body for', id, e); } } return rig;
   }
 
-  const BUILD = { violinist: buildViolinist, guitarist: buildGuitarist, vampire: buildVampire };
+  /* ---------- White Queen: the human form and the Werewolf (a dual-form character; the game swaps between the two rigs) ----------
+     Human: 1.80 m, the standard 17-joint skeleton scaled (k = 1.80 / 1.66), no props; the .glb has no finger bones.
+     Werewolf: 2.3 m with the ears, hunched and digitigrade. The proxy keeps the SAME solve() contract as every other character (a vertical joint stack, two-bone legs and arms along -Y from their joint), with
+     the beast's own dimensions (DIM override: long arms, wide shoulders, a high hip), plus the extra joints the file carries and that solve() does not touch: jaw, tail_a..d, earL/R_a/b. The file's lean, its Z-shaped legs
+     and its forward-hanging arms are REST pose (the retarget is a delta from rest), so the proxy only has to rotate. The file's `hock` bones are not driven (they follow the shin rigidly).
+     Anchors (file empties, same names on the proxy): head_bite, drool, mouth_dir, hand_grabL/R, rip_L/R. */
+  const WW_DIM = { hips: 1.02, spine: .22, chest: .23, neck: .27, head: .16, shW: .50, shY: .09, upper: .54, fore: .37, hipW: .24, hipY: -.02, thigh: .47, shin: .50, ankle: .07 };
+  function buildWhiteQueenHuman() {
+    const K = 1.80 / 1.66, J = skeleton(K), D = J.root.userData.D, skin = '#e6c2a6', hairC = toon('#d8dbe0'), flan = toon('#a8312d'), tee = toon('#2e2c2a'), jean = toon('#3a5578'), boot = toon('#5a3a26'), sk = toon(skin);
+    const H = hand(J, 'L', 1, skin, null, false), H2 = hand(J, 'R', -1, skin, null, false); const rig = { id: 'white_queen_human', height: 1.80, J, fingers: { L: H.fingers, R: H2.fingers }, thumbs: { L: H.thumb, R: H2.thumb }, props: {}, parts: {} };
+    rig.anchors = face(J, { skin, eye: '#38b6ff', hair: '#d8dbe0', browTilt: -.1, lip: '#b07a70' });
+    put(J.hips, cyl(.15, .16, .15, 16), jean, { p: [0, .04, 0], s: [1, 1, .72] }); put(J.spine, cyl(.13, .14, .16, 16), tee, { p: [0, .06, 0], s: [1, 1, .72] }); put(J.chest, loft(TORSO), flan, { s: [1.04, 1, .76], name: 'flannel' });
+    put(J.neck, cyl(.046, .05, .1, 12), sk, { p: [0, .02, 0], noInk: 1 });
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => { const ua = J['uA' + s], fa = J['fA' + s], th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s];
+      put(ua, sph(.056, 12, 10), flan, { noInk: 1 }); put(ua, cyl(.05, .044, D.upper, 14), flan); put(fa, sph(.05, 12, 8), flan, { noInk: 1 }); put(fa, cyl(.048, .04, D.fore, 14), sk);
+      put(th, cyl(.086, .064, D.thigh, 14), jean); put(th, sph(.086, 12, 10), jean, { noInk: 1 }); put(sh, cyl(.062, .048, D.shin, 14), jean); put(sh, sph(.056, 10, 8), jean, { noInk: 1 });
+      put(ft, caps(.052, .13), boot, { p: [0, -.03, .06], r: [PI / 2, 0, 0], s: [1, 1.15, .8] }); put(ft, box(.1, .022, .28), toon('#2a1a10'), { p: [0, -.07, .06], noInk: 1 }); });
+    put(J.head, new T.SphereGeometry(.101, 18, 12, 0, PI * 2, 0, 1.6), hairC, { p: [0, .07, -.01], r: [-.5, 0, 0], s: [1.04, 1.06, 1.06], name: 'hairCap' }); put(J.head, sph(.06, 12, 8), toon('#d8dbe0'), { p: [0, -.03, .045], s: [1, .8, .8], name: 'beard' });
+    J.root.updateMatrixWorld(true); return rig;
+  }
+  function handW(J, s, sd) {   // the beast's hand: a broad palm, four heavy fingers and a thumb ending in long black claws; same pivot names as the Vampire's (fgL0_a .. thumbL_b) so the file's finger bones retarget one to one
+    const h = J['hand' + s], F = [], fur = toon('#cfd6e0'), claw = toon('#07070a'); put(h, box(.13, .16, .06), fur, { p: [0, -.08, 0], name: 'palm' + s }); put(h, sph(.06, 10, 8), fur, { p: [0, 0, 0] });
+    [[-.045, .075, .06], [-.015, .085, .065], [.015, .08, .064], [.045, .07, .055]].forEach((f, i) => {
+      const fa = grp(h, 'fg' + s + i + '_a', f[0] * sd, -.16, 0), fb = grp(fa, 'fg' + s + i + '_b', 0, -f[1], 0), fc = grp(fb, 'fg' + s + i + '_c', 0, -f[2], 0);
+      put(fa, cyl(.02, .018, f[1], 8), fur, { noInk: 1 }); put(fb, cyl(.018, .016, f[2], 8), fur, { noInk: 1 }); put(fc, cyl(.016, .012, .05, 8), fur, { noInk: 1 }); put(fc, cone(.013, .075), claw, { p: [0, -.085, 0], r: [PI, 0, 0], noInk: 1, name: 'claw' }); F.push([fa, fb, fc]);
+    });
+    const ta = grp(h, 'thumb' + s + '_a', -sd * .07, -.05, .02), tb = grp(ta, 'thumb' + s + '_b', 0, -.07, 0); ta.rotation.set(-.2, 0, -sd * .35); put(ta, cyl(.022, .019, .07, 8), fur, { noInk: 1 }); put(tb, cyl(.019, .014, .06, 8), fur, { noInk: 1 }); put(tb, cone(.013, .07), claw, { p: [0, -.07, 0], r: [PI, 0, 0], noInk: 1, name: 'claw' });
+    return { fingers: F, thumb: [ta, tb] };
+  }
+  function buildWerewolf() {
+    const J = skeleton(0, WW_DIM), D = J.root.userData.D, fur = toon('#dfe4ec'), furD = toon('#9aa3b3'), dark = toon('#1b1b22'), gum = toon('#a8707a'), fang = toon('#f6f2e6');
+    const HL = handW(J, 'L', 1), HR = handW(J, 'R', -1); const rig = { id: 'white_queen_werewolf', height: 2.3, J, fingers: { L: HL.fingers, R: HR.fingers }, thumbs: { L: HL.thumb, R: HR.thumb }, props: {}, parts: {}, anchors: {} };
+    // torso: a heavy barrel chest, narrow waist, big pelvis, a mane around the neck and shoulders
+    put(J.hips, cyl(.22, .2, .22, 16), furD, { p: [0, .06, 0], s: [1.1, 1, .8] }); put(J.spine, cyl(.2, .24, .26, 16), fur, { p: [0, .08, 0], s: [1.1, 1, .8] }); put(J.chest, loft(TORSO), fur, { s: [2.5, 1.3, 1.9], p: [0, .05, 0], name: 'chestBarrel' });
+    const mane = grp(J.chest, 'mane', 0, .2, 0); put(mane, new T.SphereGeometry(.36, 14, 10), fur, { s: [1.1, .6, 1], noInk: 1, name: 'maneBall' }); put(J.neck, cyl(.17, .21, .3, 12), fur, { p: [0, .06, 0], noInk: 1 });
+    // head: a long snout, a hinged lower jaw with fangs and a tongue, two ears with two joints each, amber eyes
+    const hd = J.head; put(hd, sph(.2, 16, 12), fur, { p: [0, .12, .02], s: [1, .9, 1], name: 'skull' }); put(hd, new T.CylinderGeometry(.05, .12, .3, 10), fur, { p: [0, .08, .26], r: [PI / 2, 0, 0], name: 'snout' }); put(hd, sph(.035, 8, 6), dark, { p: [0, .12, .42], noInk: 1 });
+    const jaw = grp(hd, 'jaw', 0, .02, .04); put(jaw, box(.12, .04, .3), gum, { p: [0, -.01, .16], name: 'lowerJaw' }); [-1, 1].forEach(sd => put(jaw, cone(.012, .05), fang, { p: [sd * .04, .03, .28], noInk: 1, name: 'fang' }));
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => { const ea = grp(hd, 'ear' + s + '_a', sd * .12, .26, -.02), eb = grp(ea, 'ear' + s + '_b', 0, .1, 0); put(ea, cone(.06, .1), fur, { p: [0, .05, 0], noInk: 1 }); put(eb, cone(.04, .1), fur, { p: [0, .05, 0], noInk: 1 });
+      put(hd, sph(.018, 8, 6), glow('#ffaa1d', 2), { p: [sd * .1, .13, .17], s: [1.5, .6, .6], noInk: 1, name: 'eye' + s }); });
+    // tail: four joints back and down (identity rest, joints are points; the capsules are aimed along the offsets)
+    const tp = [[0, -.06, -.36], [0, -.12, -.3], [0, -.18, -.22], [.0, -.1, -.14]]; let par = J.hips; ['a', 'b', 'c', 'd'].forEach((n, i) => { const g = grp(par, 'tail_' + n, tp[i][0], tp[i][1], tp[i][2]); const len = Math.hypot(tp[i][1], tp[i][2]); const m = put(par, caps(.07 - i * .01, len * .9), fur, { p: [tp[i][0] / 2, tp[i][1] / 2, tp[i][2] / 2], noInk: 1 }); m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(tp[i][0], tp[i][1], tp[i][2]).normalize()); par = g; });
+    // arms and legs
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => { const ua = J['uA' + s], fa = J['fA' + s], th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s];
+      put(ua, sph(.17, 12, 10), fur, { noInk: 1 }); put(ua, cyl(.15, .12, D.upper, 12), fur, { name: 'armU' + s }); put(fa, sph(.12, 10, 8), fur, { noInk: 1 }); put(fa, cyl(.115, .09, D.fore, 12), fur, { name: 'armF' + s });
+      put(th, cyl(.17, .12, D.thigh, 12), fur, { name: 'thigh' + s }); put(th, sph(.17, 12, 10), fur, { noInk: 1 }); put(sh, cyl(.11, .08, D.shin, 12), furD, { name: 'shin' + s }); put(sh, sph(.1, 10, 8), furD, { noInk: 1 });
+      put(ft, caps(.07, .16), fur, { p: [0, -.02, .08], r: [PI / 2, 0, 0], s: [1, 1.2, .7] }); [-1, 0, 1].forEach(k => put(ft, cone(.014, .05), dark, { p: [k * .045, -.04, .22], r: [PI / 2, 0, 0], noInk: 1 })); });
+    // anchors (proxy side): the file's empties take over when the sculpt is attached
+    const A = rig.anchors; A.head_bite = grp(jaw, 'head_bite', 0, .02, .26); A.drool = grp(jaw, 'drool', 0, -.02, .3); A.mouth_dir = grp(hd, 'mouth_dir', 0, .1, .6); A.mouth = A.head_bite;
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => { A['hand_grab' + s] = grp(J['hand' + s], 'hand_grab' + s, 0, -.1, .02); A['rip_' + s] = grp(J['hand' + s], 'rip_' + s, 0, -.03, 0); });
+    J.root.updateMatrixWorld(true); return rig;
+  }
+
+  const BUILD = { violinist: buildViolinist, guitarist: buildGuitarist, vampire: buildVampire, white_queen_human: buildWhiteQueenHuman, white_queen_werewolf: buildWerewolf };
   VG.L5 = { loadGLB, preloadGLB, buildSync, attachGLB, update, basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
 })();
