@@ -330,10 +330,10 @@
       float wob = sin(uT * 2.1 + position.y * 9.0) * .5 + sin(uT * 3.7 + position.x * 13.0) * .25;
       transformed += uSwing * (sk + hr * 1.4);
       transformed.x += wob * (sk * .010 + hr * .016); transformed.z += wob * (sk * .012 + hr * .010); transformed.y -= (sk + hr) * length(uSwing) * .35;`;
-  function swayMaterial(U) {   // toon + vertex colours + the masked skirt / hair sway (r147 lower-cases custom glTF attributes: _skirt, _hair)
-    const t = new T.MeshToonMaterial({ vertexColors: true, gradientMap: RAMP, side: T.DoubleSide });
+  function swayMaterial(U, map) {   // toon + vertex colours (or a baked colour map, when the file carries one) + the masked skirt / hair sway (r147 lower-cases custom glTF attributes: _skirt, _hair)
+    const t = new T.MeshToonMaterial(map ? { map, gradientMap: RAMP, side: T.DoubleSide } : { vertexColors: true, gradientMap: RAMP, side: T.DoubleSide });
     t.onBeforeCompile = s => { Object.assign(s.uniforms, U); s.vertexShader = 'attribute float _skirt; attribute float _hair; uniform float uT; uniform vec3 uSwing; uniform vec2 uK;\n' + s.vertexShader.replace('#include <begin_vertex>', SWAY_F); };
-    t.customProgramCacheKey = () => 'l5sway'; return t;
+    t.customProgramCacheKey = () => map ? 'l5swaymap' : 'l5sway'; return t;
   }
   function inkSkinned(mesh) {
     const m = new T.MeshBasicMaterial({ color: '#0b0a0e', side: T.BackSide });
@@ -349,7 +349,8 @@
     const U = { uT: { value: 0 }, uSwing: { value: new T.Vector3() }, uK: { value: new T.Vector2(1, 1) } }, sway = swayMaterial(U), plain = toon('#ffffff', { vertexColors: true, side: T.DoubleSide });
     let body = null;
     root.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; o.castShadow = true;
-      if (o.geometry.attributes.color) { const sw = o.isSkinnedMesh && o.geometry.attributes._skirt; o.material = sw ? sway : plain; if (sw) body = o; }
+      const map = o.material && o.material.map;   // a baked colour texture (projected from the turnaround sheet) replaces the vertex colours; files without one keep working
+      if (o.geometry.attributes.color || (map && o.geometry.attributes.uv)) { const sw = o.isSkinnedMesh && o.geometry.attributes._skirt; o.material = sw ? (map ? swayMaterial(U, map) : sway) : (map ? new T.MeshToonMaterial({ map, gradientMap: RAMP, side: T.DoubleSide }) : plain); if (sw) body = o; }
       else if (o.material && o.material.emissive) o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity, 1.4); });
     if (body) body.add(inkSkinned(body));
     const rq = new T.Quaternion().copy(J.root.getWorldQuaternion(new T.Quaternion())).invert(), restW = {}, parW = {};
