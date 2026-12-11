@@ -1,6 +1,6 @@
 # Level 5 baked colour textures
 
-Status: **Vampire** (saved as `_tex`, not replaced), **Guitarist** and **Violinist** (replaced). Face pass: see the last section.
+Status: **Vampire**, **Guitarist** and **Violinist** are all promoted (the textured files replace the vertex-colour ones). Face pass: see the last section.
 The textured Vampire is saved NEXT TO the old files (`vampire_full_tex.glb`, `vampire_mobile_tex.glb`); `vampire_full.glb` and `vampire_mobile.glb` are NOT replaced (see "Why not replaced").
 
 ## Vampire
@@ -105,8 +105,15 @@ Reproduce: `run('guitarist')`. Sources: the four 864 x 1152 drawings `guitarist_
 - Files: Full 1,448 KB (was 1,427), Mobile 546 KB (was 531). Sheets: `l5_violinist_tex_full.png`, `_mobile.png`.
 - **Could not fix:** flat grey slabs in the coat in side / back views, a grey block by the collar in the side view, the plain white bun sphere, a soft face.
 
+## Vampire face fix (promotes `vampire_full_tex.glb` / `vampire_mobile_tex.glb` to `vampire_full.glb` / `vampire_mobile.glb`)
+
+The sheet's head is only about 60 px wide, so projecting it onto the sculpt gave blocky pink / grey squares on the forehead and smears around the lenses. The painted vertex-colour face (pale skin, brows, lips, teeth) from the detail pass is crisper, so the `keep` zone in `TEX['vampire']` now covers the whole face (z 1.452 - 1.705, |x| < .086, front-facing, painted colour weight 88 %) instead of only the mouth. The hair, coat and everything else still come from the sheet.
+- **Full:** pale clean skin, fringe, red-lined grin with both fangs, shades on the eyes. Remaining: a red smear under the lower lip (the sculpt's collar geometry), a faint grey rectangle at the very top of the forehead.
+- **Mobile:** the head has too few vertices for the painted grin, so the mouth is a soft red smear with the fangs showing; the lowest coat hem shards still cut across the boots (the Pose B hem limit noted earlier).
+- Files: Full 1,571 KB (was 703 KB, +868 KB), Mobile 640 KB (was 287 KB, +353 KB). Triangles unchanged. Sheets: `l5_vampire_tex_full.png`, `_mobile.png` (sheet front, four body views, face close-ups); the earlier arms-forward and arms-overhead pose rows are not redrawn (only the face colouring changed; geometry and weights are the same).
+
 ## Faces
 
 - **Guitarist:** the face comes from the larger front drawing with two-landmark alignment (see the redo above); it is clearer than before but still blocky.
 - **Violinist:** the beard is painted now and the eyes line up; the face is acceptable at the sheet's scale.
-- **Vampire:** `vampire_full_tex.glb` / `vampire_mobile_tex.glb` were rebuilt with a painted-grin keep zone (the vertex-colour grin wins over the sheet inside the mouth box). I have not looked at those two rebuilt files, so they stay as `_tex` and do not replace `vampire_full.glb` / `vampire_mobile.glb`.
+- **Vampire:** see the Vampire face fix above (painted face wins over the 60 px sheet head).
