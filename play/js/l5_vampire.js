@@ -53,9 +53,9 @@
   }
   function walk(rig, t) {
     const P = STAND(), ph = (t / WALK_T) % 1, ph2 = (ph + .5) % 1, cyc = 2 * PI * ph;
-    const foot = (u) => { const s = u < .5 ? mixn(STRIDE, -STRIDE, u / .5) : mixn(-STRIDE, STRIDE, sm((u - .5) / .5)), lift = u < .5 ? 0 : Math.sin(PI * (u - .5) / .5) * .1; return { z: s, y: lift, toe: u < .5 ? clamp((u - .35) * 2, 0, .4) : -.3 * Math.sin(PI * (u - .5) / .5) }; };
+    const foot = (u) => { const s = u < .5 ? mixn(STRIDE, -STRIDE, u / .5) : mixn(-STRIDE, STRIDE, sm((u - .5) / .5)), lift = u < .5 ? 0 : Math.sin(PI * (u - .5) / .5) * .1; return { z: s, y: lift, toe: u < .5 ? clamp((u - .35) * 2, 0, .4) : .3 * (1 - sm((u - .5) / .5)) - .3 * Math.sin(PI * (u - .5) / .5) }; };
     const fl = foot(ph), fr = foot(ph2); P.footL = { p: [.1, fl.y, fl.z], yaw: -.05, toe: fl.toe }; P.footR = { p: [-.1, fr.y, fr.z], yaw: .05, toe: fr.toe };
-    P.hip = { p: [0, -.012 * Math.cos(2 * cyc) - .012, 0], r: [0, .08 * Math.sin(cyc), .03 * Math.sin(cyc)] }; P.spine = [.04, -.06 * Math.sin(cyc), -.02 * Math.sin(cyc)]; P.chest = [.02, -.05 * Math.sin(cyc), 0]; P.head = [-.02, .04 * Math.sin(cyc), .07];
+    P.hip = { p: [0, -.012 * Math.cos(2 * cyc) - .045, 0], r: [0, .08 * Math.sin(cyc), .03 * Math.sin(cyc)] }; P.spine = [.04, -.06 * Math.sin(cyc), -.02 * Math.sin(cyc)]; P.chest = [.02, -.05 * Math.sin(cyc), 0]; P.head = [-.02, .04 * Math.sin(cyc), .07];
     P.handL = { p: [.25, -.46, .03 - .07 * Math.sin(cyc)], q: [0, 0, 0], pole: [.6, -.3, -.5] }; P.handR = { p: [-.25, -.46, .03 + .07 * Math.sin(cyc)], q: [0, 0, 0], pole: [-.6, -.3, -.5] };
     L5.solve(rig, P); sway(rig, t, WALK_V, 0); return P;
   }
@@ -134,7 +134,7 @@
     const mouthT = new T.Vector3(); const nk = X.J.neck.getWorldPosition(new T.Vector3()), hd = X.J.head.getWorldPosition(new T.Vector3());
     const faceMouth = hd.clone().add(new T.Vector3(0, -.012, .0)); faceMouth.z += .07 * (1);   // the victim faces -Z; its mouth is in front of its head centre toward the Vampire (+Z of the world is the victim's back, -Z its face): see below
     faceMouth.copy(hd); faceMouth.y -= .012; faceMouth.z -= .085;                                                       // the victim's face looks toward -Z, so its mouth is 8 cm toward -Z of the head centre
-    const neckSide = nk.clone(); neckSide.y += .045; neckSide.x += .06; neckSide.z += .0;
+    const neckSide = nk.clone(); neckSide.y += -.02; neckSide.x += .09; neckSide.z += -.04;
     mouthT.copy(faceMouth).lerp(neckSide, turn); if (t >= K.feint[0]) { mouthT.z += .06 * (1 - fe) }
     if (t >= K.lift[1]) { V.J.root.updateMatrixWorld(true); reach(V, P, mouthP, mouthT.clone().add(new T.Vector3(0, 0, .0)), 1); }
     // both hands on the victim's neck
