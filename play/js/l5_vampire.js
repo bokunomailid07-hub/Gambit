@@ -122,8 +122,8 @@
     if (released) { if (rise) V.J.root.position.y = rise * (1 - sm(seg(fall, 0, .5))); const Pa = after(ctx, fall); fxBite(ctx, t, V, X, true, true); return { P: Pa, info }; }
     const P = STAND(); const ap = sm(seg(t, K.approach[0], K.approach[1])), lean = sm(seg(t, K.pull[0], K.feint[0]));
     const vz0 = mixn(0, .8, ap); V.J.root.position.set(0, rise * sm(seg(t, K.lift[0], K.lift[1])), vz0 - .1 * sm(seg(t, K.pull[0], K.pull[1])));
-    P.footL = { p: [.12, 0, mixn(0, .46, ap)], yaw: -.05, toe: 0 }; P.footR = { p: [-.12, 0, mixn(0, -.34, ap)], yaw: .05, toe: 0 };
-    P.hip = { p: [0, -.06 * ap, .02 * ap], r: [0, 0, 0] }; P.spine = [.10 * ap + .12 * lean, 0, 0]; P.chest = [.04 * ap + .08 * lean, 0, 0]; P.neck = [0, 0, 0]; P.head = [-.12 * ap - .1 * lean, 0, .06];
+    P.footL = { p: [.12, 0, mixn(0, .34, ap)], yaw: -.05, toe: 0 }; P.footR = { p: [-.12, 0, mixn(0, -.24, ap)], yaw: .05, toe: 0 };   // shorter lunge: the sculpt's flat-shaded coat folds stretch on a deep thigh / shin split
+    P.hip = { p: [0, -.035 * ap, .02 * ap], r: [0, 0, 0] }; P.spine = [.10 * ap + .12 * lean, 0, 0]; P.chest = [.04 * ap + .08 * lean, 0, 0]; P.neck = [0, 0, 0]; P.head = [-.12 * ap - .1 * lean, 0, .06];
     P.curlL = P.curlR = mixn(.3, .98, sm(seg(t, K.grab[0], K.grab[1]))); P.thumbL = P.thumbR = mixn(.3, .85, sm(seg(t, K.grab[0], K.grab[1])));
     const gripLocal = (sd) => _v.set(sd * .05, .02, .0).applyMatrix4(X.J.neck.matrixWorld);                       // the victim's neck, a little behind the throat on each side
     const hq = [-1.25, 0, 0];
