@@ -409,6 +409,10 @@
     disc.rotation.x = -Math.PI / 2; disc.position.y = GY + .02; disc.receiveShadow = true; disc.userData.noMerge = true; G.add(disc);
     E.board = board(E.env); E.board.userData.noMerge = false; G.add(E.board);
     E.castle = castle(); E.castle.position.set(CASTLE.x, CASTLE.y(), CASTLE.z); E.castle.scale.setScalar(1.15); G.add(E.castle);
+    { const rg = new T.CylinderGeometry(19, 36, 44, 14, 4, true), rp = rg.attributes.position;   // the rock the castle stands on: jittered flat-shaded cone, so no footprint hangs in the air
+      for (let i = 0; i < rp.count; i++) { const x = rp.getX(i), y = rp.getY(i), z = rp.getZ(i), k = 1 + (ENV.vn(x * .09 + 4, z * .09, 6) - .5) * .5 * (y < 21 ? 1 : 0); rp.setXYZ(i, x * k, y + (ENV.vn(x * .12, z * .12 + 9, 3) - .5) * 4 * (y < 21 ? 1 : 0), z * k); }
+      rg.computeVertexNormals(); const rock = new T.Mesh(rg, new T.MeshStandardMaterial({ color: '#232b38', roughness: .95, metalness: 0, flatShading: true, side: T.DoubleSide, envMapIntensity: .2 }));
+      rock.position.set(CASTLE.x, CASTLE.y() - 20, CASTLE.z); rock.userData.noMerge = true; G.add(rock); }
     const br = bridge(); G.add(br.mesh); E.torches = br.torches.map((p, i) => { const s = new T.Sprite(new T.SpriteMaterial({ map: ENV.glowTex(), color: hdr('#ffa040', 1.7), transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })); s.scale.set(2.2, 2.2, 1); s.position.copy(p); G.add(s); return { s, ph: i * 2.1 }; });
     const rv = river(); G.add(rv); E.river = rv;
     G.add(pines(low ? 110 : 300));
