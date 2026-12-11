@@ -342,7 +342,7 @@
   function ripples(n, onBoard) {
     const pos = new Float32Array(n * 3), ph = new Float32Array(n), r = rng(onBoard ? 8 : 5); for (let i = 0; i < n; i++) { if (onBoard) pos.set([(r() - .5) * 7.8, .015, (r() - .5) * 7.8], i * 3); else { const a = r() * TAU, d = 7 + r() * 12; pos.set([Math.cos(a) * d, GY + .03, Math.sin(a) * d], i * 3); } ph[i] = r(); }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('aPh', new T.BufferAttribute(ph, 1));
-    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { uT: { value: 0 }, uPx: { value: onBoard ? 26 : 70 }, uFlash: { value: 0 } },
+    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { uT: { value: 0 }, uPx: { value: onBoard ? 12 : 70 }, uFlash: { value: 0 } },
       vertexShader: 'attribute float aPh; uniform float uT, uPx; varying float vP; void main(){ vP = fract(aPh + uT * .6); vec4 mv = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mv; gl_PointSize = uPx * (.3 + vP) * (24. / -mv.z); }',
       fragmentShader: 'uniform float uFlash; varying float vP; void main(){ float d = length(gl_PointCoord - .5) * 2.; float ring = smoothstep(.16, 0., abs(d - vP * .9)) * (1. - vP); if (d > 1.) discard; gl_FragColor = vec4(vec3(.6, .72, .95) * (1. + uFlash * 2.), ring * .42); }' });
     const pt = new T.Points(g, m); pt.frustumCulled = false; pt.renderOrder = 7; pt.userData.noMerge = true; return pt;
