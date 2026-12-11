@@ -17,6 +17,7 @@ const fx = V5.makeFx(sc);
 let vamp, victim; const VH = +Q.get('vh') || 0;   // ?vh=1.9 : victim standing height in m (default 1.66) - at or above 1.75 the Vampire levitates instead of lifting
 async function init() {
   if (MODE === 'glb') vamp = await L5.loadGLB('vampire', TIER, '../play/assets/l5/'); else vamp = L5.build('vampire');
+  if (/noink=1/.test(location.search)) vamp.J.root.traverse(o => { if (o.userData.ink) o.visible = false; });
   if (!vamp.J.root.parent) sc.add(vamp.J.root);
   victim = L5.build('violinist'); sc.add(victim.J.root); if (VH) victim.J.root.scale.setScalar(VH / 1.66);
   window.L5V_RIGS = { vamp, victim };

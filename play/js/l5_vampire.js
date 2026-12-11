@@ -95,7 +95,7 @@
 
   /* ---------- the kill ---------- */
   const K = { approach: [0, .9], grab: [.9, 1.15], lift: [1.15, 2.3], pull: [2.3, 3.3], feint: [3.3, 4.1], bite: [4.1, 6.1], white: [5.5, 6.1], drop: 6.1, dissolve: [6.75, 7.9], end: 8.6 };
-  const VICT = { z: 1.3, lift: .14 };
+  const VICT = { z: 1.4, lift: .14 };   // 1.4 (was 1.3): hips 0.58 m apart in the lift instead of 0.48, so the victim hangs clear of the coat; hands still reach the neck (error 0.047 m; 1.5 drifts to 0.10)
   function victimPose(t) {
     const P = STAND(), hold = t >= K.grab[0]; const tw = hold ? Math.sin(t * 41) * .5 + Math.sin(t * 27 + 1) * .3 : 0;
     P.curlL = hold ? .5 + .45 * Math.sin(t * 17) * Math.sin(t * 3.1) : .25; P.curlR = hold ? .55 + .4 * Math.sin(t * 19 + 2) * Math.sin(t * 2.7) : .25; P.thumbL = P.thumbR = hold ? .5 + .4 * Math.sin(t * 23) : .2;
@@ -112,7 +112,7 @@
     const vh = ctx.victimHeight || 1.66, hv = V.height || 1.75, tall = vh >= hv, rise = tall ? (vh - hv + .14) : 0;
     const lift = tall ? 0 : VICT.lift * sm(seg(t, K.lift[0], K.lift[1])) * (released ? 0 : 1);
     const pull = sm(seg(t, K.pull[0], K.pull[1]));
-    let vy = lift, vz = VICT.z - .34 * pull, tip = 0, bounce = 0;
+    let vy = lift, vz = VICT.z - .44 * pull, tip = 0, bounce = 0;
     if (released) { const g = 9.8 * 1.6, tf = Math.sqrt(2 * VICT.lift / g); vy = VICT.lift - .5 * g * Math.min(fall, tf) ** 2; tip = sm(seg(fall, 0, .55)); vy = Math.max(0, vy); if (fall > tf) { const a = fall - tf; bounce = Math.exp(-a * 9) * Math.abs(Math.sin(a * 16)) * .035; info.thud = a < .16; info.shake = Math.exp(-a * 7); vy += bounce; } }
     X.J.root.position.set(0, vy, vz); X.J.root.rotation.set(tip * (PI / 2 - .12), PI, 0); const XP = victimPose(t); if (released) { XP.handL.p = [.28, -.4, -.12]; XP.handR.p = [-.28, -.4, -.12]; XP.head = [.1, 0, .3]; XP.neck = [0, 0, 0]; XP.curlL = XP.curlR = .3; }
     L5.solve(X, XP); X.J.root.updateMatrixWorld(true);
