@@ -14,7 +14,7 @@ from mathutils import Vector, Matrix
 ROOT = os.path.abspath(os.path.join(os.path.dirname(globals().get('__file__', 'C:/Users/bokun/Documents/Gambit/tools/blender/l5_pipeline.py')), '..', '..'))
 RAW = os.path.join(ROOT, 'tools', 'raw_glb', 'level5_raw'); CROPS = os.path.join(ROOT, 'tools', 'raw_glb', 'inputs', 'level5', 'crops'); OUT = os.path.join(ROOT, 'play', 'assets', 'l5')
 DIM = dict(hips=.93, spine=.08, chest=.22, neck=.16, head=.07, shW=.205, shY=.11, upper=.29, fore=.27, hipW=.09, hipY=-.035, thigh=.42, shin=.40, ankle=.075)
-BODY_H = {'violinist': 1.66, 'guitarist': 1.66, 'vampire': 1.75, 'white_queen_human': 1.80, 'white_queen_werewolf': 2.45}                      # total height incl. hair; the rig stands 1.63 m before hair
+BODY_H = {'violinist': 1.66, 'guitarist': 1.66, 'vampire': 1.75, 'white_queen_human': 1.80, 'white_queen_werewolf': 2.30}                      # total height incl. hair; the rig stands 1.63 m before hair
 TRIS = {'full': dict(body=14000, prop=3000), 'mobile': dict(body=4500, prop=1000)}
 TRIS_V = {'full': dict(body=15300, prop=0, pre=2900), 'mobile': dict(body=5400, prop=0, pre=900)}      # `pre`: what the hands, the face patch and the seam patches add after decimation, so the first attempt starts near the target      # the Vampire carries no prop: the whole budget goes to the body (decals and fangs add a few hundred)
 
@@ -234,7 +234,7 @@ def finger_joints(o, J, k=1.0, glove=None, ext=.03):
     return head, tip, par, info
 
 
-def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, tips=None, fing=None, skirt=None, skirt_leg=.30, skirt_keep2=.30, skirt_wid=.30, arm_block=None, arm_radius=None, fixed=None, write=True, foot_cap=False):
+def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, tips=None, fing=None, skirt=None, skirt_leg=.30, skirt_keep2=.30, skirt_wid=.30, arm_block=None, arm_radius=None, fixed=None, write=True, foot_cap=False, bone_mask=None):
     """proximity weights: each vertex follows the bones whose segment is nearest (inverse-distance^3, 3 strongest bones, normalised) and the weights are smoothed over the mesh edges. Bone heat is not used:
     generator meshes are not manifold, so heat fails or leaves ungrouped vertices.
     arm_clamp: the arm bones (uA / fA / hand, and the finger bones) only influence vertices OUTSIDE the torso: the influence ramps in from |x| = .17 to .23 (the torso half width; at the shoulder the edge moves in to |x| = .12 so the
@@ -276,6 +276,9 @@ def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, 
     if arm_block is not None:
         for i, b in enumerate(names):
             if isarm[i]: W[:, i] *= np.maximum(1 - arm_block, 1e-4)
+    if bone_mask:                                                                            # per-bone vertex multipliers (the werewolf's jaw, ears and tail only claim their own region)
+        for b_, m_ in bone_mask.items():
+            if b_ in names: W[:, names.index(b_)] *= np.maximum(m_, 1e-4)
     if arm_radius:                                                                           # an arm bone only moves what is close to it (a sleeve is ~5 cm thick): the coat skirt flaring beside a raised arm stays out
         for i, b in enumerate(names):
             if ARM_RE.match(b) and not b.startswith('uA'): W[:, i] *= np.maximum(1 - smooth_step((d[:, i] - arm_radius) / .035), 1e-4)
@@ -544,6 +547,8 @@ def add_masks(o, who, col, hipz=None):
     if who == 'violinist': hm = np.maximum(hm, ((co[:, 1] > .035) & (z > hi[2] - .20) & hair).astype(float))      # the bun
     if who == 'vampire':                                                                    # pale skin reads as 'hair' by colour: the front of the face (below the fringe) does not sway
         hz = co[z > head0]; fy = hz[:, 1].min(); hm = hm * (1 - ((co[:, 1] < fy + .05) & (np.abs(co[:, 0]) < .075) & (z < hi[2] - .085) & (z > hi[2] - .24)))
+    if who == 'white_queen_werewolf':                                                       # the mane and shoulder ruff: 0 at the neck axis, rising outward; the snout and the chest front do not sway
+        r_ = np.hypot(co[:, 0], co[:, 1] + .02); hm = smooth_step((z - 1.48) / .12) * smooth_step((2.10 - z) / .10) * smooth_step((r_ - .26) / .22) * smooth_step((co[:, 1] + .20) / .10)
     for name, arr in (('_SKIRT', sk), ('_HAIR', hm)):
         if name in o.data.attributes: o.data.attributes.remove(o.data.attributes[name])
         a = o.data.attributes.new(name, 'FLOAT', 'POINT'); a.data.foreach_set('value', arr.astype(np.float32))
@@ -700,6 +705,106 @@ def export(objects, path, tex=False):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=False, export_skins=True, export_yup=True, export_attributes=True, export_vertex_color='ACTIVE', export_animations=False, export_texcoords=bool(tex), export_image_format='JPEG', export_jpeg_quality=85)
     log('exported', path, round(os.path.getsize(path) / 1024), 'KB')
+
+
+# ------------------------------------------------------------------------------------------------ White Queen: the werewolf (hunched, digitigrade, tail, jaw, ears)
+def ww_core():
+    """joint heads measured on the cleaned, normalised sculpt (2.3 m with the ears): the torso leans forward (-Y), the legs are digitigrade (hip, knee, hock, ball of the foot), the arms hang forward. x = 0 is the body centre."""
+    J = {'hips': (0, .14, 1.02), 'spine': (0, .11, 1.24), 'chest': (0, .06, 1.47), 'neck': (0, -.01, 1.74), 'head': (0, -.04, 1.90), 'jaw': (0, -.06, 1.93),
+         'tail_a': (0, .38, .96), 'tail_b': (-.02, .62, .74), 'tail_c': (.08, .84, .42), 'tail_d': (.28, .97, .22)}
+    for s, sd in (('L', 1), ('R', -1)):
+        J.update({'uA' + s: (sd * .50, .06, 1.56), 'fA' + s: (sd * .72, .00, 1.06), 'hand' + s: (sd * .70, -.14, .72),
+                  'th' + s: (sd * .24, .12, 1.00), 'sh' + s: (sd * .33, -.03, .56), 'hock' + s: (sd * .28, .17, .30), 'ft' + s: (sd * .39, -.12, .07),
+                  'ear' + s + '_a': (sd * .17, .02, 2.10), 'ear' + s + '_b': (sd * .19, .00, 2.20)})
+    return J
+
+
+WW_TIPS = {'head': (0, -.12, 2.22), 'jaw': (0, -.40, 1.82), 'tail_d': (.50, 1.04, .12)}
+for _sd, _s in ((1, 'L'), (-1, 'R')): WW_TIPS.update({'ft' + _s: (_sd * .39, -.30, .03), 'ear' + _s + '_b': (_sd * .20, -.02, 2.30)})
+WW_PARENT = dict(PARENT)
+WW_PARENT.update({'jaw': 'head', 'tail_a': 'hips', 'tail_b': 'tail_a', 'tail_c': 'tail_b', 'tail_d': 'tail_c'})
+for _s in 'LR': WW_PARENT.update({'hock' + _s: 'sh' + _s, 'ft' + _s: 'hock' + _s, 'ear' + _s + '_a': 'head', 'ear' + _s + '_b': 'ear' + _s + '_a'})
+
+
+def ww_fingers(o, J):
+    """finger and thumb bones on the clawed hands. The sculpt's fingers are partly fused (two or three merge into one mass), so these are bones inside a soft mitten: the weights are by proximity, no mesh surgery.
+    Per hand: a row axis across the hand from the lowest (claw) vertices, four fingers spread along it, three bones each from the knuckle line to the claw tip, and a thumb of two bones on the body side."""
+    co = np.array([v.co for v in o.data.vertices]); FJ = {}; FPAR = {}; tips = {}; info = {}
+    for s, sd in (('L', 1), ('R', -1)):
+        W = np.array(J['hand' + s]); m = (co[:, 0] * sd > .56) & (co[:, 2] < W[2] + .03) & (co[:, 2] > .30) & (co[:, 1] < .12) & (co[:, 1] > -.45); h = co[m]
+        zmin = float(h[:, 2].min()); low = h[h[:, 2] < zmin + .07]; cen = low.mean(0)
+        xy = low[:, :2] - low[:, :2].mean(0); u2 = np.linalg.svd(xy, full_matrices=False)[2][0]; u = np.array([u2[0], u2[1], 0.0])
+        if u[0] * sd < 0: u = -u                                                                       # u points outward (away from the body)
+        pr = (low[:, :3] - cen) @ u; lo_, hi_ = float(pr.min()), float(pr.max()); span = max(hi_ - lo_, .04)
+        kz = zmin + .55 * (W[2] - zmin); info[s] = dict(zmin=zmin, cen=cen, u=u, span=span)
+        for i in range(4):
+            off = lo_ + span * (.12 + .76 * i / 3.0); tip = np.array([cen[0] + u[0] * off, cen[1] + u[1] * off, zmin + .01])
+            root = np.array([W[0] * .0 + cen[0] + u[0] * off * .8, cen[1] + .4 * (W[1] - cen[1]) + u[1] * off * .8, kz])
+            pts = [root + (tip - root) * f for f in (0, 1 / 3., 2 / 3.)]
+            for k, p in zip('abc', pts): FJ['fg%s%d_%s' % (s, i, k)] = tuple(p)
+            tips['fg%s%d_c' % (s, i)] = tuple(tip)
+            FPAR['fg%s%d_a' % (s, i)] = 'hand' + s; FPAR['fg%s%d_b' % (s, i)] = 'fg%s%d_a' % (s, i); FPAR['fg%s%d_c' % (s, i)] = 'fg%s%d_b' % (s, i)
+        off = lo_ - .03; troot = np.array([cen[0] + u[0] * off, cen[1] + u[1] * off - .02, W[2] - .07]); ttip = np.array([cen[0] + u[0] * (off - .015), cen[1] + u[1] * (off - .015) - .05, zmin + .10])
+        FJ['thumb%s_a' % s] = tuple(troot); FJ['thumb%s_b' % s] = tuple(troot + (ttip - troot) * .5); tips['thumb%s_b' % s] = tuple(ttip)
+        FPAR['thumb%s_a' % s] = 'hand' + s; FPAR['thumb%s_b' % s] = 'thumb%s_a' % s
+    return FJ, FPAR, tips, info
+
+
+def ww_masks(o, J):
+    """per-bone vertex multipliers for skin(): the jaw owns the lower jaw / tongue / chin only, the ears the ear blades only, the tail bones the tail only (nothing leaks into the neck, the mane or the hips)"""
+    co = np.array([v.co for v in o.data.vertices]); x, y, z = co[:, 0], co[:, 1], co[:, 2]; M = {}
+    M['jaw'] = smooth_step((2.00 - z) / .05) * smooth_step((-y - .02) / .06) * (z > 1.66)
+    for s, sd in (('L', 1), ('R', -1)):
+        em = smooth_step((z - 2.02) / .04) * smooth_step((x * sd - .06) / .05); M['ear' + s + '_a'] = em; M['ear' + s + '_b'] = em
+    for b, y0 in (('tail_a', .30), ('tail_b', .38), ('tail_c', .38), ('tail_d', .50)): M[b] = smooth_step((y - y0) / .08)
+    # arm vs thigh vs flank: the hands hang right beside the thighs and the arms lie against the ribs, so by proximity a vertex there takes both an arm and a leg / chest weight and the skin webs when an arm is raised.
+    # The thigh reaches |x| .49 at the knee and .55 at the hip; the hand lives outside .50; above the elbow the arm bones only own what is outside the ribs.
+    ax = np.abs(x); t_arm = .50 + (.40 - .50) * smooth_step((z - .85) / .25); mA = smooth_step((ax - t_arm) / .05); t_leg = .50 + .07 * smooth_step((z - .65) / .15); mL = 1 - smooth_step((ax - t_leg) / .04) * smooth_step((.95 - z) / .08) * smooth_step((z - .28) / .05)
+    for s_ in 'LR':
+        for b in ('uA', 'fA', 'hand'): M[b + s_] = mA
+        for i in range(4):
+            for k in 'abc': M['fg%s%d_%s' % (s_, i, k)] = mA
+        M['thumb%s_a' % s_] = mA; M['thumb%s_b' % s_] = mA
+        for b in ('th', 'sh', 'hock', 'ft'): M[b + s_] = mL
+    return M
+
+
+def ww_eyes(body, ao):
+    """small emissive amber slit eyes (decals skinned to the head), snapped onto the face by a ray"""
+    amber = flat_mat('eye_amber', '#ffaa1d', .25, '#ffaa1d', 2.2); out = []
+    for sd in (1, -1):
+        loc, nrm = surface_hit(body, (sd * .108, -.9, 2.0))
+        if loc is None: continue
+        nrm = Vector((nrm.x * .4, -abs(nrm.y), nrm.z * .4)).normalized(); out.append(disc('eye_amber' + ('L' if sd > 0 else 'R'), loc, nrm, .020, amber, sx=1.5, sz=.55, lift=.004))
+    for o in out: bind_to_head(o, ao)
+    return out
+
+
+def ww_anchors(body, ao, info, J):
+    """head_bite (mouth centre between the fangs), hand_grabL / R (palm centre), rip_L / rip_R (base of the palm where the claws close on a wrist), drool (front of the lower jaw), mouth_dir (forward at the snout)"""
+    ex = []
+    for s in 'LR':
+        c = info[s]['cen']; W = np.array(J['hand' + s]); palm = (W + np.array([c[0], c[1], info[s]['zmin'] + .30])) * .5
+        ex.append(empty('hand_grab' + s, tuple(palm), ao, 'hand' + s, True)); ex.append(empty('rip_' + s, tuple(W + np.array([0, -.02, -.04])), ao, 'hand' + s, True))
+    ex += [empty('head_bite', (0, -.34, 1.95), ao, 'jaw', True), empty('drool', (0, -.38, 1.80), ao, 'jaw', True), empty('mouth_dir', (0, -.62, 1.98), ao, 'head', True)]
+    return ex
+
+
+def run_ww(sizes=('full', 'mobile')):
+    who = 'white_queen_werewolf'; cfg = CFG[who]
+    for o in list(objs()): objs().remove(o, do_unlink=True)
+    body0 = import_raw('white_queen_werewolf', who + '_hi'); keep_islands(body0, .02, True); normalise(body0, BODY_H[who]); res = {}
+    J = ww_core(); FJ, FPAR, ftips, info = ww_fingers(body0, J); Jq = dict(J); Jq.update(FJ); parent = dict(WW_PARENT); parent.update(FPAR); tips = dict(WW_TIPS); tips.update(ftips)
+    for q in sizes:
+        t = cfg['tris'][q]; body = body0.copy(); body.data = body0.data.copy(); body.name = who + '_' + q; bpy.context.scene.collection.objects.link(body); bpy.context.view_layer.update()
+        n = decimate(body, t['body']); smooth_shade(body); col, feat = project_colours(body, cfg['crop'], feat_rows=.16); add_masks(body, who, col, J['hips'][2])
+        ao = build_armature(Jq, 'L5rig_' + q, parent, tips); M, names = skin(body, ao, Jq, False, None, parent=parent, tips=tips, fing=None, bone_mask=ww_masks(body, J), write=False)
+        co_, F_, col_, att_ = mesh_arrays(body); co_, F_, col_, att_, M, flat = split_seam(co_, F_, col_, att_, M, names, z0=1.50, h=.10); set_mesh(body, co_, F_, col_, att_, flat); write_skin(body, ao, names, M)   # the hands rest against the thighs and the arms against the ribs: cut the arm class from the body class
+        exp = [ao, body] + ww_eyes(body, ao) + ww_anchors(body, ao, info, J)
+        if cfg.get('tex') and TEXON: cut_wqw_views(); bake_tex(who, q, body, 2048 if q == 'full' else 1024)
+        export(exp, os.path.join(OUT, who + '_' + q + TEXSUF + '.glb'), tex=bool(cfg.get('tex') and TEXON)); res[q] = n
+        for e in exp: objs().remove(e, do_unlink=True)
+    return res
 
 
 # ------------------------------------------------------------------------------------------------ driver
@@ -1368,12 +1473,17 @@ def cut_wqh_views():
     for nm, box in (('front', (34, 296, 258, 928)), ('side', (268, 296, 408, 928)), ('back', (418, 296, 634, 928))): cut_sheet('white_queen_human_turnaround.png', box, 'wqh_%s.png' % nm)
 
 
+def cut_wqw_views():
+    """the werewolf turnaround sheet (864 x 1152: front and left profile on top, back and 3/4 below): front, side (faces left) and back, one per file"""
+    for nm, box in (('front', (50, 60, 420, 552)), ('side', (440, 60, 830, 552)), ('back', (50, 606, 420, 1100))): cut_sheet('white_queen_werewolf_turnaround.png', box, 'wqw_%s.png' % nm)
+
+
 TEX = {'violinist': dict(views=dict(front='violinist_front.png', side='violinist_side.png', back='violinist_back.png'), side_front='left', head=.24, share=.38, layers=[dict(file='violinist_front.png', kind='front'), dict(file='violinist_back.png', kind='back'), dict(file='violinist_side.png', kind='side'),
         dict(file='violinist_nf.png', kind='front', cols=(0, 1), y0=42, y1=1117, xc=435.0, gain=2.2, zone=zone_vface, noforce=True, lm=dict(px=(430.0, 131.0, 45.0), x=.038, z=1.54))]), 'guitarist': dict(views=dict(front='guitarist_front.png', side='guitarist_side.png', back='guitarist_back.png'), side_front='left', head=.24, share=.38, stubble=dict(cheek=(.035, .068, 1.405, 1.470), mouth=(1.418, 1.462), mw=.046, jaw=(1.388, 1.432), hair=dict(z0=1.375, lm=.70, k=.33, rgb=(.80, .82, .85))), layers=[dict(file='guitarist_front.png', kind='front', lm=dict(color='red', rows=(40, 105), cols=(200, 340), x=.0319, z=1.4981)), dict(file='guitarist_back.png', kind='back'), dict(file='guitarist_side.png', kind='side', mir=.6),
         dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=1.5, zone=zone_new_front, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981), noforce=True),
         dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=3.2, force=.8, zone=zone_gface, noforce=True, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981)),
         dict(file='guitarist_nb.png', kind='back', cols=(0, 1), y0=67, y1=1116, xc=434.5, gain=1.5, zone=zone_new_back),
-        dict(file='guitarist_ns.png', kind='side', cols=(0, 1), y0=69, y1=1115, xc=404.0, yc=-.105, gain=1.5, zone=zone_new_side, mir=.6, lm=dict(color='red', rows=(120, 200), cols=(380, 440), x=.0319, z=1.4981))]), 'white_queen_human': dict(views=dict(front='wqh_front.png', side='wqh_side.png', back='wqh_back.png'), side_front='left', head=.24, share=.38, beard=(1.502, 1.590, .082, (.80, .79, .78), .7, (1.545, .005)), layers=[dict(file='wqh_front.png', kind='front', lm=dict(px=(281.1, 76.3, 24.2), x=.037, z=1.627)), dict(file='wqh_back.png', kind='back'), dict(file='wqh_side.png', kind='side')]), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10), keep=(1.452, 1.705, .086, .12))}
+        dict(file='guitarist_ns.png', kind='side', cols=(0, 1), y0=69, y1=1115, xc=404.0, yc=-.105, gain=1.5, zone=zone_new_side, mir=.6, lm=dict(color='red', rows=(120, 200), cols=(380, 440), x=.0319, z=1.4981))]), 'white_queen_werewolf': dict(views=dict(front='wqw_front.png', side='wqw_side.png', back='wqw_back.png'), side_front='left', head=.50, share=.38, layers=[dict(file='wqw_front.png', kind='front', lm=dict(px=(274.5, 84.0, 45.0), x=.108, z=2.0)), dict(file='wqw_back.png', kind='back'), dict(file='wqw_side.png', kind='side', gain=.45)]), 'white_queen_human': dict(views=dict(front='wqh_front.png', side='wqh_side.png', back='wqh_back.png'), side_front='left', head=.24, share=.38, beard=(1.502, 1.590, .082, (.80, .79, .78), .7, (1.545, .005)), layers=[dict(file='wqh_front.png', kind='front', lm=dict(px=(281.1, 76.3, 24.2), x=.037, z=1.627)), dict(file='wqh_back.png', kind='back'), dict(file='wqh_side.png', kind='side')]), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10), keep=(1.452, 1.705, .086, .12))}
 
 
 def _dil(a, k):   # grey dilation / erosion by 3x3 rolls (k = +1 max, -1 min)
@@ -1612,6 +1722,7 @@ def vampire_warp(view, P, px, py, sc, sh):
 TEXWARP['vampire'] = vampire_warp
 CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, tris=TRIS_VI, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)], tex=True),
        'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), tris=TRIS_GI, props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')], tex=True),
+       'white_queen_werewolf': dict(raw='white_queen_werewolf', crop='white_queen_werewolf_front.png', tex=True, tris={'full': dict(body=16300, prop=0), 'mobile': dict(body=5200, prop=0)}),
        'white_queen_human': dict(raw='white_queen_human', crop='white_queen_human_front.png', arm_clamp=True, leg_ramp=None, props=[], tex=True, tris={'full': dict(body=16200, prop=0), 'mobile': dict(body=5100, prop=0)}),
        'vampire': dict(raw='vampire', crop='vampire_front.png', arm_clamp=True, leg_ramp=None, props=[], fingers=True, tris=TRIS_V, feat_rows=.125, tex=True)}
 # anchor tables = play/js/l5_rigs.js (three x, y, z) -> Blender (x, -z, y)
@@ -1627,6 +1738,7 @@ def clean_character(who, o):                                                    
 
 
 def run(who, sizes=('full', 'mobile')):
+    if who == 'white_queen_werewolf': return run_ww(sizes)
     cfg = CFG[who]; k = BODY_H[who] / 1.66
     for o in list(objs()): objs().remove(o, do_unlink=True)
     body0 = import_raw(cfg['raw'], who + '_hi'); normalise(body0, BODY_H[who]); clean_character(who, body0)
