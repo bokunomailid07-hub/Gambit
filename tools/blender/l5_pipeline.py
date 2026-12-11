@@ -634,10 +634,10 @@ def face_decals(who, body, ao, feat):
             if loc is None: continue
             nrm = Vector((nrm.x * .4, -abs(nrm.y), nrm.z * .4)).normalized()
             lr, ll = (.0085, .0100) if who == 'vampire' else (.0048, .0066) if who == 'guitarist' else (.0030, .0046)       # the Vampire's shades stand off the brow / cheek so the curved face never swallows part of a lens
-            rr_, lz_ = (.0238, .0200) if who == 'guitarist' else (.0305, .0255)                   # the Guitarist's lenses are about 4 cm
+            rr_, lz_ = (.0198, .0166) if who == 'guitarist' else (.0305, .0255)                   # the Guitarist's lenses are about 3.3 cm
             out.append(disc('shade_rim' + ('L' if sd > 0 else 'R'), loc, nrm, rr_, rim, lift=lr)); out.append(disc('shade_lens' + ('L' if sd > 0 else 'R'), loc, nrm, lz_, lens, lift=ll))
         loc, nrm = surface_hit(body, (0, -.5, zc + .006))
-        if loc is not None: out.append(disc('shade_bridge', loc, Vector((0, -1, 0)), .0085 if who != 'guitarist' else .0068, rim, sx=1.6, sz=.28, lift=.0090 if who == 'vampire' else .0062 if who == 'guitarist' else .0040))
+        if loc is not None: out.append(disc('shade_bridge', loc, Vector((0, -1, 0)), .0085 if who != 'guitarist' else .0074, rim, sx=1.6, sz=.36 if who == 'guitarist' else .28, lift=.0090 if who == 'vampire' else .0062 if who == 'guitarist' else .0040))
     else:
         white = flat_mat('eye_white', '#e9e7df', .4); iris = flat_mat('eye_emerald', '#1fa85a', .2, '#1fa85a', .9)
         for sd in (1, -1):
@@ -1363,7 +1363,7 @@ def cut_guitarist_views():
 
 
 TEX = {'violinist': dict(views=dict(front='violinist_front.png', side='violinist_side.png', back='violinist_back.png'), side_front='left', head=.24, share=.38, layers=[dict(file='violinist_front.png', kind='front'), dict(file='violinist_back.png', kind='back'), dict(file='violinist_side.png', kind='side'),
-        dict(file='violinist_nf.png', kind='front', cols=(0, 1), y0=42, y1=1117, xc=435.0, gain=2.2, zone=zone_vface, noforce=True, lm=dict(px=(430.0, 131.0, 45.0), x=.038, z=1.54))]), 'guitarist': dict(views=dict(front='guitarist_front.png', side='guitarist_side.png', back='guitarist_back.png'), side_front='left', head=.24, share=.38, layers=[dict(file='guitarist_front.png', kind='front', lm=dict(color='red', rows=(40, 105), cols=(200, 340), x=.0319, z=1.4981)), dict(file='guitarist_back.png', kind='back'), dict(file='guitarist_side.png', kind='side', mir=.6),
+        dict(file='violinist_nf.png', kind='front', cols=(0, 1), y0=42, y1=1117, xc=435.0, gain=2.2, zone=zone_vface, noforce=True, lm=dict(px=(430.0, 131.0, 45.0), x=.038, z=1.54))]), 'guitarist': dict(views=dict(front='guitarist_front.png', side='guitarist_side.png', back='guitarist_back.png'), side_front='left', head=.24, share=.38, stubble=dict(cheek=(.035, .068, 1.405, 1.470), mouth=(1.418, 1.462), mw=.046, jaw=(1.388, 1.432), hair=dict(z0=1.375, lm=.70, k=.33, rgb=(.80, .82, .85))), layers=[dict(file='guitarist_front.png', kind='front', lm=dict(color='red', rows=(40, 105), cols=(200, 340), x=.0319, z=1.4981)), dict(file='guitarist_back.png', kind='back'), dict(file='guitarist_side.png', kind='side', mir=.6),
         dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=1.5, zone=zone_new_front, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981), noforce=True),
         dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=3.2, force=.8, zone=zone_gface, noforce=True, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981)),
         dict(file='guitarist_nb.png', kind='back', cols=(0, 1), y0=67, y1=1116, xc=434.5, gain=1.5, zone=zone_new_back),
@@ -1469,6 +1469,27 @@ def find_lm(im, color, rows, cols):
     return float(.5 * (xs_[Lm].mean() + xs_[~Lm].mean())), float(ys_.mean()), float(xs_[~Lm].mean() - xs_[Lm].mean())
 
 
+def clean_mouth(P, N, out, sb):
+    """the drawn mouth / stubble strokes turn into muddy brown blotches on the sculpt's lips: inside the mouth zone the colour goes back to the skin tone (median of the cheeks), a thin darker line is kept at the mouth line (the darkest row of the zone), and a fine, sparse stubble is added along the jaw and chin"""
+    x, z = P[:, 0], P[:, 2]; fr = (N[:, 1] < -.15); lum = out.mean(1)
+    sk = fr & (np.abs(x) > sb['cheek'][0]) & (np.abs(x) < sb['cheek'][1]) & (z > sb['cheek'][2]) & (z < sb['cheek'][3]) & (lum > .42) & (out[:, 0] - out[:, 2] > .10) & (out.max(1) - out.min(1) > .12); skin = np.median(out[sk], 0) if sk.sum() > 50 else np.array([.74, .60, .52], np.float32)
+    zm0, zm1 = sb['mouth']; mz = fr & (np.abs(x) < sb['mw']) & (z > zm0) & (z < zm1)
+    bins = np.arange(zm0, zm1, .002); ml = [lum[mz & (z >= b) & (z < b + .002)].mean() if (mz & (z >= b) & (z < b + .002)).sum() > 20 else 9 for b in bins]; zline = bins[int(np.argmin(ml))] + .001
+    wz = smooth_step((sb['mw'] - np.abs(x)) / .012) * smooth_step((z - zm0) / .016) * smooth_step((zm1 - z) / .008) * fr
+    line = np.exp(-((z - zline) / .0022) ** 2) * smooth_step((.022 - np.abs(x)) / .008)
+    tgt = skin[None, :] * (1 - .62 * line)[:, None]; out = out * (1 - .85 * wz)[:, None] + tgt * (.85 * wz)[:, None]
+    jz0, jz1 = sb['jaw']; zj = fr & (np.abs(x) < .072) & (z > jz0 - .004) & (z < jz1 + .004); wj = smooth_step((.072 - np.abs(x)) / .015) * smooth_step((z - jz0) / .006) * smooth_step((jz1 - z) / .006) * fr
+    wj = wj * (1 - wz)
+    cx = np.floor(x * 2600).astype(np.int64); cz = np.floor(z * 2600).astype(np.int64); h = np.sin(cx * 127.1 + cz * 311.7) * 43758.5453; h = h - np.floor(h); sp = np.clip((h - .50) / .30, 0, 1)
+    out = out * (1 - (.40 * sp * wj))[:, None] + np.array([.30, .27, .26], np.float32)[None, :] * (.40 * sp * wj)[:, None]
+    if sb.get('hair'):                                                                                    # silver hair: the drawing's light / dark strands become horizontal streaks when stretched over the sculpt's hair shell, so on grey, low-saturation head texels the contrast is cut to a third and the tone goes to the silver of the sheet
+        hz = sb['hair']; hr = (z > hz['z0']) & ((out.max(1) - out.min(1)) < .115) & (lum > .28); Lm = hz['lm']; Ln = Lm + hz['k'] * (lum - Lm); silver = np.array(hz['rgb'], np.float32)
+        tgt = silver[None, :] * (Ln / max(float(silver.mean()), 1e-3))[:, None]; wh = hr * (1 - smooth_step((np.abs(x) - 0.0) / 1.0) * 0)
+        wface = smooth_step((.07 - np.abs(x)) / .01) * smooth_step((z - 1.40) / .01) * smooth_step((1.60 - z) / .02) * fr; wh = hr.astype(np.float32) * (1 - wface)
+        out = out * (1 - .85 * wh)[:, None] + np.clip(tgt, 0, 1) * (.85 * wh)[:, None]
+    return out.astype(np.float32)
+
+
 def bake_tex(who, q, body, S, extra_warp=None):
     """Project the sheet views onto the unwrapped body (front / side / back, weighted by how squarely a texel faces each camera, occlusion-tested with a BVH), blend over the vertex-colour rasterisation (what no view sees keeps its painted colour),
     pad the islands, and attach the result to the body as a plain Principled BSDF image material. Returns the image."""
@@ -1497,7 +1518,7 @@ def bake_tex(who, q, body, S, extra_warp=None):
         w = np.clip((cosv - thr) / (1 - thr), 0, 1) ** 1.2
         if L.get('zone'):
             zv = L['zone'](P, N); w = w * zv
-            if L.get('force'): w = np.maximum(w, L['force'] * zv * (cosv > -.3))                              # a face zone where the drawing wins even on surfaces that tilt away from the camera (the top of the head, the fringe)                                                         # where the drawing is usable (a guitar held in front of the body, a bent arm: not usable for the straight-armed mesh)
+            if L.get('force'): w = np.maximum(w, L['force'] * zv * ((cosv > .22) | (N[:, 2] > .55)))                              # a face zone where the drawing wins even on surfaces that tilt away from the camera (the top of the head, the fringe)                                                         # where the drawing is usable (a guitar held in front of the body, a bent arm: not usable for the straight-armed mesh)
         if view == 'side' and L.get('mir') is not None: w = w * np.where(N[:, 0] * (1.0 if cfg['side_front'] == 'left' else -1.0) > 0, 1.0, L['mir'])      # the drawing shows one flank: the other one gets it mirrored, at a lower weight
         w = w * L.get('gain', 1.0)
         if view == 'front' and cfg.get('force') and not L.get('noforce'):                                  # the under-chin / neck zone faces down: the drawn neck colour is taken whatever the angle (the sculpt's collar rises higher than the drawn one)
@@ -1518,6 +1539,8 @@ def bake_tex(who, q, body, S, extra_warp=None):
         z_ = smooth_step((fc['xm'] - np.abs(P[:, 0])) / .02) * smooth_step((P[:, 2] - (fc['lens_z'] - fc['below'])) / .02) * smooth_step(((fc['lens_z'] + fc['above']) - P[:, 2]) / .02) * np.clip((cosf - .35) / .4, 0, 1)
         out = out * (1 - fc['mix'] * z_)[:, None] + sample(dict(im=fs, W=fs.shape[1], H=fs.shape[0]), fpx, fpy) * (fc['mix'] * z_)[:, None]; log('face layer: lens sep px', round(sep, 1), 'scale mm/px', round(s_ * 1000, 2), 'texels', int((z_ > .05).sum()))
     # lighten the sheet's drawn shadows a little (the game applies its own toon shading)
+    if cfg.get('stubble'):
+        out = clean_mouth(P, N, out, cfg['stubble'])
     out = np.clip(out ** .92 * 1.02 + .012, 0, 1)
     atlas = np.zeros((S, S, 3), np.float32); atlas[idx] = out; m = mask.copy()
     for _ in range(int(margin * S) + 6):                                                                  # pad every island so bilinear filtering and mips never pull in empty texels

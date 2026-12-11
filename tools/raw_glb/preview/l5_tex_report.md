@@ -126,6 +126,14 @@ The face took most of its colour from the old 35 px head crop, which gave brown 
 - **Files:** Full 1,610 KB (was 1,609), Mobile 660 KB (was 660); triangles unchanged. Sheets: `l5_guitarist_tex_full.png`, `_mobile.png` (new front drawing, four body views, guitar, face close-ups; the play-pose row is not redrawn, only the face colouring changed).
 - **Not fixed:** the side hair shows horizontal stretch streaks where the front projection is forced onto surfaces that face sideways; stubble reads as brown blotches around the mouth; the Mobile face is smeary; the face is still narrower than the drawing.
 
+## Guitarist cleanup: side hair, stubble, shades (replaces `guitarist_full.glb` / `guitarist_mobile.glb` again)
+
+- **Side hair:** the forced face layer is now limited to surfaces that face the camera or point up (`(cos > .22) | (N.z > .55)`), so it no longer smears the front drawing over the temples. On top of that, grey low-saturation head texels (hair) get their light / dark contrast cut to a third and the tone pulled to the sheet's silver (`clean_mouth`, `hair=dict(...)` in `TEX['guitarist']['stubble']`). Faint horizontal streaks remain at the top of the head and on the temples in the 3/4 view.
+- **Stubble:** inside the mouth zone the colour goes back to the cheek skin tone (picked by colour so hair texels never count), a thin darker line is kept at the darkest row of the zone, and a fine sparse stubble (hash noise, 3-texel cells) is added along the jaw and chin. The mouth line is faint, and the stubble only shows in close-ups.
+- **Shades:** lens radius 1.66 cm (was 2.0), rim 1.98 cm (was 2.38), i.e. a 3.3 cm lens; the bridge is slightly thicker so it does not look like a hair-thin bar. This is in the pipeline's decal code (`face_decals`), not in `l5_rigs.js`: the rig has no shades.
+- **Files:** Full 1,605 KB, Mobile 656 KB (both within budget); triangles unchanged. Sheets: `l5_guitarist_tex_full.png`, `_mobile.png`.
+- **Strap and guitar in the play pose:** the guitar sits in the hands on both tiers; the strap ribbon (dark on a dark jacket in the headless preview, which also renders darker than Blender) is not clearly visible there, so I could not judge it.
+
 ## Faces
 
 - **Guitarist:** see the Guitarist face fix above (the larger new front drawing as a forced face layer).
