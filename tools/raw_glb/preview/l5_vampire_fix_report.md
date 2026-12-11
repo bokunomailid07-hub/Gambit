@@ -28,9 +28,29 @@ Hands: Full about 280 triangles per hand (6-sided tubes), Mobile about 136 per h
 
 ## What could not be fixed / known issues
 
-- **Pose B hem.** The coat's hem is weighted about 30 % to the legs (as the brief asks) and the deep step stretches it. Raising the hips share at the hem would fix it; I did not change the specified weight.
+- **Pose B hem.** Fixed in a follow-up, see the section at the end.
 - **Flank patch.** Closing the flank under the arm gives a flat triangulated panel. It is visible as a faceted panel in close 3/4 and side views while the arm is forward, with a few thin spikes along its border near the armpit (Full is worse than Mobile). Not a hole, but not pretty either.
 - **No true "inner sleeve" geometry.** The brief asked for a real loop cut with an inner sleeve and inner coat surface. What is built is a topological split plus one flat patch per side, not a modelled armpit. 4 border edges (Full) and 2 (Mobile) stay open along a pinched loop.
 - **Fingers are straight tubes** (6 / 4 sides) with a cone claw; no knuckle bulges, and the Mobile hands are very low poly.
 - **Flank grey sheen** (mottled grey on the coat's side) comes from the existing projected vertex colours. They were not to be changed, so it stays.
 - **The retarget loader in `l5_rigs.js` was not changed**: bone and anchor names are the same, and it still loads these files. The kill choreography was not re-tuned for the new hands.
+
+## Follow-up: Pose B hem
+
+Measured as the stretch of coat-skirt edges (`_SKIRT` > .3 on both ends) from rest to Pose B, on the re-imported `.glb`:
+
+| | before | after |
+|---|---|---|
+| Full, worst edge | 10.8x (19 edges over 3x) | 2.3x (none over 3x, 3 over 2x) |
+| Mobile, worst edge | 2.6x | 1.7x (none over 2x) |
+
+Poses A, C and rest are unchanged (1.0x). Triangle counts are unchanged, and no bone, anchor, mask, colour or height changed.
+
+Cause: the hem panel spans both legs, but by proximity each hem vertex followed one leg, and neighbours at the middle picked different legs and different bone types (thigh, shin, foot), so the hem tore when the legs split. glTF also keeps only 4 influences, which dropped one side at the middle.
+
+Fix (`skin()` in `l5_pipeline.py`, new args `skirt_keep2`, `skirt_wid`):
+- On the skirt, the leg share is split between the two legs by a smooth function of x (left at x > 0, over 30 cm), so the panel follows the pair of legs.
+- Shin and foot weight folds into the thigh there, so a vertex needs only hips + the two thighs.
+- The hem keeps 30 % of the already reduced leg share (about 9 % of the vertex), down from the 30 % the brief asked for. I changed this deliberately: keeping 30 % still tore the hem. The `_SKIRT` mask itself is unchanged.
+
+Render: `l5_vampire_fix_poseB_hem.png` (top Full, bottom Mobile; front, side, 3/4). In the side view the hem is still blocky and faceted at the front of the step. That is the sculpt's flat-shaded folds stretched by a deep thigh/shin split, not tearing, but it does not look clean.
