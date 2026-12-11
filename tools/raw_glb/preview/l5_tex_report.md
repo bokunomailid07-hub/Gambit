@@ -123,7 +123,7 @@ The figure crops from the old turnaround have a head about 35 px wide, which gav
 
 The face took most of its colour from the old 35 px head crop, which gave brown blotches and grey squares on the forehead and hair. A second pass of the larger new front drawing (`guitarist_nf.png`, lens separation 45 px) is added as a face layer (`zone_gface`: |x| < .118, z 1.37 - 1.70, weight 3.2, `force` .8 so the drawing also wins on the fringe and the top of the head, which tilt away from the camera), aligned to the lens decals as before. The drawn cigarette is painted out of `guitarist_nf.png` (`prep_view(..., bright=[...])`: only its white / orange pixels are inpainted) because the cigarette is its own mesh.
 - **Result:** the forehead, hairline and shade area are clean; the fringe and top of the head are smooth silver. Mouth line and stubble show.
-- **Files:** Full 1,572 KB (was 1,609), Mobile 645 KB (was 660); triangles unchanged. Sheets: `l5_guitarist_tex_full.png`, `_mobile.png` (new front drawing, four body views, guitar, face close-ups; the play-pose row is not redrawn, only the face colouring changed).
+- **Files:** Full 1,610 KB (was 1,609), Mobile 660 KB (was 660); triangles unchanged. Sheets: `l5_guitarist_tex_full.png`, `_mobile.png` (new front drawing, four body views, guitar, face close-ups; the play-pose row is not redrawn, only the face colouring changed).
 - **Not fixed:** the side hair shows horizontal stretch streaks where the front projection is forced onto surfaces that face sideways; stubble reads as brown blotches around the mouth; the Mobile face is smeary; the face is still narrower than the drawing.
 
 ## Faces
