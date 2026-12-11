@@ -302,27 +302,46 @@
     const gm = new T.MeshStandardMaterial({ map: canvasTex(1024, (x, S) => { const q = rng(23); x.fillStyle = '#06080b'; x.fillRect(0, 0, S, S);
         for (let i = 0; i <= 8; i++) { const p = (i + .05) / 8.1 * S; for (let k = 0; k < 90; k++) { const t = q() * S, w = 1 + q() * 5, green = q() < .6; x.fillStyle = green ? `rgba(${28 + q() * 20 | 0},${52 + q() * 34 | 0},${30 + q() * 16 | 0},${.35 + q() * .4})` : `rgba(120,135,120,${.12 + q() * .14})`; x.fillRect(p - w / 2 + (q() - .5) * 4, t, w, 2 + q() * 9); x.fillRect(t, p - w / 2 + (q() - .5) * 4, 2 + q() * 9, w); } } }, { srgb: true }), roughness: .92, metalness: 0 });
     const grout = new T.Mesh(new T.BoxGeometry(8.1, .1, 8.1), gm); grout.position.y = -.075; grout.receiveShadow = true; grout.userData.noMerge = true; g.add(grout);
-    // 3. the runic border: 0.55 m of inlaid slate between the grid and the plinth, the runes faintly alive
+    // 3. the inner border: slate with a tarnished silver and iron inlay and the file / rank letters (A-H, 1-8) engraved into it; the runes run round the plinth top outside it
+    const slate = new T.MeshStandardMaterial({ map: stoneTex(17, '#2b323d'), roughness: .55, metalness: .06, color: '#8d99ab', envMapIntensity: .6 });
+    [[0, -4.275, 9.1, .55, 0], [0, 4.275, 9.1, .55, 0], [-4.275, 0, .55, 8, 0], [4.275, 0, .55, 8, 0]].forEach(([x, z, w, d]) => { const m = new T.Mesh(new T.BoxGeometry(w, .1, d), slate); m.position.set(x, -.03, z); m.receiveShadow = true; m.userData.noMerge = true; g.add(m); });
+    const inl = [], sil = '#a3adbb', irn = '#1a1f27';   // inlay lines: silver on the grid side, iron on the outer rim, a silver dot at every file / rank
+    [[0, -4.04, 8.1, .028, sil], [0, 4.04, 8.1, .028, sil], [-4.04, 0, .028, 8.1, sil], [4.04, 0, .028, 8.1, sil], [0, -4.52, 9.1, .05, irn], [0, 4.52, 9.1, .05, irn], [-4.52, 0, .05, 9.0, irn], [4.52, 0, .05, 9.0, irn]].forEach(([x, z, w, d, c]) => inl.push(part(new T.BoxGeometry(w, .016, d), c, M(x, .026, z))));
+    const inlay = new T.Mesh(merge(inl), new T.MeshStandardMaterial({ vertexColors: true, roughness: .38, metalness: .85, envMapIntensity: 1.2 })); inlay.userData.noMerge = true; g.add(inlay);
+    const lt = canvasTex(1024, (x, S) => { x.clearRect(0, 0, S, S); x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = 'bold 150px Georgia, "Times New Roman", serif'; const ch = 'ABCDEFGH12345678';
+        for (let i = 0; i < 16; i++) { const cx = (i % 4) * 256 + 128, cy = (i / 4 | 0) * 256 + 128; x.lineWidth = 12; x.strokeStyle = 'rgba(10,13,18,.9)'; x.strokeText(ch[i], cx, cy); x.fillStyle = '#b4bfce'; x.fillText(ch[i], cx, cy); x.fillStyle = 'rgba(255,255,255,.35)'; x.fillText(ch[i], cx - 3, cy - 3); } }, { srgb: true });
+    const lq = [], lp = [], lu = []; const addQ = (cx, cz, i) => { const u0 = (i % 4) / 4, v0 = 1 - ((i / 4 | 0) + 1) / 4, h = .17; lp.push(cx - h, .027, cz + h, cx + h, .027, cz + h, cx + h, .027, cz - h, cx - h, .027, cz + h, cx + h, .027, cz - h, cx - h, .027, cz - h); lu.push(u0, v0, u0 + .25, v0, u0 + .25, v0 + .25, u0, v0, u0 + .25, v0 + .25, u0, v0 + .25); };
+    for (let k = 0; k < 8; k++) { const c = k - 3.5; addQ(c, 4.295, k); addQ(c, -4.295, k); addQ(-4.295, 3.5 - k, 8 + k); addQ(4.295, 3.5 - k, 8 + k); }   // files along the long edges, ranks 1-8 (White's rank 1 at +z) down the short ones
+    const lg = new T.BufferGeometry(); lg.setAttribute('position', new T.Float32BufferAttribute(lp, 3)); lg.setAttribute('uv', new T.Float32BufferAttribute(lu, 2)); lg.computeVertexNormals();
+    const letters = new T.Mesh(lg, new T.MeshStandardMaterial({ map: lt, transparent: true, alphaTest: .35, roughness: .4, metalness: .6, emissive: new T.Color('#7fa6d8'), emissiveMap: lt, emissiveIntensity: .12, envMapIntensity: 1, side: T.DoubleSide })); letters.userData.noMerge = true; g.add(letters);
     const bandMat = (len) => { const mp = runeTex(false), em = runeTex(true); [mp, em].forEach(t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(len / 4, 1); }); return new T.MeshStandardMaterial({ map: mp, emissiveMap: em, emissive: new T.Color('#5f9bff'), emissiveIntensity: .35, roughness: .42, metalness: .08, envMapIntensity: .6 }); };
-    const bl = bandMat(9.1), bs = bandMat(8.0); E.runes = [bl, bs];
-    [[0, -4.275, 9.1, .55, bl, 0], [0, 4.275, 9.1, .55, bl, 0], [-4.275, 0, 8, .55, bs, Math.PI / 2], [4.275, 0, 8, .55, bs, Math.PI / 2]].forEach(([x, z, w, d, mat, ry]) => {
-      const m = new T.Mesh(new T.BoxGeometry(w, .1, d), mat); m.position.set(x, -.03, z); m.rotation.y = ry; if (ry) m.scale.set(1, 1, 1); m.receiveShadow = true; m.userData.noMerge = true; g.add(m); });
+    const bl = bandMat(10.2), bs = bandMat(9.1); E.runes = [bl, bs];
+    [[0, -4.825, 10.2, .55, bl, 0], [0, 4.825, 10.2, .55, bl, 0], [-4.825, 0, 9.1, .55, bs, Math.PI / 2], [4.825, 0, 9.1, .55, bs, Math.PI / 2]].forEach(([x, z, w, d, mat, ry]) => {
+      const m = new T.Mesh(new T.BoxGeometry(w, .03, d), mat); m.position.set(x, -.07 + .005, z); m.rotation.y = ry; m.receiveShadow = true; m.userData.noMerge = true; g.add(m); });
     // 4. the stepped plinth: three chamfered tiers, stone worn and cracked, moss at the foot
     const stone = (seed, base, rep) => { const t = stoneTex(seed, base); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rep, rep); return new T.MeshStandardMaterial({ map: t, roughness: .7, metalness: .04, color: '#9aa6b8', envMapIntensity: .55 }); };
     [[10.2, .5, -.3, 14, '#323a47'], [11.4, .5, -.8, 15, '#2c333f'], [12.8, .62, -1.3, 16, '#262d38']].forEach(([w, h, y, seed, base], i) => { const geo = projectUV(bevelGeo(w, h, w, .05), 1 / 3), p = new T.Mesh(geo, stone(seed, base, 1)); p.position.y = y + h / 2 - .02 + (i === 2 ? .0 : 0); p.receiveShadow = true; p.castShadow = i === 0; p.userData.noMerge = true; g.add(p); });
     // 5. wrought-iron rail on the first tier, spear finials every metre
-    const iron = [], rl = 5.0, ys = -.02; for (let s = 0; s < 4; s++) { const along = s % 2 === 0, sg = s < 2 ? -1 : 1;
+    const iron = [], rl = 5.0, ys = -.07; for (let s = 0; s < 4; s++) { const along = s % 2 === 0, sg = s < 2 ? -1 : 1;
       for (let i = -9; i <= 9; i++) { const t = i * .52; if (Math.abs(t) > 4.6) continue; const x = along ? t : sg * rl, z = along ? sg * rl : t;
         iron.push(part(new T.BoxGeometry(.035, .52, .035), '#12161c', M(x, ys + .26, z))); iron.push(part(new T.ConeGeometry(.04, .13, 4), '#1a1f27', M(x, ys + .58, z))); }
       iron.push(part(new T.BoxGeometry(along ? 9.7 : .03, .03, along ? .03 : 9.7), '#12161c', M(along ? 0 : sg * rl, ys + .18, along ? sg * rl : 0))); iron.push(part(new T.BoxGeometry(along ? 9.7 : .03, .03, along ? .03 : 9.7), '#12161c', M(along ? 0 : sg * rl, ys + .46, along ? sg * rl : 0))); }
     const im = new T.Mesh(merge(iron), new T.MeshStandardMaterial({ vertexColors: true, roughness: .4, metalness: .85, envMapIntensity: 1.1 })); im.castShadow = false; im.userData.noMerge = true; g.add(im);
-    // 6. four obelisks, each carrying a gargoyle that watches the board
-    const ob = [], gl = gargoyle(); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => { const x = sx * 4.78, z = sz * 4.78, ry = Math.atan2(-sx, -sz) + Math.PI;
-      ob.push(part(new T.BoxGeometry(.5, .16, .5), '#2a313c', M(x, .06, z))); ob.push(part(new T.CylinderGeometry(.13, .2, .86, 6), '#323b48', M(x, .56, z))); ob.push(part(new T.BoxGeometry(.3, .08, .3), '#2a313c', M(x, 1.02, z)));
-      gl.forEach(p => { const q = p.clone(); q.applyMatrix4(new T.Matrix4().compose(new T.Vector3(x, 1.06, z), new T.Quaternion().setFromEuler(new T.Euler(0, ry, 0)), new T.Vector3(1, 1, 1))); ob.push(q); }); });
+    // 6. four low corner obelisks, each topped by an iron fire-bowl (ember flame, glow, flicker); the gargoyles crouch on the second tier below
+    const ob = [], fl = [], gl = gargoyle(), BY = -.07; g.userData.flames = fl;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz], ci) => { const x = sx * 4.78, z = sz * 4.78;
+      ob.push(part(new T.BoxGeometry(.5, .14, .5), '#2a313c', M(x, BY + .07, z))); ob.push(part(new T.CylinderGeometry(.12, .19, .6, 6), '#323b48', M(x, BY + .44, z))); ob.push(part(new T.BoxGeometry(.3, .07, .3), '#2a313c', M(x, BY + .775, z)));
+      ob.push(part(new T.CylinderGeometry(.19, .1, .13, 8), '#14181e', M(x, BY + .87, z)));                        // the bowl
+      [0, 1, 2, 3].forEach(i => { const a = i * Math.PI / 2 + .4; ob.push(part(new T.BoxGeometry(.025, .16, .025), '#14181e', M(x + Math.cos(a) * .17, BY + .95, z + Math.sin(a) * .17))); });   // rim prongs
+      const fg = new T.Group(); fg.position.set(x, BY + 1.0, z); const fm = new T.MeshBasicMaterial({ map: flameTex(), color: hdr('#ff7b29', 1.5), transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false }), f = new T.Mesh(new T.PlaneGeometry(.34, .56), fm); f.userData.noMerge = true; fg.add(f);
+      const gs = new T.Sprite(new T.SpriteMaterial({ map: ENV.glowTex(), color: hdr('#b81d24', 1.1), transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })); gs.scale.set(1.6, 1.6, 1); fg.add(gs);
+      const o = { f, gl: gs, ph: ci * 1.9 + .6, g: fg }; if (!low && ci % 2 === 0) { const pl = new T.PointLight('#ff7b29', 3.2, 6.5, 2); pl.position.y = .15; fg.add(pl); o.pl = pl; } fl.push(o); g.add(fg);
+      const y2 = -.57, x2 = sx * 5.5, z2 = sz * 5.5, ry = Math.atan2(sx, sz); gl.forEach(p => { const q = p.clone(); q.applyMatrix4(new T.Matrix4().compose(new T.Vector3(x2, y2, z2), new T.Quaternion().setFromEuler(new T.Euler(0, ry, 0)), new T.Vector3(1.15, 1.15, 1.15))); ob.push(q); }); });
     const om = new T.Mesh(merge(ob), new T.MeshStandardMaterial({ vertexColors: true, roughness: .62, metalness: .06, envMapIntensity: .6 })); om.castShadow = true; om.userData.noMerge = true; g.add(om);
+    const EN = low ? 8 : 16, ep = new Float32Array(4 * EN * 3), eg = new T.BufferGeometry(); eg.setAttribute('position', new T.BufferAttribute(ep, 3));
+    const em = new T.Points(eg, new T.PointsMaterial({ color: hdr('#ff7b29', 1.6), size: .05, transparent: true, opacity: .9, depthWrite: false, blending: T.AdditiveBlending, fog: false, sizeAttenuation: true })); em.frustumCulled = false; em.userData.noMerge = true; g.add(em); g.userData.em = { geo: eg, n: EN };
     // 7. moss mounds along the tiers and the foot, tilted sunken slabs and a mossy ring on the ground
-    const ms = [], mr = rng(61); for (let i = 0; i < (low ? 40 : 90); i++) { const a = mr() * TAU, tier = mr() < .5 ? 0 : 1, hw = [5.1, 5.7][tier] - .05 - mr() * .3, d = (mr() - .5) * 2 * hw, side = mr() * 4 | 0, x = side < 2 ? d : (side === 2 ? -hw : hw), z = side < 2 ? (side === 0 ? -hw : hw) : d, y = [-.04, -.54][tier];
+    const ms = [], mr = rng(61); for (let i = 0; i < (low ? 40 : 90); i++) { const a = mr() * TAU, tier = mr() < .5 ? 0 : 1, hw = [5.1, 5.7][tier] - .05 - mr() * .3, d = (mr() - .5) * 2 * hw, side = mr() * 4 | 0, x = side < 2 ? d : (side === 2 ? -hw : hw), z = side < 2 ? (side === 0 ? -hw : hw) : d, y = [-.06, -.56][tier];
       ms.push(part(new T.SphereGeometry(.07 + mr() * .12, 6, 4), mr() < .5 ? '#2d4a2c' : '#3a5a34', M(x, y, z, 0, 1.3, .35, 1))); }
     for (let i = 0; i < 26; i++) { const a = i / 26 * TAU + mr() * .2, hw = 6.4, d = Math.min(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))); const rr = hw / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) + .15; ms.push(part(new T.SphereGeometry(.12 + mr() * .15, 6, 4), '#27422a', M(Math.cos(a) * rr, GY + .03, Math.sin(a) * rr, 0, 1.4, .3, 1))); }
     const mm = new T.Mesh(merge(ms), new T.MeshStandardMaterial({ vertexColors: true, roughness: 1 })); mm.userData.noMerge = true; g.add(mm);
@@ -386,7 +405,7 @@
       for (let i = 0; i < n * 10 && k < n; i++) { const a = r() * TAU, d = 24 + r() * 26, x = Math.sin(a) * d, z = -Math.cos(a) * d; if (Math.abs(x + 1.5) < 6 && z < -14) continue; const y = hgt(x, z); if (y < GY - 1.5) continue; const s = 1.5 + r() * 1.7; m4.compose(new T.Vector3(x, y - .2, z), new T.Quaternion().setFromEuler(new T.Euler((r() - .5) * .14, r() * 6, (r() - .5) * .14)), new T.Vector3(s, s * (1 + r() * .4), s)); im.setMatrixAt(k++, m4); }
       im.count = k; im.instanceMatrix.needsUpdate = true; im.userData.noMerge = true; G.add(im); });
     gravestones().forEach(o => G.add(o));
-    const bz = braziers(); bz.groups.forEach(g => G.add(g)); E.flames = bz.flames;
+    const bz = braziers(); bz.groups.forEach(g => G.add(g)); E.flames = bz.flames.concat(E.board.userData.flames || []);
     // mist: the low layers hug the graveyard (and fade out over the board), the high ones fill the gorge round the bridge and castle crag
     E.mists = [mistLayer({ r: 34, y: GY + .25, col: '#8da2bd', a: .2, s: .16, v: [.012, .006], hole: 6.6 }), mistLayer({ r: 40, y: GY + .85, col: '#7d93b0', a: .13, s: .12, v: [-.008, .01], hole: 7.4 }), mistLayer({ r: 90, y: GY - 3.5, col: '#8195b2', a: .4, s: .07, v: [.01, .004] }), mistLayer({ r: 110, y: GY + 3, col: '#6f86a6', a: .26, s: .055, v: [-.006, .008] })];
     if (!low) E.mists.push(mistLayer({ r: 120, y: GY + 12, col: '#667d9f', a: .2, s: .045, v: [.005, -.004] })); E.mists.forEach(m => G.add(m));
@@ -450,6 +469,22 @@
 
   /* ---------------------------------------------------------------- scene hooks */
   const WIND = () => VG.WIND;
+  /* gothic highlights: moonlit silver-blue runic rings for White, crimson blood glyphs for Black and for every capture, hugging the slab edges */
+  let hlOrig = null, hlTex = null;
+  const glyphRing = () => hlTex || (hlTex = canvasTex(256, (x, S) => { x.clearRect(0, 0, S, S); x.strokeStyle = '#fff'; x.lineCap = 'round'; x.lineWidth = 9;
+    [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([a, b]) => { x.beginPath(); x.moveTo(S / 2 + a * 112, S / 2 + b * 68); x.lineTo(S / 2 + a * 112, S / 2 + b * 112); x.lineTo(S / 2 + a * 68, S / 2 + b * 112); x.stroke(); });   // corner brackets on the bevel
+    x.lineWidth = 5; x.beginPath(); x.arc(S / 2, S / 2, 78, 0, TAU); x.stroke(); x.lineWidth = 3; x.beginPath(); x.arc(S / 2, S / 2, 64, 0, TAU); x.stroke();
+    for (let i = 0; i < 12; i++) { const a = i * TAU / 12; x.save(); x.translate(S / 2 + Math.cos(a) * 90, S / 2 + Math.sin(a) * 90); x.rotate(a + Math.PI / 2); x.lineWidth = 4; RUNES[(i * 5 + 2) % 6].forEach(([p0, p1, p2, p3]) => { x.beginPath(); x.moveTo((p0 - .5) * 13, (p1 - .5) * 17); x.lineTo((p2 - .5) * 13, (p3 - .5) * 17); x.stroke(); }); x.restore(); }
+  }, { srgb: true }));
+  function hlGothic(hl, list) {
+    const sel = list.find(h => h.kind === 'select'); let black = false;
+    if (sel) { const A = VG.S3.S.actors.find(a => !a.dead && a.pos && Math.abs(a.pos.x - sel.x) < .4 && Math.abs(a.pos.z - sel.z) < .4); black = !!A && A.team === 'black'; }
+    const sv = '#7cc4ff', cr = '#d92638', mv = black ? cr : sv;
+    ENV.hlCols = { colors: { capture: cr, select: mv, check: '#ff2a3a', last: black ? '#7a2630' : '#4d7fae', move: mv }, k: { capture: 2.3, select: 1.3, check: 2.6, last: .8, move: 1.6 } };
+    hlOrig(hl, list);
+    hl.children.forEach(g => { const u = g.userData; u.bars.slice(0, 4).forEach(b => { b.visible = false; });
+      const ring = new T.Mesh(new T.PlaneGeometry(.95, .95), new T.MeshBasicMaterial({ map: glyphRing(), color: u.base.clone(), transparent: true, blending: T.AdditiveBlending, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = .004; ring.renderOrder = 6; g.add(ring); u.bars.push(ring); u.gl.material.opacity *= .6; });
+  }
   function enter(ctx) {
     if (!G) build(ctx); else if (!G.parent) ctx.scene.add(G); if (!E.env) E.env = envMap(ctx.renderer); const sc = ctx.scene;
     const ob = VG.S3 && VG.S3.orb; if (ob) { ob.elMin = .03; if (ob.elT > .5) ob.elT = .34; }   // the backdrop only shows near the horizon: let the orbit go low and start there
@@ -458,11 +493,13 @@
     G.visible = true; sc.fog = new T.FogExp2(FOGC, .0078); sc.environment = E.env; ctx.bgScene.background = new T.Color(SKYC);
     ctx.S.grade.exposure.value = 1.08; ctx.S.grade.bloom.strength = .6; ctx.S.grade.bloom.radius = .6; ctx.S.grade.bloom.threshold = 1.0;
     ENV.hlCols = { colors: { capture: '#ff3a5c', select: '#cfe6ff', check: '#ff2a2a', last: '#8ec4ff', move: '#5fe0ff' }, k: { capture: 2.3, select: 1.3, check: 2.6, last: .9, move: 1.7 } };
+    if (!hlOrig && ENV.setHighlights !== hlGothic) { hlOrig = ENV.setHighlights; ENV.setHighlights = hlGothic; }
     const w = WIND(); if (w) { w.on = 1; w.dir.set(.8, 0, -.6).normalize(); }   // Amber Canyon pieces (the White side) sway their cloth in the storm wind
     E.next = 5 + Math.random() * 5;
   }
   function leave(ctx) {
     const ob = VG.S3 && VG.S3.orb; if (ob) { ob.elMin = null; ob.lookUp = 0; }
+    if (hlOrig) { ENV.setHighlights = hlOrig; hlOrig = null; }
     if (!G || !saved) return; const sc = ctx.scene; G.visible = false; const w = WIND(); if (w) w.on = 0; const RTc = VG.ThemeRuntime; if (RTc && RTc.current && RTc.current !== RTc.get('level5') && RTc.current.id !== 'stone') return;
     ENV.base = null; ctx.stoneObjs.forEach(o => { o.visible = true; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = true; E0.dust.visible = true; }
     sc.fog = saved.fog; sc.environment = saved.env; ctx.bgScene.background = saved.bg; ctx.S.grade.exposure.value = saved.exp; ctx.S.grade.bloom.strength = saved.bloom[0]; ctx.S.grade.bloom.radius = saved.bloom[1]; ctx.S.grade.bloom.threshold = saved.bloom[2];
@@ -476,6 +513,7 @@
     E.rain.material.uniforms.uT.value = tt; E.rain.material.uniforms.uWind.value.set(.45 + g * .5, .15 + g * .2); E.rip.material.uniforms.uT.value = tt; E.rip2.material.uniforms.uT.value = tt; E.river.material.uniforms.uT.value = tt; E.mists.forEach(m => { m.material.uniforms.uT.value = tt; });
     lightningStep(dt); batsStep(dt, tt); if (VG.L5AUDIO) VG.L5AUDIO.tick(dt);
     // flames, torches and windows flicker
+    { const em = E.board.userData.em; if (em) { const pa = em.geo.attributes.position.array, n = em.n; [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz], ci) => { for (let i = 0; i < n; i++) { const k = ci * n + i, ph = (tt * .45 + i / n + ci * .31) % 1; pa[k * 3] = sx * 4.78 + Math.sin(tt * 1.3 + i * 2.1 + ci) * .06 * ph + .03 * Math.sin(i * 7.3); pa[k * 3 + 1] = .93 + ph * 1.1; pa[k * 3 + 2] = sz * 4.78 + Math.cos(tt * 1.1 + i * 1.7 + ci) * .06 * ph; } }); em.geo.attributes.position.needsUpdate = true; } }
     E.flames.forEach(f => { const k = .8 + .22 * Math.sin(tt * 9 + f.ph) + (ENV.vn(tt * 8 + f.ph, 1, 4) - .5) * .4; f.f.scale.set(.9 + k * .15, .75 + k * .5, 1); f.f.lookAt(camera.position.x, f.f.getWorldPosition(_p).y, camera.position.z); f.gl.material.opacity = .55 + k * .35; if (f.pl) f.pl.intensity = 5 + k * 3; });
     E.torches.forEach(o => { const k = .75 + .3 * Math.sin(tt * 7 + o.ph) + (ENV.vn(tt * 7 + o.ph, 3, 2) - .5) * .35; o.s.material.opacity = clamp(k, .3, 1.1); });
     E.fr = (E.fr || 0) + 1; if (E.fr % 3 === 0) { const wi = E.castle.userData.wi, rows = E.castle.userData.rows, c = _c; rows.forEach((rw, i) => { const k = rw.k * (.85 + .2 * Math.sin(tt * rw.sp + rw.ph)); c.copy(E.castle.userData.base).multiplyScalar(1.2 * k); wi.setColorAt(i, c); }); wi.instanceColor.needsUpdate = true; }
