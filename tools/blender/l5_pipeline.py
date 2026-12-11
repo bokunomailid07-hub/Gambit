@@ -234,7 +234,7 @@ def finger_joints(o, J, k=1.0, glove=None, ext=.03):
     return head, tip, par, info
 
 
-def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, tips=None, fing=None, skirt=None, skirt_leg=.30, arm_block=None, arm_radius=None, fixed=None, write=True):
+def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, tips=None, fing=None, skirt=None, skirt_leg=.30, skirt_keep2=.30, skirt_wid=.30, arm_block=None, arm_radius=None, fixed=None, write=True):
     """proximity weights: each vertex follows the bones whose segment is nearest (inverse-distance^3, 3 strongest bones, normalised) and the weights are smoothed over the mesh edges. Bone heat is not used:
     generator meshes are not manifold, so heat fails or leaves ungrouped vertices.
     arm_clamp: the arm bones (uA / fA / hand, and the finger bones) only influence vertices OUTSIDE the torso: the influence ramps in from |x| = .17 to .23 (the torso half width; at the shoulder the edge moves in to |x| = .12 so the
@@ -287,6 +287,15 @@ def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, 
         N = np.array([M[n].mean(0) if n else M[i] for i, n in enumerate(nb)]); M[:, tcols] = .4 * M[:, tcols] + .6 * N[:, tcols]; M /= M.sum(1, keepdims=True)
     if skirt is not None:                                                                    # coat skirt: the legs keep a little (skirt_leg at the hem), the rest of their weight goes to the hips
         lcols = [i for i, b in enumerate(names) if LEG_RE.match(b)]; cut = (1 - skirt_leg) * np.clip(skirt, 0, 1); lost = M[:, lcols].sum(1) * cut; M[:, lcols] *= (1 - cut)[:, None]; M[:, names.index('hips')] += lost
+        # deep step: the front / back panel spans both legs, and by proximity every hem vertex follows ONE leg, so the hem tears into shards where the neighbours pick different legs. The legs' share is shared between the two sides across
+        # the middle (smooth over |x| < wid/2: left at x > 0), so the panel follows the pair, and the hem keeps `skirt_keep2` of the (already reduced) leg share. Pose-B edge stretch on the skirt: 10.8x -> 2.9x, none above 3x.
+        Ls = [names.index(b) for b in names if LEG_RE.match(b) and side_of(b) > 0]; Rs = [names.index(b) for b in names if LEG_RE.match(b) and side_of(b) < 0]; kk = np.clip(skirt, 0, 1)
+        lt = M[:, Ls + Rs].sum(1); c2 = (1 - skirt_keep2) * kk; M[:, Ls + Rs] *= (1 - c2)[:, None]; M[:, names.index('hips')] += lt * c2
+        lt = M[:, Ls + Rs].sum(1); lw = M[:, Ls].sum(1); rw = M[:, Rs].sum(1); sL = smooth_step(co[:, 0] / skirt_wid * .5 + .5)
+        tgt = (1 - kk) * (lw / np.maximum(lt, 1e-6)) + kk * sL
+        Ls.sort(key=lambda i: names[i][:2]); Rs.sort(key=lambda i: names[i][:2])                # th / sh / ft in the same order on both sides
+        fk = smooth_step(kk / .15); ty = M[:, Ls] + M[:, Rs]; ty = np.stack([ty[:, 0] + fk * (ty[:, 1] + ty[:, 2]), ty[:, 1] * (1 - fk), ty[:, 2] * (1 - fk)], 1)   # the same split on both sides; a coat hem hangs from the thighs, so on the skirt the shin / foot share folds into the thigh
+        M[:, Ls] = ty * tgt[:, None]; M[:, Rs] = ty * (1 - tgt)[:, None]; M /= np.maximum(M.sum(1, keepdims=True), 1e-6)     # (glTF keeps 4 influences: hips + thL + thR is 3, so no side is dropped at the middle)
     if fixed:                                                                                # explicit rows (finger tubes): each ring of a finger shares between its own two bones, nothing else
         for idx, wd in fixed.items():
             M[idx] = 0
