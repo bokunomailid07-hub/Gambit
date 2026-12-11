@@ -310,7 +310,7 @@
   function updateStrap(rig) {
     const S = rig.strap, g = rig.props.guitar, J = rig.J, rinv = _m.copy(J.root.matrixWorld).invert(), pts = S.pts;
     g.anchors.strapTop.getWorldPosition(pts[0]); J.chest.localToWorld(pts[1].copy(rig.strapPts ? rig.strapPts[0] : _sp.set(.15, .2, .0))); J.chest.localToWorld(pts[2].copy(rig.strapPts ? rig.strapPts[1] : _sp.set(-.02, .2, -.14))); g.anchors.strapTail.getWorldPosition(pts[3]);   // pin, over the shoulder, across the back, tail pin
-    for (let i = 0; i < 4; i++) pts[i].applyMatrix4(rinv); const pa = S.mesh.geometry.attributes.position, w = .028;
+    for (let i = 0; i < 4; i++) pts[i].applyMatrix4(rinv); const pa = S.mesh.geometry.attributes.position, w = .013;
     for (let i = 0; i <= S.N; i++) { S.curve.getPoint(i / S.N, _sp); S.curve.getTangent(i / S.N, _nx); _nx.cross(v3(0, 0, 1)).normalize().multiplyScalar(w); if (_nx.lengthSq() < 1e-8) _nx.set(w, 0, 0); pa.setXYZ(i * 2, _sp.x - _nx.x, _sp.y - _nx.y, _sp.z - _nx.z); pa.setXYZ(i * 2 + 1, _sp.x + _nx.x, _sp.y + _nx.y, _sp.z + _nx.z); }
     pa.needsUpdate = true;
   }

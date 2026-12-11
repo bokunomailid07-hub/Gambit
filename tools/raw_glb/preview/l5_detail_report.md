@@ -50,3 +50,48 @@ Both inside the budget (about 17k Full, about 5.5k Mobile). Bone names, anchors 
 - **Play pose with the props attached was not rendered.** The violin and bow are separate meshes placed by the game through `violin_*` / `bow_*` anchors; the play-pose row shows only the character in a play-like pose, and the arm angles are my own, not the game's.
 - **The body mesh exports with a Blender "not valid" warning** (a degenerate triangle or duplicate face from the seam split); the files load, but I did not find the exact face.
 - The Guitarist pass has not been started.
+
+---
+
+# Guitarist pass
+
+Files re-exported: `play/assets/l5/guitarist_full.glb`, `guitarist_mobile.glb` (replaced; both exported cleanly and the renders exist).
+Reproducible from `tools/raw_glb/level5_raw/guitarist_raw.glb` with `run('guitarist')` in `tools/blender/l5_pipeline.py` (no manual steps, so no `guitarist_clean.blend`).
+Sheets: `l5_guitarist_detail_full.png`, `l5_guitarist_detail_mobile.png` (Workbench render of the vertex colours; the game's toon shader is lighter).
+
+## Triangle counts (re-imported files, importer bone-shape helper not counted)
+
+| | Full | Mobile |
+|---|---|---|
+| body (skinned) | 12,529 | 3,771 |
+| hardware (spikes, studs, chains, zips) | 467 | 238 |
+| guitar | 796 | 584 |
+| cigarette | 28 | 28 |
+| shades (rims, lenses, bridge) | 130 | 130 |
+| **file total** | **13,950** | **4,751** |
+
+Both are inside the budget (about 17k Full, 5.5k Mobile). Bone names, anchors (`guitar_*`, `cigarette_*`, `strap_*`), `_SKIRT` / `_HAIR` and the height are unchanged. The guitar is smaller than the previous generated one (3,000), which paid for the jacket detail.
+
+## What changed
+
+- **Face and hair (vertex colours on a refined face patch).** Pale warm skin, thin dark brows, jaw stubble (dark speckle along the jaw), a lip line, a slimmer nose (x scaled 0.8). The hair is one silver `#cfd3d8` with strand variation; the pale blotch on top and the red bleed on the back of the head are gone because the whole hair class is repainted from one colour.
+- **Shades.** Lenses are now about 4 cm (rim 2.4 cm radius, lens 2.0 cm) and stand 5 to 6.6 mm off the face, so they clear the nose bridge and brow.
+- **Jacket and tee.** Black leather `#17181b` with the sculpt's folds kept as brightness; the torn tee is dark with a faint distressed graphic; boots are darker brown-black.
+- **Denim.** Dark blue-grey with four frayed knee rips: a skin-coloured patch, a darker rim, pale threads across it (no orange glow in the hue, but see below).
+- **Hardware** (one mesh, materials `metal_silver` `#cfd6df` metallic 0.8 and `leather_dark`; flat shading): six cone spikes on each shoulder on Full (four on Mobile), studs down the outer upper arms (Full), two draped chains across the chest panels, a chest-pocket zipper strip, a cuff zipper band with a pull on each wrist, and a wallet chain on the right hip, all skinned to chest, arm or hip bones.
+- **Devil guitar, rebuilt from scratch** in the prop frame of `l5_rigs.js`: a 5 cm thick batwing body with jagged horns and a bevelled edge (Full), a fretted neck (19 frets Full, 9 Mobile), a pointed headstock with six tuning pegs, a nut, bridge and tailpiece, two knobs, six thin strings, and two larger glowing red pickups (`#ff1e2d`, emissive 2.2). Strap pins sit at the strap anchors.
+- **Strap.** The procedural strap in `play/js/l5_rigs.js` is now 2.6 cm wide instead of 5.6 cm (`w = .013` half-width), which is the "thin dark leather strap" the brief asks for; it still runs through the `strap_*` anchors.
+- **Skinning.** The Guitarist uses the same sleeve / coat split as the Violinist and the Vampire, so the arms no longer drag the jacket flank. Edge stretch (rest to pose, worst edge, edges over 3x): Full arms forward 4.1x (3), play pose 4.3x (4), deep step with arms overhead 5.6x (34); Mobile 2.5x (0), 4.0x (2), 7.6x (5).
+
+## Could not fix / not done
+
+- **Hands are unchanged.** The sculpt's mitten hands are still there, painted skin colour; no separated fingers and no finger bones were added, so the fretting-hand wrap and the picking-hand pose are not possible from this file. This is the one brief item I skipped.
+- **The play pose is my own arm angles**, not the game's, and the guitar is not attached in the render (the game places it through the anchors), so I did not check that the fretting hand wraps the neck.
+- **Face crispness is still weak.** Vertex colours on about 1,000 triangles: the brow, the stubble and the lip line are soft smudges, the skin reads orange in Workbench light. No 1024 face texture or relief meshes.
+- **Knee rips** still look warm orange-brown from a distance because the skin patch colour is a warm tone; I did not find a cooler value that still reads as skin.
+- **Chains and zippers are small and thin** (a few mm of silver); on Mobile they nearly disappear. The spikes are small cones, not the large studs on the sheet; the torn tee graphic is barely visible under the open jacket.
+- **Sharp normals** are per-part flat shading, not a weighted-normal pass at 35 degrees.
+- **Guitar silhouette and finish.** It is a simplified batwing (one outline, no carved relief, no horn cutouts beyond the outline), flat dark grey with the sheet's red pickups. The strings are single flat strips.
+- **Cigarette** keeps its earlier ember (anchor and emissive tip unchanged).
+- **Back view.** The jacket back is smooth black with no extra detail beyond the hair and the seam split.
+- The same Blender "mesh not valid" export warning as the Violinist may appear on the body.

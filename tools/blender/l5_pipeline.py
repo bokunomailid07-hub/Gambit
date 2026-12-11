@@ -633,10 +633,11 @@ def face_decals(who, body, ao, feat):
             loc, nrm = surface_hit(body, (sd * xs, -.5, zc))
             if loc is None: continue
             nrm = Vector((nrm.x * .4, -abs(nrm.y), nrm.z * .4)).normalized()
-            lr, ll = (.0085, .0100) if who == 'vampire' else (.0030, .0046)                           # the Vampire's shades stand off the brow / cheek so the curved face never swallows part of a lens
-            out.append(disc('shade_rim' + ('L' if sd > 0 else 'R'), loc, nrm, .0305, rim, lift=lr)); out.append(disc('shade_lens' + ('L' if sd > 0 else 'R'), loc, nrm, .0255, lens, lift=ll))
+            lr, ll = (.0085, .0100) if who == 'vampire' else (.0048, .0066) if who == 'guitarist' else (.0030, .0046)       # the Vampire's shades stand off the brow / cheek so the curved face never swallows part of a lens
+            rr_, lz_ = (.0238, .0200) if who == 'guitarist' else (.0305, .0255)                   # the Guitarist's lenses are about 4 cm
+            out.append(disc('shade_rim' + ('L' if sd > 0 else 'R'), loc, nrm, rr_, rim, lift=lr)); out.append(disc('shade_lens' + ('L' if sd > 0 else 'R'), loc, nrm, lz_, lens, lift=ll))
         loc, nrm = surface_hit(body, (0, -.5, zc + .006))
-        if loc is not None: out.append(disc('shade_bridge', loc, Vector((0, -1, 0)), .0085, rim, sx=1.6, sz=.28, lift=.0090 if who == 'vampire' else .0040))
+        if loc is not None: out.append(disc('shade_bridge', loc, Vector((0, -1, 0)), .0085 if who != 'guitarist' else .0068, rim, sx=1.6, sz=.28, lift=.0090 if who == 'vampire' else .0062 if who == 'guitarist' else .0040))
     else:
         white = flat_mat('eye_white', '#e9e7df', .4); iris = flat_mat('eye_emerald', '#1fa85a', .2, '#1fa85a', .9)
         for sd in (1, -1):
@@ -1084,8 +1085,165 @@ def violin_recolour(o):
     col[:, :3] = np.clip(base * k[:, None], 0, 1); me.color_attributes['Col'].data.foreach_set('color', col.astype(np.float32).ravel())
 
 
+# ------------------------------------------------------------------------------------------------ Guitarist detail: silver hair, stubble, black studded jacket, torn tee, denim with rips, chains, devil guitar
+TRIS_GI = {'full': dict(body=11200, prop=0), 'mobile': dict(body=3300, prop=0)}
+G_SILVER = '#cfd3d8'
+
+
+def guitarist_detail(co, F, col, att, zc, mobile):
+    """face (refined, pale warm skin, slimmer nose, jaw stubble, thin brows, a lip line), silver hair with strands, the leather jacket (black, folds kept), the torn tee with a faint graphic, the denim (dark blue-grey, frayed knee rips with pale
+    threads and skin underneath, NO orange), boots and bare hands -- all vertex colours, written linear"""
+    def box(c, x, zlo, zhi, ylim): return (np.abs(c[:, 0]) < x) & (c[:, 2] > zlo) & (c[:, 2] < zhi) & (c[:, 1] < ylim)
+    cen = co[F].mean(1); co, F, col, att = refine(co, F, col, att, box(cen, .095, zc - .165, zc + .06, -.06))
+    x, y, z = co[:, 0], co[:, 1], co[:, 2]
+    pc = col[:, :3] ** (1 / 2.2); lum0 = pc.mean(1); sat0 = pc.max(1) - pc.min(1)
+    facebox = (np.abs(x) < .105) & (z > zc - .17) & (z < zc + .075) & (y < -.05)
+    soft = smooth_step((.105 - np.abs(x)) / .03) * smooth_step((z - (zc - .17)) / .02) * smooth_step(((zc + .075) - z) / .02) * facebox
+    nose = (np.abs(x) < .034) & (z > zc - .07) & (z < zc - .005) & (y < -.07); co = co.copy(); co[nose, 0] *= .80                     # a slimmer nose
+    co = laplace(co, F, soft, 8 if not mobile else 4, .5); x, y, z = co[:, 0], co[:, 1], co[:, 2]
+    c = col[:, :3].copy(); skin = hexlin('#dcbba3')
+    hairm = ((att['_HAIR'] > .02) | (z > zc + .06)) & (z > zc - .55) & ~(facebox & (z < zc + .06)) & (lum0 > .30) & (sat0 < .09)
+    cheek = np.exp(-(((np.abs(x) - .052) / .030) ** 2 + ((z - (zc - .036)) / .026) ** 2)); nz = np.exp(-((x / .016) ** 2 + ((z - (zc - .032)) / .024) ** 2)) * .5
+    base = skin[None, :] * (1 - .14 * np.maximum(cheek, nz))[:, None]; sk_w = soft * smooth_step(((zc + .06) - z) / .014)
+    c = c * (1 - sk_w)[:, None] + base * sk_w[:, None]
+    for sd in (1, -1):                                                                                                       # thin dark brows
+        t = np.clip((np.abs(x) - .012) / .045, 0, 1); bz = zc + .034 + .005 * t; d = np.where(x * sd > 0, np.abs(z - bz), 1.0); w = (1 - smooth_step((d - .0016) / .0022)) * (np.abs(x) > .010) * (np.abs(x) < .060)
+        c = c * (1 - .8 * w * soft)[:, None] + hexlin('#4a4a52')[None, :] * (.8 * w * soft)[:, None]
+    stub = smooth_step(((zc - .052) - z) / .014) * smooth_step((.075 - np.abs(x) * (1 + .5 * np.clip(((zc - .06) - z) / .09, 0, 1))) / .02) * smooth_step((z - (zc - .17)) / .014) * (y < -.05) * soft * (1 - np.exp(-(((np.abs(x)) / .022) ** 2 + ((z - (zc - .074)) / .010) ** 2)))
+    sp = .5 + .5 * np.sin(x * 900) * np.sin(z * 820 + x * 300); c = c * (1 - .42 * stub * sp)[:, None]                         # jaw stubble: dark speckle
+    lip = np.exp(-(((x / .020) ** 2) + ((z - (zc - .079)) / .0030) ** 2)) * (y < -.05) * soft; c = c * (1 - .6 * lip)[:, None] + hexlin('#7a4540')[None, :] * (.6 * lip)[:, None]
+    hm = hairm & (soft < .3); strand = .93 + .09 * np.sin(x * 210 + z * 60 + np.sin(z * 120) * 2) + .05 * np.sin(x * 520 - z * 150)
+    kh = np.clip(.97 + .55 * (lum0 - np.median(lum0[hm])) / max(float(lum0[hm].std()), 1e-3) * .08, .82, 1.15); c[hm] = hexlin(G_SILVER)[None, :] * (kh * strand)[hm][:, None]      # silver, the pale blotch on top and the front-projection bleed on the back are replaced by one hair colour
+    # clothes (by position and the sculpt's own hue classes)
+    blue = pc[:, 2] > pc[:, 0] + .022; boots = (z < .30) & (np.abs(x) < .24); hands = (np.abs(x) > .20) & (z < .93) & (lum0 > .50) & (pc[:, 0] >= pc[:, 2]) & ~hm
+    jeans = (z < .83) & ~boots & ~hands & ~hm; tee = (np.abs(x) < .09) & (y < -.045) & (z > .86) & (z < 1.31) & ~blue & ~hm; jacket = ~(hm | (soft > .05) | boots | hands | jeans | tee) & (z < 1.55) & (z > .70)
+    k = np.clip(lum0 / max(float(np.median(lum0[jacket])), 1e-3), .55, 1.7); c[jacket] = (hexlin('#17181b')[None, :] * (k ** 1.3)[:, None])[jacket]
+    kj = np.clip(lum0 / max(float(np.median(lum0[jeans])), 1e-3), .5, 1.6); den = hexlin('#232a3b')[None, :] * (kj ** 1.1)[:, None]; c[jeans] = den[jeans]
+    for sd in (1, -1):                                                                                                       # frayed knee rips: a skin patch with pale threads across it, a darker frayed rim
+        for kz, kx, ky in ((.505, .095, -.085), (.575, .090, -.090)):
+            r = ((x - sd * kx) / .030) ** 2 + ((z - kz) / .020) ** 2; rip = (r < 1) & (y < -.02) & jeans; rim = (r < 2.2) & ~rip & (y < -.02) & jeans
+            thr = (np.abs(np.sin(x * 600 + z * 40)) > .86) & rip; c[rim] = c[rim] * .55; c[rip] = hexlin('#b98a73')[None, :]; c[thr] = hexlin('#aab0b9')[None, :]
+    kb = np.clip(lum0 / max(float(np.median(lum0[boots])), 1e-3), .5, 1.6); c[boots] = (hexlin('#2b241f')[None, :] * kb[:, None])[boots]
+    c[hands] = hexlin('#dcbba3')[None, :] * (.9 + .15 * np.clip(lum0[hands] - np.median(lum0[hands]), -.3, .3) * 3)[:, None]
+    gx = np.exp(-((x / .045) ** 2 + ((z - 1.07) / .12) ** 2)); gp = (np.sin(np.arctan2(z - 1.07, x) * 7 + np.hypot(x, z - 1.07) * 90) > .55).astype(float) * gx      # a faint distressed graphic on the tee
+    c[tee] = (hexlin('#1d1a1d')[None, :] * (1 - gp)[:, None] + hexlin('#4a3f40')[None, :] * gp[:, None])[tee]
+    col2 = col.copy(); col2[:, :3] = np.clip(c, 0, 1)
+    return co, F, col2, att, dict(zc=zc)
+
+
+def make_hw_guitarist(body, ao, J, q):
+    """silver cone spikes on the shoulders (6 / 4 per side) and studs down the outer upper arm, two draped chains across the chest, cuff and chest-pocket zippers, a wallet chain on the right hip: ONE skinned mesh, materials `metal_silver` and `leather_dark`"""
+    full = q == 'full'; P = Parts(); MET, LEA = 0, 1; A = lambda *v: np.array(v, float)
+    def spike(p, n, h, r, bone, m=5):
+        n = A(*n) / (np.linalg.norm(n) + 1e-9); u = np.cross(n, (0, 1, 0)); u = u / (np.linalg.norm(u) + 1e-9) if np.linalg.norm(u) > 1e-6 else A(1, 0, 0); w = np.cross(n, u)
+        V = [np.array(p) + r * (u * math.cos(2 * math.pi * i / m) + w * math.sin(2 * math.pi * i / m)) for i in range(m)] + [np.array(p) + n * h]; P.add(V, [(i, (i + 1) % m, m) for i in range(m)], MET, bone)
+    def chain(pts, nrm, bone, link=.011):
+        for i in range(len(pts) - 1):                                                       # alternating flat links
+            a, b = np.array(pts[i]), np.array(pts[i + 1]); d = b - a; L = np.linalg.norm(d); d /= L + 1e-9; n = np.array(nrm[i], float); n /= np.linalg.norm(n) + 1e-9; t = np.cross(d, n); t /= np.linalg.norm(t) + 1e-9
+            c = (a + b) / 2 + n * .005; flat = n if i % 2 == 0 else t; wide = t if i % 2 == 0 else n
+            P.box(c, d, wide, flat, min(L * .62, link), .0042, .0016, MET, bone)
+    for s_, sd in (('L', 1), ('R', -1)):
+        n_sp = 6 if full else 4
+        for xx in np.linspace(.105, .225, n_sp):                                          # shoulder spikes along the top of the shoulder
+            loc, nrm = ray(body, (sd * xx, -.005, 1.60), (0, 0, -1), .6)
+            if loc is not None and nrm[2] > .30: spike(loc + nrm * .001, nrm, .030, .0085, 'chest')
+        if full:
+            for zz in (1.30, 1.23, 1.16):                                                  # studs down the outer upper arm
+                loc, nrm = ray(body, (sd * .5, -.0, zz), (-sd, 0, 0), .5)
+                if loc is not None: spike(loc, nrm, .013, .0060, 'uA' + s_)
+        eb, wr = A(*J['fA' + s_]), A(*J['hand' + s_]); ax = (wr - eb) / np.linalg.norm(wr - eb); c = eb + (wr - eb) * .86; c, R = limb_ring(body, c, ax, 12 if full else 6)
+        P.ring(c, ax, R, .018, MET, 'fA' + s_, 12 if full else 6, .003)                   # the cuff zipper: a thin silver band + a pull
+        loc, nrm = ray(body, c, A(sd * .5, -.85, 0), .3)
+        if loc is not None: nrm = nrm / (np.linalg.norm(nrm) + 1e-9); t = np.cross(ax, nrm); t /= np.linalg.norm(t) + 1e-9; P.box(loc + nrm * .006, t, nrm, ax, .004, .0025, .016, MET, 'fA' + s_)
+    for sd in (1, -1):                                                                    # two draped chains across the chest panels (collar edge to the pocket line)
+        pts, nr = [], []
+        for t_ in np.linspace(0, 1, 9 if full else 5):
+            xx = sd * (.150 - .090 * t_); zz = 1.36 - .26 * t_ - .035 * math.sin(math.pi * t_)
+            loc, nrm = ray(body, (xx, -.7, zz), (0, 1, 0), 1.2)
+            if loc is not None and nrm[1] < -.25: pts.append(loc + nrm * .004); nr.append(nrm / (np.linalg.norm(nrm) + 1e-9))
+        if len(pts) > 2: chain(pts, nr, 'chest')
+    loc, nrm = ray(body, (-.075, -.7, 1.12), (0, 1, 0), 1.2)                                # the chest-pocket zipper: a diagonal silver strip
+    pts, nr = [], []
+    for t_ in np.linspace(0, 1, 6 if full else 3):
+        l2, n2 = ray(body, (-.150 + .085 * t_, -.7, 1.16 - .06 * t_), (0, 1, 0), 1.2)
+        if l2 is not None and n2[1] < -.25: pts.append(l2 + n2 * .003); nr.append(n2 / (np.linalg.norm(n2) + 1e-9))
+    if len(pts) > 2: P.strip(pts, nr, .007, .003, MET, 'chest', A(0, 0, 1))
+    pts, nr = [], []                                                                      # the wallet chain on the right hip (the character's right = -X): belt loop to thigh pocket
+    for t_ in np.linspace(0, 1, 10 if full else 6):
+        zz = .88 - .20 * t_; xx = -(.155 + .040 * math.sin(math.pi * t_)); loc, nrm = ray(body, (xx, -.7, zz), (0, 1, 0), 1.2)
+        if loc is None: loc, nrm = ray(body, (-.5, -.05, zz), (1, 0, 0), 1.0)
+        if loc is not None: pts.append(loc + nrm * .004); nr.append(nrm / (np.linalg.norm(nrm) + 1e-9))
+    if len(pts) > 2: chain(pts, nr, 'hips')
+    me = bpy.data.meshes.new('guitarist_hw_' + q); me.from_pydata([tuple(v) for v in P.V], [], P.T); me.update(); o = bpy.data.objects.new('guitarist_hw_' + q, me); bpy.context.scene.collection.objects.link(o)
+    met = flat_mat('metal_silver', '#cfd6df', .30, '#cfd6df', .25); met.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = .8; met.use_backface_culling = False; lea = flat_mat('leather_dark', '#222226', .5)
+    me.materials.append(met); me.materials.append(lea); me.polygons.foreach_set('material_index', P.M); me.polygons.foreach_set('use_smooth', [False] * len(P.T)); me.update()
+    for b in sorted(set(P.G)): o.vertex_groups.new(name=b)
+    for i, b in enumerate(P.G): o.vertex_groups[b].add([i], 1.0, 'REPLACE')
+    m = o.modifiers.new('Armature', 'ARMATURE'); m.object = ao; o.parent = ao; log('guitarist hardware', q, len(P.T), 'triangles, bones', sorted(set(P.G))); return o
+
+
+def make_devil_guitar(q):
+    """a carved solid-body devil guitar built from scratch in the l5_rigs.js prop frame (neck along +Z, face toward -Y, bottom tip at z = -.385): a ~5 cm thick bevelled batwing body with jagged horns, a fretted neck, a pointed headstock with six
+    tuning pegs, a bridge, two knobs, six strings and TWO glowing red pickups. Materials only (no vertex colours): guitar_body, fretboard, silver (frets / pegs / bridge), strings, pickup_red (emissive #ff1e2d)."""
+    full = q == 'full'; sc = .86
+    Rh = [(.024, .150), (.070, .152), (.150, .228), (.132, .122), (.108, .066), (.210, -.020), (.262, -.112), (.190, -.118), (.152, -.196), (.086, -.292), (.030, -.372)]
+    Lh = [(.024, .150), (.060, .160), (.082, .272), (.098, .132), (.120, .070), (.190, -.024), (.236, -.100), (.170, -.126), (.138, -.200), (.080, -.288), (.026, -.372)]
+    pts = [(x * sc, z) for x, z in Rh] + [(0, -.385)] + [(-x * sc * .94, z) for x, z in reversed(Lh)]
+    bm = bmesh.new(); vs = [bm.verts.new((x, 0, z)) for x, z in pts]; f = bm.faces.new(vs[::-1]); ret = bmesh.ops.extrude_face_region(bm, geom=[f]); mv = [e for e in ret['geom'] if isinstance(e, bmesh.types.BMVert)]
+    for v in [e for e in ret['geom'] if isinstance(e, bmesh.types.BMVert)]: v.co.y += .050
+    for v in bm.verts: v.co.y -= .025                                                       # centred on y = 0: the front surface at y = -.025
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    if full:
+        edges = [e for e in bm.edges if abs(e.verts[0].co.y - e.verts[1].co.y) < 1e-6]; bmesh.ops.bevel(bm, geom=edges, offset=.0045, segments=1, affect='EDGES')
+    bmesh.ops.triangulate(bm, faces=bm.faces[:]); bme = bpy.data.meshes.new('guitar_body'); bm.to_mesh(bme); bm.free()
+    parts = [(bme, 0)]
+    def add_box(w, d, h, x, y, z, mat, rx=0):
+        b = bmesh.new(); bmesh.ops.create_cube(b, size=1)
+        for v in b.verts: v.co = Vector((v.co.x * w + x, v.co.y * d + y, v.co.z * h + z))
+        for ff in b.faces: pass
+        me = bpy.data.meshes.new('p'); b.to_mesh(me); b.free(); parts.append((me, mat))
+    def add_cyl(r, h, x, y, z, mat, axis='x', seg=8):
+        b = bmesh.new(); bmesh.ops.create_cone(b, cap_ends=True, cap_tris=False, segments=seg, radius1=r, radius2=r, depth=h)
+        rot = {'x': Matrix.Rotation(math.pi / 2, 4, 'Y'), 'y': Matrix.Rotation(math.pi / 2, 4, 'X'), 'z': Matrix.Identity(4)}[axis]
+        for v in b.verts: v.co = rot @ v.co + Vector((x, y, z))
+        me = bpy.data.meshes.new('p'); b.to_mesh(me); b.free(); parts.append((me, mat))
+    BODY, FRET, SIL, STR, PICK, NECK = 0, 1, 2, 3, 4, 5
+    add_box(.040, .022, .66, 0, -.003, .395, NECK)                                       # neck (wood)
+    add_box(.036, .005, .60, 0, -.0165, .430, FRET)                                       # fingerboard
+    nf = 19 if full else 9
+    for n in range(1, nf + 1): add_box(.037, .0024, .0030, 0, -.0200, .70 - .83 * (1 - 2 ** (-n / 12 * (19 / nf if not full else 1))), SIL)          # frets from the nut
+    # headstock: a pointed slab with six pegs (three each side)
+    hb = bmesh.new(); hv = [hb.verts.new(p) for p in ((-.019, -.007, .70), (.019, -.007, .70), (.030, -.007, .765), (.012, -.007, .835), (-.012, -.007, .845), (-.030, -.007, .775))]; hf = hb.faces.new(hv)
+    r2 = bmesh.ops.extrude_face_region(hb, geom=[hf])
+    for v in [e for e in r2['geom'] if isinstance(e, bmesh.types.BMVert)]: v.co.y += .014
+    bmesh.ops.triangulate(hb, faces=hb.faces[:]); hm_ = bpy.data.meshes.new('head'); hb.to_mesh(hm_); hb.free(); parts.append((hm_, BODY))
+    for i, zz in enumerate((.725, .765, .805)):
+        add_cyl(.0055, .022, .037, 0, zz, SIL, 'x', 6); add_cyl(.0055, .022, -.037, 0, zz + .004, SIL, 'x', 6)
+    add_box(.012, .004, .012, 0, -.0215, .700, SIL)                                       # nut
+    add_box(.090, .014, .016, 0, -.028, -.125, SIL)                                       # bridge
+    add_box(.040, .010, .020, 0, -.028, -.330, SIL)                                       # tailpiece
+    for zz, w_ in ((.040, .088), (-.072, .088)):                                          # two large glowing red pickups in dark frames
+        add_box(w_ + .008, .008, .034, 0, -.0285, zz, BODY); add_box(w_, .006, .026, 0, -.0335, zz, PICK)
+    for kx, kz in ((.095, -.185), (.060, -.235)): add_cyl(.0125, .016, kx, -.033, kz, SIL, 'y', 10)
+    add_cyl(.0075, .012, -.070, .008, .280, SIL, 'y', 8); add_cyl(.0075, .012, .040, .008, -.365, SIL, 'y', 8)          # the strap pins at the anchors
+    for i in range(6):                                                                    # six thin strings from the bridge to the nut
+        xs = (-.0125 + i * .005, -.0200 + i * .008); b = bmesh.new(); vv = [b.verts.new(p) for p in ((xs[0] - .0006, -.0235, .700), (xs[0] + .0006, -.0235, .700), (xs[1] + .0006, -.0300, -.125), (xs[1] - .0006, -.0300, -.125))]; b.faces.new(vv); bmesh.ops.triangulate(b, faces=b.faces[:])
+        me = bpy.data.meshes.new('s'); b.to_mesh(me); b.free(); parts.append((me, STR))
+    verts, tris, mats = [], [], []
+    for me, mat in parts:
+        base = len(verts); verts += [tuple(v.co) for v in me.vertices]
+        for p in me.polygons: idx = [i + base for i in p.vertices]; tris += [(idx[0], idx[i], idx[i + 1]) for i in range(1, len(idx) - 1)]; mats += [mat] * (len(idx) - 2)
+        bpy.data.meshes.remove(me)
+    mesh = bpy.data.meshes.new('guitar'); mesh.from_pydata(verts, [], tris); mesh.update(); o = bpy.data.objects.new('guitar', mesh); bpy.context.scene.collection.objects.link(o)
+    for m in (flat_mat('guitar_body', '#242428', .38), flat_mat('fretboard', '#140d0b', .5), flat_mat('guitar_silver', '#cfd6df', .28), flat_mat('guitar_strings', '#b9bec6', .35), flat_mat('pickup_red', '#ff1e2d', .35, '#ff1e2d', 2.2), flat_mat('guitar_neck', '#2a1b14', .55)): o.data.materials.append(m)
+    o.data.materials[2].node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = .85; o.data.materials[0].node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = .55
+    for mm in o.data.materials: mm.use_backface_culling = False
+    mesh.polygons.foreach_set('material_index', mats); mesh.polygons.foreach_set('use_smooth', [False] * len(tris)); mesh.update(); return o
+
+
+
 CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, tris=TRIS_VI, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)]),
-       'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')]),
+       'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), tris=TRIS_GI, props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')]),
        'vampire': dict(raw='vampire', crop='vampire_front.png', arm_clamp=True, leg_ramp=None, props=[], fingers=True, tris=TRIS_V, feat_rows=.125)}
 # anchor tables = play/js/l5_rigs.js (three x, y, z) -> Blender (x, -z, y)
 ANCH = {'violin': {'neckGrip': (0, 0, .30), 'chin': (-.07, .02, -.11), 'bridge': (0, -.05, -.02), 'scroll': (0, 0, .49), 'tail': (0, 0, -.17)},
@@ -1110,8 +1268,11 @@ def run(who, sizes=('full', 'mobile')):
             body = body0.copy(); body.data = body0.data.copy(); body.name = who + '_' + q; bpy.context.scene.collection.objects.link(body); bpy.context.view_layer.update()
             n = decimate(body, tgt); smooth_shade(body); col, feat = project_colours(body, cfg['crop'], feat_rows=cfg.get('feat_rows', .16), glove_fix=bool(cfg.get('fingers'))); sk = add_masks(body, who, col, DIM['hips'] * k)
             Jq, parent, tips, finfo = J, None, None, None; armblk = None; fixed = None; flat = None; extra = None
-            if who == 'violinist':
-                co_, F_, col_, att_ = mesh_arrays(body); co_, F_, col_, att_, extra = violinist_detail(co_, F_, col_, att_, eye_line_g(feat, float(co_[:, 2].max())), q == 'mobile'); set_mesh(body, co_, F_, col_, att_); sk = att_['_SKIRT']
+            if who in ('violinist', 'guitarist'):
+                co_, F_, col_, att_ = mesh_arrays(body)
+                if who == 'violinist': co_, F_, col_, att_, extra = violinist_detail(co_, F_, col_, att_, eye_line_g(feat, float(co_[:, 2].max())), q == 'mobile')
+                else: co_, F_, col_, att_, extra = guitarist_detail(co_, F_, col_, att_, eye_line(feat, float(co_[:, 2].max()))[0], q == 'mobile')
+                set_mesh(body, co_, F_, col_, att_); sk = att_['_SKIRT']
             if cfg.get('fingers'):                                                              # measured on this size's own mesh and colours (the glove = the black vertices outboard of the torso)
                 gl = (col.max(1) < (.07)) & (np.abs(np.array([v.co.x for v in body.data.vertices])) > .19)
                 FJ, tips, FPAR, finfo = finger_joints(body, J, k, glove=gl); Jq = dict(J); Jq.update(FJ); parent = dict(PARENT); parent.update(FPAR)
@@ -1131,13 +1292,13 @@ def run(who, sizes=('full', 'mobile')):
                 tot = len(body.data.polygons); log(who, q, 'body triangles', tot, 'target', t['body'], 'attempt', attempt)
                 if abs(tot - t['body']) < .04 * t['body'] or attempt == 2: break
                 tgt = int(tgt - (tot - t['body'])); objs().remove(body, do_unlink=True); objs().remove(ao, do_unlink=True)
-            elif who == 'violinist':                                                          # the sleeves are fused to the coat flank in the sculpt: the same seam split as the Vampire (a sleeve class and a coat class, separate weights)
+            elif who in ('violinist', 'guitarist'):                                           # the sleeves are fused to the coat flank in the sculpt: the same seam split as the Vampire (a sleeve class and a coat class, separate weights)
                 co_, F_, col_, att_ = mesh_arrays(body); zz = co_[:, 2]; near = np.full(len(co_), 9.0); legd = np.full(len(co_), 9.0)
                 for s_ in 'LR':
                     hd = np.array(J['hand' + s_]); near = np.minimum(near, np.minimum(seg_dist(co_, np.array(J['fA' + s_]), hd), seg_dist(co_, hd, hd + (0, 0, -.10))))
                     legd = np.minimum(legd, np.minimum(seg_dist(co_, np.array(J['th' + s_]), np.array(J['sh' + s_])), seg_dist(co_, np.array(J['sh' + s_]), np.array(J['ft' + s_]))))
                 armblk = smooth_step((.90 - zz) / .04) * (near > .085)                              # below the cuffs only the hand and the sleeve's own end follow the arm bones: the coat flank beside a raised arm does not
-                skw = smooth_step((legd - .095) / .03) * smooth_step((.93 - zz) / .40) * smooth_step((zz - .22) / .08)      # the coat skirt = what stands off the legs (the trousers inside the coat are not skirt), so the hem follows the hips and both legs, not one leg
+                skw = smooth_step((legd - .095) / .03) * smooth_step((.93 - zz) / .40) * smooth_step((zz - .22) / .08) if who == 'violinist' else sk      # the coat skirt = what stands off the legs (the trousers inside the coat are not skirt), so the hem follows the hips and both legs, not one leg
                 M_, names_ = skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=None, skirt=skw, skirt_leg=.12, skirt_keep2=.12, arm_block=armblk, arm_radius=.070, write=False, foot_cap=True)
                 cuff = np.zeros(len(co_), bool)
                 for s_, sd_ in (('L', 1), ('R', -1)):
@@ -1148,12 +1309,13 @@ def run(who, sizes=('full', 'mobile')):
         exp = [ao, body]
         decals, zc = face_decals(who, body, ao, feat); exp += decals
         if who == 'violinist': exp += make_beard_and_bun(extra, ao, q == 'mobile') + [make_hw_violinist(body, ao, Jq, q)]
+        if who == 'guitarist': exp += [make_hw_guitarist(body, ao, Jq, q)]
         if who == 'guitarist':
             cg, ex = cigarette(body, ao, zc); exp += [cg] + ex; exp += strap_anchors(body, ao)
         if who == 'vampire': exp += fangs(body, ao, zc) + vampire_anchors(body, ao, finfo, zc) + [make_hardware(body, ao, Jq, q), make_claws(ao, FJ, tips, q, flat_mat('claw_black', '#0a0a0e', .16))]
         for pname, raw, length, bottom, crop in cfg['props']:
-            p = make_bow(length) if raw is None else prop_from_raw(raw, pname, length, bottom); p.name = pname + '_' + q
-            if raw is not None: decimate(p, t['prop']); smooth_shade(p); project_colours(p, crop, lift=(.85, 1.12))
+            p = make_devil_guitar(q) if pname == 'guitar' else (make_bow(length) if raw is None else prop_from_raw(raw, pname, length, bottom)); p.name = pname + '_' + q
+            if raw is not None and pname != 'guitar': decimate(p, t['prop']); smooth_shade(p); project_colours(p, crop, lift=(.85, 1.12))
             if pname == 'violin': violin_recolour(p)
             for an, loc in ANCH[pname].items(): exp.append(empty(pname + '_' + an, loc, p))                        # '_' not '.': three.js strips dots from node names on load
             p.location = (0, 0, 0); exp.append(p)
