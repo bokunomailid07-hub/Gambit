@@ -117,7 +117,8 @@
     X.J.root.position.set(0, vy, vz); X.J.root.rotation.set(tip * (PI / 2 - .12), PI, 0); const XP = victimPose(t); if (released) { XP.handL.p = [.28, -.4, -.12]; XP.handR.p = [-.28, -.4, -.12]; XP.head = [.1, 0, .3]; XP.neck = [0, 0, 0]; XP.curlL = XP.curlR = .3; }
     L5.solve(X, XP); X.J.root.updateMatrixWorld(true);
     const blue = hold ? sm(seg(t, K.grab[0] + .02, K.grab[0] + .2)) : 0, white = sm(seg(t, K.white[0], K.white[1])); tint(X, '#8fcaff', blue * (1 - white)); if (white > 0) tint(X, '#f4f8ff', Math.max(blue * (1 - white), white));
-    const dis = sm(seg(t, K.dissolve[0], K.dissolve[1])); fade(X, 1 - dis); info.drained = white;
+    info.tintHex = white > 0 ? '#f4f8ff' : '#8fcaff'; info.tintK = white > 0 ? Math.max(blue * (1 - white), white) : blue * (1 - white);   // what a real victim piece should show (game.js copies it onto the piece)
+    const dis = sm(seg(t, K.dissolve[0], K.dissolve[1])); fade(X, 1 - dis); info.drained = white; info.alpha = 1 - dis; info.lift = vy; info.tip = tip; info.vz = vz;
     // ---- vampire
     if (released) { if (rise) V.J.root.position.y = rise * (1 - sm(seg(fall, 0, .5))); const Pa = after(ctx, fall); fxBite(ctx, t, V, X, true, true); return { P: Pa, info }; }
     const P = STAND(); const ap = sm(seg(t, K.approach[0], K.approach[1])), lean = sm(seg(t, K.pull[0], K.feint[0]));

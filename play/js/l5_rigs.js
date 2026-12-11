@@ -391,9 +391,22 @@
     const rig = VG.L5.build(id), url = base + id + '_' + tier + '.glb';
     if (!T.GLTFLoader) return Promise.resolve(rig);
     const P = glbCache[url] || (glbCache[url] = new Promise((res, rej) => new T.GLTFLoader().load(url, res, null, rej)));
-    return P.then(g => attachGLB(rig, g, tier)).catch(e => { console.warn('[VG.L5] glb failed, procedural body for', id, e); return rig; });
+    return P.then(g => attachGLB(rig, cloneGLB(g), tier)).catch(e => { console.warn('[VG.L5] glb failed, procedural body for', id, e); return rig; });
+  }
+  /* several instances of one character (the Vampire is eight Black Pawns): every attach gets its own clone of the cached glTF scene (SkeletonUtils keeps the skinning bound to the clone's bones) */
+  function cloneGLB(g) { return { scene: T.SkeletonUtils ? T.SkeletonUtils.clone(g.scene) : g.scene, animations: g.animations }; }
+  const glbReady = {};
+  /* preload the files of some characters (the theme's prepare step); after that buildSync() attaches a sculpt with no await, which VG.build needs */
+  function preloadGLB(ids, tier, base) {
+    tier = tier || (matchMedia('(pointer:coarse)').matches ? 'mobile' : 'full'); base = base || 'assets/l5/';
+    return Promise.all(ids.map(id => { const url = base + id + '_' + tier + '.glb'; if (!T.GLTFLoader) return null;
+      const P = glbCache[url] || (glbCache[url] = new Promise((res, rej) => new T.GLTFLoader().load(url, res, null, rej))); return P.then(g => { glbReady[url] = g; }).catch(e => { console.warn('[VG.L5] preload failed', url, e); }); }));
+  }
+  function buildSync(id, tier, base) {
+    tier = tier || (matchMedia('(pointer:coarse)').matches ? 'mobile' : 'full'); base = base || 'assets/l5/'; const rig = VG.L5.build(id), g = glbReady[base + id + '_' + tier + '.glb'];
+    if (g) { try { attachGLB(rig, cloneGLB(g), tier); } catch (e) { console.warn('[VG.L5] attach failed, procedural body for', id, e); } } return rig;
   }
 
   const BUILD = { violinist: buildViolinist, guitarist: buildGuitarist, vampire: buildVampire };
-  VG.L5 = { loadGLB, attachGLB, update, basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
+  VG.L5 = { loadGLB, preloadGLB, buildSync, attachGLB, update, basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
 })();

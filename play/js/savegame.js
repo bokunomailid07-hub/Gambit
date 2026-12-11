@@ -4,7 +4,7 @@
    A saved game is dropped when it ends, when a new game starts, or when it fails validation (a hand-edited or corrupt save never crashes the game).
    create(storage) takes any object with getItem / setItem / removeItem (the tests pass a fake). */
 (function (root) {
-  const VG = root.VG = root.VG || {}, KEY = 'vg-save', VERSION = 1, MAX_MOVES = 800, THEMES = ['stone', 'western', 'cosmos'], MODES = ['cpu', 'duo'], UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+  const VG = root.VG = root.VG || {}, KEY = 'vg-save', VERSION = 1, MAX_MOVES = 800, THEMES = ['stone', 'western', 'cosmos', 'level5'], MODES = ['cpu', 'duo'], UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 
   // replay a list of coordinate moves from the starting position; null if any move is not legal at that point
   function replay(CH, moves) {
