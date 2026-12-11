@@ -292,7 +292,7 @@
     const g = new T.Group(), r = rng(19), low = lowTier(), wet = [];
     const mk = (map, o = {}) => { const m = new T.MeshStandardMaterial(Object.assign({ map, roughness: .33, metalness: .06, envMapIntensity: .7 }, o)); wet.push(m); return m; };
     // 1. the 64 slabs, bevelled so every edge catches the moon and the lightning
-    const tg = projectUV(bevelGeo(.97, .12, .97, .02), 1 / .97, .485, .485), kinds = { l1: mk(tileTex('l1', 11), { color: '#ffffff' }), l2: mk(tileTex('l2', 12), { color: '#ffffff' }), d1: mk(tileTex('d1', 13), { roughness: .3, envMapIntensity: .9 }), d2: mk(tileTex('d2', 14), { roughness: .3, envMapIntensity: .9 }) };
+    const tg = projectUV(bevelGeo(.97, .12, .97, .02), 1 / .97, .485, .485); tg.translate(0, .004, 0); const kindsX = null, kinds = { l1: mk(tileTex('l1', 11), { color: '#ffffff' }), l2: mk(tileTex('l2', 12), { color: '#ffffff' }), d1: mk(tileTex('d1', 13), { roughness: .3, envMapIntensity: .9 }), d2: mk(tileTex('d2', 14), { roughness: .3, envMapIntensity: .9 }) };
     const slots = { l1: [], l2: [], d1: [], d2: [] };
     for (let rr = 0; rr < 8; rr++) for (let c = 0; c < 8; c++) { const lite = (c + rr) % 2 === 1, k = (lite ? 'l' : 'd') + (r() < (lite ? .3 : .34) ? 2 : 1); slots[k].push([c - 3.5, 3.5 - rr]); }
     Object.keys(slots).forEach(k => { const im = new T.InstancedMesh(tg, kinds[k], Math.max(1, slots[k].length)), m4 = new T.Matrix4(), col = new T.Color(); im.count = slots[k].length;
@@ -415,6 +415,7 @@
     // lights: the moon (the one shadow caster, low behind the castle so pieces are rim-lit and cast long shadows toward the camera), a cold front key, a sky fill, the lightning flash
     E.moon = new T.DirectionalLight('#a9c0ff', 1.2); E.moon.position.copy(MOON.clone().multiplyScalar(60)); E.moon.target.position.set(0, 0, 0);
     if (RT) RT.configureSun(E.moon, { enabled: !!(VG.theme && VG.theme.shadows), size: RT.profile.shadowSize, extent: 9, near: 1, far: 90 }); G.add(E.moon, E.moon.target);
+    if (E.moon.shadow) { E.moon.shadow.bias = -.0016; E.moon.shadow.normalBias = .09; }   // the bevelled slabs showed striped shadow acne at the far rank
     E.key = new T.DirectionalLight('#7c98d0', .95); E.key.position.set(6, 9, 13); G.add(E.key);
     E.hemi = new T.HemisphereLight('#3a4d70', '#10151b', .5); G.add(E.hemi);
     E.fl = new T.DirectionalLight('#d9e6ff', 0); E.fl.position.set(0, 12, -20); G.add(E.fl, E.fl.target);
