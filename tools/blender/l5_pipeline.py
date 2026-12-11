@@ -1326,6 +1326,11 @@ def zone_new_front(P, N):
     z = P[:, 2]; x = P[:, 0]; up = smooth_step((z - 1.10) / .03) * (1 - smooth_step((x - .12) / .03) * smooth_step((1.36 - z) / .03)); return np.maximum(up, smooth_step((.50 - z) / .03))
 
 
+def zone_vface(P, N):
+    """the Violinist's larger front drawing: the face and the beard only (the body comes from the clean turnaround crops)"""
+    return smooth_step((.105 - np.abs(P[:, 0])) / .02) * smooth_step((P[:, 2] - 1.385) / .02) * smooth_step((1.70 - P[:, 2]) / .03)
+
+
 def zone_new_back(P, N):
     """the back drawing is clean along the spine: everything between the arms, plus the shoulder caps (the arms are bent in the drawing, the mesh's hang straight)"""
     return np.maximum(smooth_step((.17 - np.abs(P[:, 0])) / .03), smooth_step((P[:, 2] - 1.30) / .03))
@@ -1338,6 +1343,7 @@ def zone_new_side(P, N):
 
 
 def cut_violinist_views():
+    prep_view('violinist_front.png', 'violinist_nf.png')
     cut_sheet('violinist_turnaround.png', (64, 38, 322, 584), 'violinist_front.png', width=700, paint=[(150, 270, 330, 470)]); cut_sheet('violinist_turnaround.png', (366, 46, 506, 584), 'violinist_side.png'); cut_sheet('violinist_turnaround.png', (330, 606, 538, 1128), 'violinist_back.png')
 
 
@@ -1347,7 +1353,8 @@ def cut_guitarist_views():
     cut_sheet('guitarist_turnaround.png', (78, 586, 312, 1126), 'guitarist_front.png'); cut_sheet('guitarist_turnaround.png', (328, 586, 552, 1126), 'guitarist_back.png'); cut_sheet('guitarist_turnaround.png', (406, 30, 548, 568), 'guitarist_side.png')
 
 
-TEX = {'violinist': dict(views=dict(front='violinist_front.png', side='violinist_side.png', back='violinist_back.png'), side_front='left', head=.24, share=.38), 'guitarist': dict(views=dict(front='guitarist_front.png', side='guitarist_side.png', back='guitarist_back.png'), side_front='left', head=.24, share=.38, layers=[dict(file='guitarist_front.png', kind='front', lm=dict(color='red', rows=(40, 105), cols=(200, 340), x=.0319, z=1.4981)), dict(file='guitarist_back.png', kind='back'), dict(file='guitarist_side.png', kind='side', mir=.6),
+TEX = {'violinist': dict(views=dict(front='violinist_front.png', side='violinist_side.png', back='violinist_back.png'), side_front='left', head=.24, share=.38, layers=[dict(file='violinist_front.png', kind='front'), dict(file='violinist_back.png', kind='back'), dict(file='violinist_side.png', kind='side'),
+        dict(file='violinist_nf.png', kind='front', cols=(0, 1), y0=42, y1=1117, xc=435.0, gain=2.2, zone=zone_vface, noforce=True, lm=dict(px=(430.0, 131.0, 45.0), x=.038, z=1.54))]), 'guitarist': dict(views=dict(front='guitarist_front.png', side='guitarist_side.png', back='guitarist_back.png'), side_front='left', head=.24, share=.38, layers=[dict(file='guitarist_front.png', kind='front', lm=dict(color='red', rows=(40, 105), cols=(200, 340), x=.0319, z=1.4981)), dict(file='guitarist_back.png', kind='back'), dict(file='guitarist_side.png', kind='side', mir=.6),
         dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=1.5, zone=zone_new_front, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981), noforce=True),
         dict(file='guitarist_nb.png', kind='back', cols=(0, 1), y0=67, y1=1116, xc=434.5, gain=1.5, zone=zone_new_back),
         dict(file='guitarist_ns.png', kind='side', cols=(0, 1), y0=69, y1=1115, xc=404.0, yc=-.105, gain=1.5, zone=zone_new_side, mir=.6, lm=dict(color='red', rows=(120, 200), cols=(380, 440), x=.0319, z=1.4981))]), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10), keep=(1.452, 1.705, .086, .12))}
@@ -1470,7 +1477,7 @@ def bake_tex(who, q, body, S, extra_warp=None):
         py = y0_ + (1 - (P[:, 2] - lo[2]) / (hi[2] - lo[2])) * (y1_ - y0_)
         lm = L.get('lm')
         if lm:                                                                                           # two-landmark head alignment: the drawn lenses / eyes against the decals on the sculpt (height, and for the front the width about the lens mid-point)
-            lmx, lmy, lsep = find_lm(sh['im'], lm['color'], lm['rows'], lm['cols']); pm = y0_ + (1 - (lm['z'] - lo[2]) / (hi[2] - lo[2])) * (y1_ - y0_)
+            lmx, lmy, lsep = lm['px'] if 'px' in lm else find_lm(sh['im'], lm['color'], lm['rows'], lm['cols']); pm = y0_ + (1 - (lm['z'] - lo[2]) / (hi[2] - lo[2])) * (y1_ - y0_)
             hw_ = smooth_step((P[:, 2] - (lm['z'] - .14)) / .05) * smooth_step(((lm['z'] + .20) - P[:, 2]) / .06); py = py + hw_ * (lmy - pm)
             if view == 'front' and lsep > 0:
                 k_ = lsep / (2 * lm['x'] / sc); px = xc_ + (px - xc_) * (1 + hw_ * (k_ - 1)) + hw_ * (lmx - xc_)

@@ -112,8 +112,15 @@ The sheet's head is only about 60 px wide, so projecting it onto the sculpt gave
 - **Mobile:** the head has too few vertices for the painted grin, so the mouth is a soft red smear with the fangs showing; the lowest coat hem shards still cut across the boots (the Pose B hem limit noted earlier).
 - Files: Full 1,571 KB (was 703 KB, +868 KB), Mobile 640 KB (was 287 KB, +353 KB). Triangles unchanged. Sheets: `l5_vampire_tex_full.png`, `_mobile.png` (sheet front, four body views, face close-ups); the earlier arms-forward and arms-overhead pose rows are not redrawn (only the face colouring changed; geometry and weights are the same).
 
+## Violinist face fix (replaces `violinist_full.glb` / `violinist_mobile.glb` again)
+
+The figure crops from the old turnaround have a head about 35 px wide, which gave a soft face. The new upstream front drawing (`violinist_front.png`, 864 x 1152, head about 100 px wide) is added as a face-only layer (`TEX['violinist']['layers']`, copied to `level5_raw/tex/violinist_nf.png` to avoid the name clash with the old crop): zone = face and beard (|x| < .105, z 1.385 - 1.70, soft edges), weight 2.2 so it wins over the older layers there, and the drawn eyes (landmark at px 430, 131, separation 45 px; the green is too pale for the colour detector, so `lm` takes `px` directly) are aligned to the eye decals (x +-.038, z 1.54): head shifted 1.7 cm, width scaled to the lens separation.
+- **Result:** both tiers show the heavy furrowed brow, the moustache, a continuous silver beard on a warm skin tone and the eyes on the drawn eyes. Before: blocky grey squares on the cheeks and chin and a beard that looked like a mask.
+- **Files:** Full 1,453 KB (was 1,448), Mobile 549 KB (was 546); triangles unchanged. Sheets: `l5_violinist_tex_full.png`, `_mobile.png` (new front drawing, four body views, violin, face close-ups). The play-pose row was not redrawn (only the face colouring changed).
+- **Not fixed:** the dark hair hood at the sides of the face, the plain white bun sphere, grey slabs in the coat on the side / back views, the violin still comes from the old crop (the new front holds it at his side, I have not re-projected it).
+
 ## Faces
 
 - **Guitarist:** the face comes from the larger front drawing with two-landmark alignment (see the redo above); it is clearer than before but still blocky.
-- **Violinist:** the beard is painted now and the eyes line up; the face is acceptable at the sheet's scale.
+- **Violinist:** see the Violinist face fix above (the larger new front drawing drives the face and beard).
 - **Vampire:** see the Vampire face fix above (painted face wins over the 60 px sheet head).
