@@ -34,8 +34,9 @@
   /* tint / fade by root (same keys as L5V.tint / L5V.fade, so the two can share a piece) */
   /* (a piece may carry one material or an array of them: Theme 2 bodies use both) */
   const mats = o => (Array.isArray(o.material) ? o.material : [o.material]);
-  function tint(root, hex, k) { const c = new T.Color(hex); root.traverse(o => { if (!o.isMesh || o.userData.ink || !o.material) return; if (!o.userData.tm) { o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); o.userData.tm = mats(o).map(m => (m.color ? m.color.clone() : null)); }
-    mats(o).forEach((m, i) => { const c0 = o.userData.tm[i]; if (m.color && c0) m.color.copy(c0).lerp(c, k); }); }); }
+  /* the colour is multiplied by the vertex colours / texture of a body, so a dark part of a piece only goes a little blue: the tint is also added as light (emissive), which colours every part alike */
+  function tint(root, hex, k) { const c = new T.Color(hex); root.traverse(o => { if (!o.isMesh || o.userData.ink || !o.material) return; if (!o.userData.tm) { o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); o.userData.tm = mats(o).map(m => (m.color ? m.color.clone() : null)); o.userData.te = mats(o).map(m => (m.emissive ? m.emissive.clone() : null)); }
+    mats(o).forEach((m, i) => { const c0 = o.userData.tm[i], e0 = o.userData.te[i]; if (m.color && c0) m.color.copy(c0).lerp(c, k); if (m.emissive && e0) m.emissive.copy(e0).lerp(c, k * .55); }); }); }
   function fade(root, a) { root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material) { mats(o).forEach(m => { m.transparent = a < 1; m.depthWrite = a >= 1; m.opacity = a; }); o.visible = a > .01; } }); }
 
   function burst(pts, n, t, t0, life, c, h, spd, up, grav, spread) {   // deterministic particle burst from c; t0 = start time
