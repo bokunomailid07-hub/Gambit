@@ -14,7 +14,7 @@ from mathutils import Vector, Matrix
 ROOT = os.path.abspath(os.path.join(os.path.dirname(globals().get('__file__', 'C:/Users/bokun/Documents/Gambit/tools/blender/l5_pipeline.py')), '..', '..'))
 RAW = os.path.join(ROOT, 'tools', 'raw_glb', 'level5_raw'); CROPS = os.path.join(ROOT, 'tools', 'raw_glb', 'inputs', 'level5', 'crops'); OUT = os.path.join(ROOT, 'play', 'assets', 'l5')
 DIM = dict(hips=.93, spine=.08, chest=.22, neck=.16, head=.07, shW=.205, shY=.11, upper=.29, fore=.27, hipW=.09, hipY=-.035, thigh=.42, shin=.40, ankle=.075)
-BODY_H = {'violinist': 1.66, 'guitarist': 1.66, 'vampire': 1.75}                      # total height incl. hair; the rig stands 1.63 m before hair
+BODY_H = {'violinist': 1.66, 'guitarist': 1.66, 'vampire': 1.75, 'white_queen_human': 1.80, 'white_queen_werewolf': 2.45}                      # total height incl. hair; the rig stands 1.63 m before hair
 TRIS = {'full': dict(body=14000, prop=3000), 'mobile': dict(body=4500, prop=1000)}
 TRIS_V = {'full': dict(body=15300, prop=0, pre=2900), 'mobile': dict(body=5400, prop=0, pre=900)}      # `pre`: what the hands, the face patch and the seam patches add after decimation, so the first attempt starts near the target      # the Vampire carries no prop: the whole budget goes to the body (decals and fangs add a few hundred)
 
@@ -37,7 +37,7 @@ def import_raw(name, new):
     return ob
 
 
-def keep_islands(o, min_frac=.01):
+def keep_islands(o, min_frac=.01, purge=False):
     bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table(); seen = set(); isl = []
     for f in bm.faces:
         if f.index in seen: continue
@@ -49,7 +49,7 @@ def keep_islands(o, min_frac=.01):
                     if g.index not in seen: seen.add(g.index); st.append(g)
         isl.append(cur)
     big = max(len(i) for i in isl); kill = [f for i in isl if len(i) < big * min_frac for f in i]
-    bmesh.ops.delete(bm, geom=kill, context='FACES_ONLY'); bm.to_mesh(o.data); bm.free(); o.data.update(); return len(isl)
+    bmesh.ops.delete(bm, geom=kill, context='FACES' if purge else 'FACES_ONLY'); bm.to_mesh(o.data); bm.free(); o.data.update(); return len(isl)          # purge: also drop the vertices the dropped islands leave behind (they would stretch the bounding box that normalise() scales by)
 
 
 def cut_box(o, pred):
@@ -534,6 +534,7 @@ def add_masks(o, who, col, hipz=None):
        _HAIR   silver hair: 0 at the roots, rising to 1 at the tips (and 1 over the whole bun), so the sway grows toward the ends"""
     co = np.array([v.co for v in o.data.vertices]); z = co[:, 2]; hi = co.max(0); col = col ** (1 / 2.2)                       # masks read the colour in the perceptual space the thresholds were tuned in
     if who == 'violinist': sk = smooth_step((.93 - z) / .40) * (z > .50)
+    elif who.startswith('white_queen'): sk = np.zeros(len(co))                                # jeans and fur: no coat skirt, the hem sways through the cloth / fur strips of the rig
     elif who == 'vampire':                                                                  # the blood-red coat from the hip line down (0 at the hip, 1 at the hem at z .22); not the sleeves, not the black trousers inside the open front
         red = (col[:, 0] > col[:, 1] + .12) & (col[:, 0] > col[:, 2] + .12); sk = smooth_step((hipz - z) / (hipz - .22)) * (z < hipz) * red * ~((np.abs(co[:, 0]) > .20) & (z > .60))
     else:
@@ -639,7 +640,7 @@ def face_decals(who, body, ao, feat):
         loc, nrm = surface_hit(body, (0, -.5, zc + .006))
         if loc is not None: out.append(disc('shade_bridge', loc, Vector((0, -1, 0)), .0085 if who != 'guitarist' else .0074, rim, sx=1.6, sz=.36 if who == 'guitarist' else .28, lift=.0090 if who == 'vampire' else .0062 if who == 'guitarist' else .0040))
     else:
-        white = flat_mat('eye_white', '#e9e7df', .4); iris = flat_mat('eye_emerald', '#1fa85a', .2, '#1fa85a', .9)
+        white = flat_mat('eye_white', '#e9e7df', .4); ic = '#38b6ff' if who == 'white_queen_human' else '#1fa85a'; iris = flat_mat('eye_emerald', ic, .2, ic, .9)          # the human White Queen: bright blue pupils
         for sd in (1, -1):
             loc, nrm = surface_hit(body, (sd * xs, -.5, zc))
             if loc is None: continue
@@ -1602,6 +1603,7 @@ def vampire_warp(view, P, px, py, sc, sh):
 TEXWARP['vampire'] = vampire_warp
 CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, tris=TRIS_VI, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)], tex=True),
        'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), tris=TRIS_GI, props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')], tex=True),
+       'white_queen_human': dict(raw='white_queen_human', crop='white_queen_human_front.png', arm_clamp=True, leg_ramp=None, props=[], tris={'full': dict(body=16200, prop=0), 'mobile': dict(body=5100, prop=0)}),
        'vampire': dict(raw='vampire', crop='vampire_front.png', arm_clamp=True, leg_ramp=None, props=[], fingers=True, tris=TRIS_V, feat_rows=.125, tex=True)}
 # anchor tables = play/js/l5_rigs.js (three x, y, z) -> Blender (x, -z, y)
 ANCH = {'violin': {'neckGrip': (0, 0, .30), 'chin': (-.07, .02, -.11), 'bridge': (0, -.05, -.02), 'scroll': (0, 0, .49), 'tail': (0, 0, -.17)},
