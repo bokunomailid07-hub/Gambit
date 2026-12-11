@@ -1,0 +1,6 @@
+{
+  "_note": "Optional recordings for the Level 5 storm arena. List file names (in this folder) per kind; an empty list keeps the procedural sound.",
+  "thunder": [],
+  "howl": [],
+  "bats": []
+}

@@ -1,0 +1,513 @@
+/* Void Gambit - Level 5 environment (VG.L5ENV): "Gothic Castle Storm & Graveyard".
+   Its own world and its own ThemeRuntime container ('level5'); nothing here comes from the Amber Canyon arena.
+   References: tools/raw_glb/inputs/level5/env_ref_1..3.jpg (castle on a crag under a huge moon, misty gorge with an arch bridge, bare framing trees, bats).
+
+   Layout (north = -z, the castle side; the board is at the origin, tile (c, r) at x = c - 3.5, z = 3.5 - r, top at y = 0; the ground is at GY):
+     - sky dome: storm clouds that swirl, a huge moon with a halo, sheet lightning that lights the clouds around a chosen sector (shader, follows the camera)
+     - far mountain rings (snow caps), a pine forest on the hills, bare twisted trees framing the board
+     - a gorge with a river and drifting mist to the north, a stone arch bridge with torches, the castle on its crag (gothic spires, ramparts, amber windows that flicker)
+     - the graveyard ring round the board: wet earth + cobble path + cracked stone border, tombstones, crosses, iron fence, broken pillars, a mausoleum, braziers
+     - weather: slanted rain (one LineSegments draw), ripples on the puddles (one Points draw), ground mist layers
+     - 8 lightning sectors (N, NE, E, SE, S, SW, W, NW): every 8-18 s a multi-stroke forked bolt + sheet flash in a different sector, a scene-light flash, then a delayed thunderclap (VG.L5AUDIO)
+     - bat flocks: circling the spires, and a flock that sweeps across the moon every 45-80 s (one InstancedMesh, flapping in the vertex shader)
+   Tiers: Full / Mobile (RT.profile.mobile) scale the rain, mist, tree, tombstone, bat and light counts.
+   Debug: VG.L5ENV.debug.strike(sectorIndex?), .bats(), .state(); ?l5debug in the URL shows a button panel (lightning sectors, bats, howl, thunder). */
+(function () {
+  'use strict';
+  const VG = window.VG, T = THREE, ENV = VG.ENV, RT = VG.ThemeRuntime, TAU = Math.PI * 2, qs = new URLSearchParams(location.search);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t, sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const hdr = ENV.hdr || ((h, k) => new T.Color(h).multiplyScalar(k)), GY = -1.6, FOGC = '#17212f', SKYC = '#0a0f18';
+  const lowTier = () => !!(RT && RT.profile.mobile);
+  let G = null, E = null, saved = null, envRT = null;
+
+  function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  const dirOf = a => new T.Vector3(Math.sin(a), 0, -Math.cos(a));           // sector azimuth (0 = north / the castle) -> horizontal direction
+  const SECTORS = ['N (castle)', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], SEC_A = SECTORS.map((_, i) => i * TAU / 8);
+  const MOON = new T.Vector3(.3, .46, -.83).normalize();                    // the moon: high behind the castle spires, a little to the east of them
+
+  /* ---------------------------------------------------------------- terrain: one height function used by the mesh, the forest and the props */
+  function hgt(x, z) {
+    const r = Math.hypot(x, z), flat = 1 - sm(19, 25, r); if (flat >= 1) return GY;
+    const n = ENV.vn(x * .045, z * .045, 3) * .6 + ENV.vn(x * .11, z * .11, 8) * .3 + ENV.vn(x * .3, z * .3, 5) * .1;
+    let h = (n - .35) * 7 * sm(18, 50, r) + sm(45, 110, r) * 24 * (.5 + n);                      // rolling hills that rise into a bowl round the valley
+    h -= 15 * Math.exp(-Math.pow((z + 40) / 8.5, 2)) * (1 - sm(34, 64, Math.abs(x)));            // the gorge north of the graveyard (the river runs in it)
+    const cd = Math.hypot((x + 5) * .9, z + 83); h += 25 * Math.exp(-Math.pow(cd / 19, 2)) * (.75 + .5 * ENV.vn(x * .2, z * .2, 11));   // the castle crag
+    return GY + h * (1 - flat);
+  }
+  const CASTLE = { x: -5, z: -83 }; CASTLE.y = () => hgt(CASTLE.x, CASTLE.z) - 1.2;
+
+  /* ---------------------------------------------------------------- procedural textures (canvas 2D) */
+  function canvasTex(size, draw, o = {}) {
+    const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'); draw(x, size); const t = new T.CanvasTexture(c);
+    if (o.srgb) t.encoding = T.sRGBEncoding; t.anisotropy = 4; if (o.repeat) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(o.repeat, o.repeat); } return t;
+  }
+  /* the graveyard ground: wet soil with puddles (colour / roughness / bump), a cobble ring path + four spokes, a cracked stone border. 44 m across. */
+  function groundMaps() {
+    const S = 1024, W = 44, px = m => m / W * S, r = rng(5), C = ['#0f141a', '#2a3340'];
+    const cc = document.createElement('canvas'), rc = document.createElement('canvas'), bc = document.createElement('canvas'); [cc, rc, bc].forEach(c => { c.width = c.height = S; });
+    const col = cc.getContext('2d'), rou = rc.getContext('2d'), bum = bc.getContext('2d');
+    col.fillStyle = '#10161d'; col.fillRect(0, 0, S, S); rou.fillStyle = '#d0d0d0'; rou.fillRect(0, 0, S, S); bum.fillStyle = '#808080'; bum.fillRect(0, 0, S, S);
+    for (let i = 0; i < 9000; i++) { const x = r() * S, y = r() * S, s = 1 + r() * 3, v = 12 + r() * 26; col.fillStyle = `rgb(${v * .8 | 0},${v | 0},${v * 1.25 | 0})`; col.beginPath(); col.arc(x, y, s, 0, TAU); col.fill(); }   // soil grain
+    const ring = (r0, r1, fn) => { const n = Math.floor(TAU * (r0 + r1) / 2 / .34); for (let i = 0; i < n * 3; i++) { const a = r() * TAU, rr = r0 + r() * (r1 - r0); fn(S / 2 + Math.cos(a) * px(rr), S / 2 + Math.sin(a) * px(rr), a); } };
+    const cobble = (x, y) => { const s = px(.17 + r() * .09), v = 30 + r() * 38; col.fillStyle = `rgb(${v | 0},${(v * 1.04) | 0},${(v * 1.2) | 0})`; col.beginPath(); col.ellipse(x, y, s, s * (.7 + r() * .3), r() * 3, 0, TAU); col.fill(); bum.fillStyle = '#c8c8c8'; bum.beginPath(); bum.ellipse(x, y, s * .8, s * .6, 0, 0, TAU); bum.fill(); rou.fillStyle = '#9a9a9a'; rou.beginPath(); rou.ellipse(x, y, s * .8, s * .6, 0, 0, TAU); rou.fill(); };
+    ring(7.5, 9.6, cobble);                                                                          // the cobble ring path
+    [0, 1, 2, 3].forEach(k => { const a = k * Math.PI / 2; for (let i = 0; i < 380; i++) { const d = 9.6 + r() * 9.4, off = (r() - .5) * 1.8, x = S / 2 + Math.cos(a) * px(d) - Math.sin(a) * px(off), y = S / 2 + Math.sin(a) * px(d) + Math.cos(a) * px(off); cobble(x, y); } });   // spokes
+    for (let i = 0; i < 70; i++) { const a = r() * TAU, d = 10 + r() * 10, x = S / 2 + Math.cos(a) * px(d), y = S / 2 + Math.sin(a) * px(d), s = px(.5 + r() * 1.3); [[rou, '#2c2c2c'], [col, 'rgba(14,22,34,.85)']].forEach(([ctx, c]) => { const g = ctx.createRadialGradient(x, y, 0, x, y, s); g.addColorStop(0, c); g.addColorStop(.8, c); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, s, 0, TAU); ctx.fill(); }); }   // puddles: dark, mirror-smooth
+    for (let i = 0; i < 26; i++) { const a = r() * TAU, d = 5.6 + r() * 3.5; let x = S / 2 + Math.cos(a) * px(d), y = S / 2 + Math.sin(a) * px(d); bum.strokeStyle = '#303030'; bum.lineWidth = 1.5; col.strokeStyle = 'rgba(0,0,0,.6)'; col.lineWidth = 1.2; col.beginPath(); bum.beginPath(); col.moveTo(x, y); bum.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (r() - .5) * 26; y += (r() - .5) * 26; col.lineTo(x, y); bum.lineTo(x, y); } col.stroke(); bum.stroke(); }   // cracks
+    const mk = (c, srgb) => { const t = new T.CanvasTexture(c); if (srgb) t.encoding = T.sRGBEncoding; t.anisotropy = 4; return t; };
+    return { map: mk(cc, true), rough: mk(rc), bump: mk(bc) };
+  }
+  const stoneTex = (seed, base) => canvasTex(256, (x, S) => { const r = rng(seed); x.fillStyle = base; x.fillRect(0, 0, S, S); for (let i = 0; i < 2600; i++) { const v = (r() - .5) * 34; x.fillStyle = `rgba(${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${Math.abs(v) / 255})`; x.fillRect(r() * S, r() * S, 1 + r() * 4, 1 + r() * 4); } x.strokeStyle = 'rgba(0,0,0,.5)'; for (let i = 0; i < 6; i++) { let px = r() * S, py = r() * S; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 7; k++) { px += (r() - .5) * 40; py += (r() - .3) * 40; x.lineTo(px, py); } x.stroke(); } }, { srgb: true, repeat: 1 });
+  function noiseTex() { return canvasTex(128, (x, S) => { const r = rng(3), id = x.createImageData(S, S); for (let i = 0; i < S * S; i++) { const v = ENV.vn((i % S) / S * 8, Math.floor(i / S) / S * 8, 2) * .6 + r() * .4; id.data.set([255, 255, 255, v * 255], i * 4); } x.putImageData(id, 0, 0); }); }
+
+  /* ---------------------------------------------------------------- the sky: a shader dome that follows the camera (z = w: drawn only where nothing nearer covers it) */
+  function skyDome() {
+    const m = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false,
+      uniforms: { uMoon: { value: MOON.clone() }, uT: { value: 0 }, uFlash: { value: 0 }, uFDir: { value: new T.Vector3(0, .3, -1) } },
+      vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position = p.xyww; }',
+      fragmentShader: ['uniform vec3 uMoon; uniform vec3 uFDir; uniform float uT; uniform float uFlash; varying vec3 vD;',
+        'float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+        'float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }',
+        'float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * n(p); p = p * 2.03 + vec2(3.1, 1.7); a *= .5; } return s; }',
+        'void main(){ vec3 d = normalize(vD); float y = clamp(d.y, -.3, 1.); vec3 mn = normalize(uMoon);',
+        // nocturnal gradient: near-black zenith, storm blue-slate, a cold silver-blue mist at the horizon
+        ' vec3 c = mix(vec3(.30, .38, .50), vec3(.11, .15, .23), smoothstep(0., .22, y)); c = mix(c, vec3(.035, .05, .085), smoothstep(.18, .85, y)); if (d.y < 0.) c = mix(c, vec3(.12, .16, .22), clamp(-d.y * 5., 0., 1.));',
+        // faint stars in the gaps of the cloud
+        ' vec2 g = vec2(atan(d.z, d.x) * 90., asin(clamp(d.y, -1., 1.)) * 90.); vec2 gi = floor(g), gf = fract(g) - .5; float rr = h(gi); float st = step(.985, rr) * smoothstep(.2, .0, length(gf - (vec2(h(gi + 3.7), h(gi + 9.1)) - .5) * .6)) * (.6 + .4 * sin(uT * (1.5 + rr * 3.) + rr * 50.));',
+        // the moon: a huge luminous disc with maria, an inner glow and a wide soft halo
+        ' float ms = dot(d, mn); float mar = .78 + .22 * fbm(d.xz * 30. + d.y * 25.) + .06 * fbm(d.xz * 90.);',
+        ' vec3 moon = vec3(.91, .95, 1.) * 1.9 * smoothstep(.9922, .9930, ms) * mar;',
+        ' c += moon + vec3(.55, .66, .95) * pow(max(ms, 0.), 60.) * .55 + vec3(.40, .50, .78) * pow(max(ms, 0.), 8.) * .16 + vec3(.25, .33, .55) * pow(max(ms, 0.), 2.) * .05;',
+        // storm clouds: domain-warped, swirling slowly round the zenith; silver rims toward the moon, dark and bruised away from it
+        ' vec2 q = d.xz / (d.y + .32) * vec2(1.15, 1.9); q += vec2(fbm(q * .7 + uT * .013), fbm(q * .7 + 7.3 - uT * .011)) * 1.25; q += vec2(uT * .01, uT * .004);',
+        ' float cd = fbm(q * 1.1), cs = fbm(q * 1.1 + normalize(mn.xz) * .16); float dens = smoothstep(.42, .72, cd) * smoothstep(-.02, .14, d.y); float lit = clamp((cd - cs) * 6. + .35, 0., 1.);',
+        ' float nearM = pow(max(ms, 0.), 5.); vec3 cloud = mix(vec3(.025, .035, .06), vec3(.12, .15, .21), cd); cloud += vec3(.55, .68, .95) * lit * (.25 + .9 * nearM) * dens; cloud += vec3(.35, .45, .7) * nearM * .35;',
+        ' c = mix(c, cloud, dens * .92);',
+        ' vec2 q2 = d.xz / (d.y + .55) * vec2(.8, 4.5) + vec2(uT * .004, 0.); float ci = smoothstep(.52, .85, fbm(q2)) * smoothstep(.12, .4, d.y); c += vec3(.35, .45, .65) * ci * .12 * (.4 + nearM * 2.);',
+        // sheet lightning: the clouds around the struck sector flare cold white-blue
+        ' float lobe = smoothstep(.15, .97, dot(d, normalize(uFDir))); c += vec3(.5, .62, 1.) * uFlash * (.18 + 1.25 * dens * (.4 + .8 * fbm(q * 2.3 + uFlash))) * lobe + vec3(.14, .18, .3) * uFlash * .5;',
+        ' c += vec3(.8, .9, 1.) * st * smoothstep(.2, .55, d.y) * (1. - dens) * (1. - .85 * nearM);',
+        ' gl_FragColor = vec4(c, 1.); }'].join('\n') });
+    const s = new T.Mesh(new T.SphereGeometry(150, 40, 24), m); s.renderOrder = 1000; s.frustumCulled = false; s.userData.noMerge = true; return s;
+  }
+  /* the reflection probe: a dark storm gradient + the moon as one hot quad, so wet stone, iron and armour catch a cold moon highlight */
+  function envMap(rd) {
+    const es = new T.Scene(), g = new T.SphereGeometry(40, 24, 16), p = g.attributes.position, col = new Float32Array(p.count * 3), c = new T.Color();
+    for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 40; c.set(y > .45 ? '#0e1522' : y > .05 ? '#26344a' : y > -.05 ? '#5b7089' : '#10161d'); col.set([c.r, c.g, c.b], i * 3); } g.setAttribute('color', new T.BufferAttribute(col, 3));
+    es.add(new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide })));
+    const s = new T.Mesh(new T.PlaneGeometry(13, 13), new T.MeshBasicMaterial({ color: hdr('#d6e6ff', 7), side: T.DoubleSide })); s.position.copy(MOON.clone().multiplyScalar(30)); s.lookAt(0, 0, 0); es.add(s);
+    const pm = new T.PMREMGenerator(rd), rt = pm.fromScene(es, .03); pm.dispose(); es.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); envRT = rt; return rt.texture;
+  }
+
+  /* ---------------------------------------------------------------- geometry helpers: vertex-coloured parts merged into one mesh per material */
+  const BGU = () => T.BufferGeometryUtils;
+  function part(geo, hex, m4) { const g = geo.index ? geo.toNonIndexed() : geo; if (m4) g.applyMatrix4(m4); const n = g.attributes.position.count, c = new Float32Array(n * 3), k = new T.Color(hex); for (let i = 0; i < n; i++) c.set([k.r, k.g, k.b], i * 3); g.setAttribute('color', new T.BufferAttribute(c, 3)); if (!g.attributes.uv) g.setAttribute('uv', new T.BufferAttribute(new Float32Array(n * 2), 2)); g.deleteAttribute('uv2'); return g; }
+  const M = (x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) => new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromEuler(new T.Euler(rx, ry, rz)), new T.Vector3(sx, sy, sz));
+  const merge = list => { const m = BGU().mergeBufferGeometries(list, false); list.forEach(g => g.dispose()); m.computeVertexNormals(); return m; };
+  const box = (w, h, d, hex, x, y, z, ry = 0) => part(new T.BoxGeometry(w, h, d), hex, M(x, y + h / 2, z, ry));
+  const cone = (r, h, seg, hex, x, y, z, ry = 0) => part(new T.ConeGeometry(r, h, seg), hex, M(x, y + h / 2, z, ry));
+  const cyl = (r0, r1, h, seg, hex, x, y, z) => part(new T.CylinderGeometry(r1, r0, h, seg), hex, M(x, y + h / 2, z));
+
+  /* ---------------------------------------------------------------- the castle: keep, wings, curtain wall, a forest of spires, crenellations; windows are a separate instanced mesh */
+  function castle() {
+    const r = rng(21), L = [], WIN = [], W0 = '#111823', W1 = '#0d131c', ROOF = '#0a0e16', pick = () => (r() < .5 ? W0 : W1);
+    const tower = (x, z, rad, h, spireH, seg = 8) => { L.push(cyl(rad * 1.05, rad, h, seg, pick(), x, 0, z)); L.push(cyl(rad * 1.3, rad * 1.15, .9, seg, W0, x, h - .9, z)); L.push(cone(rad * 1.25, spireH, seg, ROOF, x, h, z)); for (let k = 0; k < 2; k++) WIN.push([x + (r() - .5) * rad * .8, h * (.45 + k * .22), z + rad * 1.04]); };
+    // the keep and its great hall
+    L.push(box(15, 13, 9, W0, 0, 0, 0)); L.push(box(9, 7, 9.4, W1, 0, 13, 0)); L.push(cone(5.4, 8, 4, ROOF, 0, 20, 0, Math.PI / 4));
+    L.push(box(5.4, 26, 5.4, W0, 0, 0, -1)); L.push(box(6.4, 1.4, 6.4, W1, 0, 26, -1)); L.push(cone(4.7, 17, 4, ROOF, 0, 27.4, -1, Math.PI / 4)); L.push(cone(.35, 6, 6, ROOF, 0, 44.4, -1));
+    L.push(box(5, 15, 5, W1, -8.4, 0, 0)); L.push(cone(3.9, 10, 4, ROOF, -8.4, 15, 0, Math.PI / 4)); L.push(box(5, 18, 5, W0, 8.6, 0, -.5)); L.push(cone(3.9, 12, 4, ROOF, 8.6, 18, -.5, Math.PI / 4));
+    // the wings and curtain wall with crenellations
+    L.push(box(34, 6.5, 5, W1, 0, 0, 5.5)); for (let i = -16; i <= 16; i += 1.5) L.push(box(.9, 1.1, 1.1, W0, i, 6.5, 7.6));
+    L.push(box(16, 9, 5, W0, -17, 0, 1)); L.push(box(16, 9, 5, W0, 17, 0, 1)); for (let i = -9; i <= 9; i += 1.6) { L.push(box(.9, 1.1, 1, W1, -17 + i, 9, 3.3)); L.push(box(.9, 1.1, 1, W1, 17 + i, 9, 3.3)); }
+    // corner towers, turrets and a spire forest
+    tower(-23, 2, 2.4, 17, 11); tower(23, 2, 2.4, 19, 12); tower(-14, 7.8, 1.7, 12, 8); tower(14, 7.8, 1.7, 12, 8); tower(-4.6, 6, 1.5, 11, 7, 6); tower(4.6, 6, 1.5, 11, 7, 6); tower(-12, -3, 2, 22, 13); tower(12, -3, 2, 24, 14);
+    [[-3, -3.5, 1.1, 18], [3.2, -4, 1, 21], [-6.5, -1, .9, 15], [6.5, -2, .9, 16], [-19, -2, 1.1, 14], [19.5, -2, 1.1, 15]].forEach(([x, z, rad, h]) => tower(x, z, rad, h, 5 + r() * 4, 6));
+    for (let i = 0; i < 14; i++) L.push(cone(.35 + r() * .3, 3 + r() * 5, 5, ROOF, (r() - .5) * 38, 9 + r() * 6, (r() - .5) * 8));                     // pinnacles and finials
+    const geo = merge(L), mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: .05, emissive: new T.Color('#9ab8ff'), emissiveIntensity: 0 }), mesh = new T.Mesh(geo, mat); mesh.userData.noMerge = true;
+    // amber windows (instanced pointed-arch quads), facing the board
+    [[-5, 8.5, 4.55], [-1.7, 8.5, 4.55], [1.7, 8.5, 4.55], [5, 8.5, 4.55], [-2.2, 15.5, 4.75], [0, 15.5, 4.75], [2.2, 15.5, 4.75], [-1, 22, 1.75], [1, 22, 1.75], [0, 30, 1.75], [0, 34.5, 1.75]].forEach(a => WIN.push(a));   // the hall, upper hall and keep (explicit front-face positions)
+    for (let i = -14; i <= 14; i += 2.8) { WIN.push([i, 1.6, 8.07]); WIN.push([i, 4, 8.07]); }
+    const wg = new T.PlaneGeometry(.55, 1.15), wm = new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false }), wi = new T.InstancedMesh(wg, wm, WIN.length), rows = [], m4 = new T.Matrix4(), col = new T.Color();
+    WIN.forEach((w, i) => { m4.makeTranslation(w[0], w[1] + .6, w[2]); wi.setMatrixAt(i, m4); col.set('#ffa640').multiplyScalar(1.4 + r() * .6); wi.setColorAt(i, col); rows.push({ k: 1 + r() * .6, ph: r() * 9, sp: .8 + r() * 2 }); });
+    wi.instanceMatrix.needsUpdate = true; wi.instanceColor.needsUpdate = true; wi.userData.noMerge = true; wi.frustumCulled = false;
+    const g = new T.Group(); g.add(mesh, wi); g.userData = { mat, wi, rows, base: new T.Color('#ffa640') }; return g;
+  }
+  /* the stone arch bridge over the gorge, with parapets and torches (the piers sink into the mist) */
+  function bridge() {
+    const L = [], S0 = '#161d28', S1 = '#1c2531', x0 = -1.5, z0 = -23, z1 = -63, n = 4, span = (z0 - z1) / n, deck = GY + 2.5;
+    L.push(box(4.8, .55, z0 - z1 + 2, S1, x0, deck - .55, (z0 + z1) / 2)); [-2.2, 2.2].forEach(s => { L.push(box(.45, 1, z0 - z1 + 2, S0, x0 + s, deck, (z0 + z1) / 2)); });
+    for (let i = 0; i <= n; i++) { const z = z0 - i * span; L.push(box(5, 20, 1.7, S0, x0, deck - 20.5, z)); L.push(box(5.4, .9, 2.1, S1, x0, deck - 1.4, z)); }
+    for (let i = 0; i < n; i++) { const zc = z0 - (i + .5) * span; [-2.35, 2.35].forEach(s => L.push(part(new T.TorusGeometry(span / 2 - .9, .55, 8, 22, Math.PI), S1, M(x0 + s, deck - 1.6, zc, Math.PI / 2)))); }
+    L.push(box(4.8, 3.2, 3, S0, x0, GY - .6, z0 + 3.2)); L.push(box(4.4, 3, 3, S0, x0, GY - .4, z1 - 2));                                   // the abutments
+    const m = new T.Mesh(merge(L), new T.MeshStandardMaterial({ vertexColors: true, roughness: .8, metalness: .05 })); m.castShadow = false; m.userData.noMerge = true;
+    const torches = []; for (let i = 0; i <= 8; i++) { [-2.2, 2.2].forEach((s, k) => { if ((i + k) % 2) return; torches.push(new T.Vector3(x0 + s, deck + 1.5, z0 - i * (z0 - z1) / 8)); }); }
+    return { mesh: m, torches };
+  }
+  /* mountains: three misty rings of ridges (snow on the highest), pre-lit vertex colours so they read as silhouettes with a cold moon edge */
+  function mountains() {
+    const out = [], R = [[132, 58, '#1b2635', 4], [112, 44, '#243246', 9], [96, 32, '#2f4058', 15]], seg = 120;
+    R.forEach(([rad, hmax, hex, seed]) => {
+      const pos = [], col = [], idx = [], base = new T.Color(hex), snow = new T.Color('#aebfd6'), dark = new T.Color('#0b1119');
+      for (let i = 0; i <= seg; i++) { const a = i / seg * TAU, nh = ENV.vn(Math.cos(a) * 3 + seed, Math.sin(a) * 3, seed) * .65 + ENV.vn(Math.cos(a) * 9 + seed, Math.sin(a) * 9, seed + 2) * .35, pk = Math.pow(nh, 1.7), h = 8 + pk * hmax, moonward = clamp(Math.cos(a - Math.atan2(MOON.x, -MOON.z)) * .5 + .5, 0, 1);
+        pos.push(Math.sin(a) * rad, GY - 12, -Math.cos(a) * rad, Math.sin(a) * (rad - h * .6), GY - 12 + h + 12, -Math.cos(a) * (rad - h * .6)); const top = base.clone().lerp(snow, smoothTop(pk) * (.5 + .5 * moonward));
+        col.push(dark.r, dark.g, dark.b, top.r, top.g, top.b); if (i < seg) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); g.setIndex(idx);
+      const m = new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })); m.userData.noMerge = true; out.push(m);
+    }); return out;
+  }
+  const smoothTop = k => sm(.45, .9, k);
+
+  /* ---------------------------------------------------------------- props */
+  function terrainMesh() {
+    const SZ = 280, N = lowTier() ? 90 : 130, g = new T.PlaneGeometry(SZ, SZ, N, N); g.rotateX(-Math.PI / 2); const p = g.attributes.position, col = new Float32Array(p.count * 3), c = new T.Color(), lo = new T.Color('#0b1118'), mid = new T.Color('#1b2430'), hi = new T.Color('#33425a'), top = new T.Color('#6b7f99');
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), y = hgt(x, z); p.setY(i, y); const t = (y - GY + 6) / 36, n = ENV.vn(x * .4, z * .4, 6); c.copy(lo).lerp(mid, sm(0, .35, t)).lerp(hi, sm(.3, .7, t)).lerp(top, sm(.78, 1, t) * .6).multiplyScalar(.85 + n * .35); col.set([c.r, c.g, c.b], i * 3); }
+    g.setAttribute('color', new T.BufferAttribute(col, 3)); g.computeVertexNormals(); const m = new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true, roughness: .92, metalness: 0, flatShading: true })); m.receiveShadow = false; m.userData.noMerge = true; return m;
+  }
+  function pines(n) {
+    const r = rng(9), L = [[2.6, 3.4, 0], [2.0, 3.2, 2.2], [1.3, 3.0, 4.2]].map(([rad, h, y]) => cone(rad, h, 7, '#0e1b22', 0, y, 0)); L.push(cyl(.25, .25, 1.2, 5, '#0a0f12', 0, -.6, 0));
+    const geo = merge(L), im = new T.InstancedMesh(geo, new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }), n), m4 = new T.Matrix4(); let k = 0;
+    for (let i = 0; i < n * 6 && k < n; i++) { const a = r() * TAU, d = 32 + r() * 78, x = Math.sin(a) * d, z = -Math.cos(a) * d, y = hgt(x, z); if (y < GY + 1 || (Math.abs(x + 5) < 22 && z < -62) || (Math.abs(x) < 34 && z < -26 && z > -62)) continue; const s = .8 + r() * 1.5; m4.compose(new T.Vector3(x, y - .3, z), new T.Quaternion().setFromEuler(new T.Euler(0, r() * 6, 0)), new T.Vector3(s, s * (1 + r() * .5), s)); im.setMatrixAt(k++, m4); }
+    im.count = k; im.instanceMatrix.needsUpdate = true; im.userData.noMerge = true; return im;
+  }
+  /* a bare gothic tree: a trunk that forks into twisting branches, drawn as one merged tapered-cylinder mesh */
+  function deadTree(seed) {
+    const r = rng(seed), L = [], br = (p, dir, len, rad, depth) => {
+      const end = p.clone().addScaledVector(dir, len), g = new T.CylinderGeometry(rad * .62, rad, len, 5), q = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), dir), mid = p.clone().addScaledVector(dir, len / 2);
+      L.push(part(g, '#0c0f13', new T.Matrix4().compose(mid, q, new T.Vector3(1, 1, 1)))); if (depth <= 0) return;
+      const n = depth > 2 ? 2 : 2 + (r() < .5 ? 1 : 0); for (let i = 0; i < n; i++) { const d = dir.clone().add(new T.Vector3((r() - .5) * 1.5, (r() - .2) * .7 + .25, (r() - .5) * 1.5)).normalize(); br(end, d, len * (.68 + r() * .12), rad * .64, depth - 1); } };
+    br(new T.Vector3(), new T.Vector3((r() - .5) * .25, 1, (r() - .5) * .25).normalize(), 2.6, .34, 4); return merge(L);
+  }
+  /* graveyard furniture: slabs, crosses, obelisks, broken pillars, iron fence panels, a mausoleum */
+  function gravestones() {
+    const out = [], lowT = lowTier(), r = rng(33), stone = new T.MeshStandardMaterial({ map: stoneTex(4, '#4d5766'), roughness: .72, metalness: 0, color: '#9aa6b8' }), iron = new T.MeshStandardMaterial({ color: '#10141a', roughness: .42, metalness: .75 });
+    const slabShape = (() => { const s = new T.Shape(); s.moveTo(-.4, 0); s.lineTo(.4, 0); s.lineTo(.4, .8); s.absarc(0, .8, .4, 0, Math.PI, false); s.lineTo(-.4, 0); return s; })();
+    const types = [
+      { geo: new T.ExtrudeGeometry(slabShape, { depth: .16, bevelEnabled: false }), n: lowT ? 22 : 42, s: [.8, 1.3] },
+      { geo: merge([box(.18, 1.5, .16, '#4d5766', 0, 0, 0), box(.8, .18, .16, '#4d5766', 0, .85, 0), box(.5, .2, .5, '#4d5766', 0, -.1, 0)].map(g => g)), n: lowT ? 10 : 20, s: [.8, 1.3], col: true },
+      { geo: merge([cyl(.34, .26, 1.9, 4, '#4d5766', 0, 0, 0), cone(.27, .5, 4, '#4d5766', 0, 1.9, 0), box(.8, .22, .8, '#4d5766', 0, -.05, 0)]), n: lowT ? 4 : 8, s: [.8, 1.2], col: true },
+      { geo: merge([cyl(.36, .34, 1.1, 8, '#4d5766', 0, 0, 0), cone(.34, .5, 5, '#4d5766', .1, 1.0, 0)]), n: lowT ? 3 : 6, s: [.8, 1.4], col: true }];
+    types.forEach((tp, ti) => {
+      const mat = tp.col ? new T.MeshStandardMaterial({ vertexColors: true, roughness: .75, map: null }) : stone, im = new T.InstancedMesh(tp.geo, mat, tp.n), m4 = new T.Matrix4(); let k = 0;
+      for (let i = 0; i < tp.n * 8 && k < tp.n; i++) { const a = r() * TAU, d = 10.6 + r() * 9, x = Math.sin(a) * d, z = -Math.cos(a) * d; if (Math.abs(x + 1.5) < 3.4 && z < -8) continue; if (E.placed.some(q => Math.hypot(q[0] - x, q[1] - z) < 1.5)) continue; E.placed.push([x, z]); const s = tp.s[0] + r() * (tp.s[1] - tp.s[0]); m4.compose(new T.Vector3(x, GY - .05 - r() * .15, z), new T.Quaternion().setFromEuler(new T.Euler((r() - .5) * .22, a + Math.PI + (r() - .5) * .6, (r() - .5) * .2)), new T.Vector3(s, s, s)); im.setMatrixAt(k++, m4); }
+      im.count = k; im.instanceMatrix.needsUpdate = true; im.castShadow = false; im.userData.noMerge = true; out.push(im);
+    });
+    // wrought-iron fence sections on an arc, with gaps
+    const fl = [], pk = 1.04; for (let i = -4; i <= 4; i++) { fl.push(box(.04, pk, .04, '#10141a', i * .14, 0, 0)); fl.push(cone(.05, .16, 4, '#10141a', i * .14, pk, 0)); } fl.push(box(1.3, .05, .05, '#10141a', 0, .2, 0)); fl.push(box(1.3, .05, .05, '#10141a', 0, .8, 0));
+    const fg = merge(fl), fim = new T.InstancedMesh(fg, new T.MeshStandardMaterial({ vertexColors: true, roughness: .42, metalness: .75 }), 60), m4 = new T.Matrix4(); let fk = 0;
+    for (let a = .3; a < TAU && fk < 60; a += 1.3 / 20.5) { const ang = a, near = Math.abs(Math.sin(ang * 3.1) + Math.cos(ang * 1.7)) > .9; if (near) continue; const x = Math.sin(ang) * 20.5, z = -Math.cos(ang) * 20.5; if (Math.abs(x + 1.5) < 4 && z < 0) continue; m4.compose(new T.Vector3(x, GY, z), new T.Quaternion().setFromEuler(new T.Euler(0, -ang, (r() - .5) * .04)), new T.Vector3(1, 1, 1)); fim.setMatrixAt(fk++, m4); }
+    fim.count = fk; fim.instanceMatrix.needsUpdate = true; fim.userData.noMerge = true; out.push(fim);
+    // the mausoleum and its broken pillars (east side, outside every sightline)
+    const ML = [box(4.2, 3.2, 3.6, '#3c4655', 0, 0, 0), box(4.8, .35, 4.2, '#2e3744', 0, 3.2, 0), part(new T.CylinderGeometry(.01, 2.7, 1.5, 3), '#2e3744', M(0, 4.3, 0, Math.PI / 2, 1, 1, 1.1, 0, 0)), box(1.2, 2.2, .3, '#0a0d12', 0, 0, 1.75)];
+    [-1.7, 1.7].forEach(x => ML.push(cyl(.26, .22, 3.2, 8, '#46515f', x, 0, 2.05))); const mg = new T.Mesh(merge(ML), new T.MeshStandardMaterial({ vertexColors: true, roughness: .8 })); mg.position.set(18.2, GY, 3.6); mg.rotation.y = -Math.PI / 2 - .25; mg.userData.noMerge = true; out.push(mg);
+    const bp = []; [[15.2, 11.5], [-16.5, 9], [-13.5, -12.5], [13.5, -14], [-4, 18.6]].forEach(([x, z], i) => { const h = 1.4 + r() * 1.8; bp.push(part(new T.CylinderGeometry(.34, .4, h, 8), '#46515f', M(x, GY + h / 2, z, 0, 1, 1, 1, (r() - .5) * .12, (r() - .5) * .12))); bp.push(part(new T.ConeGeometry(.4, .5, 5), '#3a4452', M(x, GY + h + .1, z, r() * 3, 1, .6, 1))); bp.push(part(new T.BoxGeometry(.9, .3, .9), '#3a4452', M(x, GY + .1, z))); });
+    const bpm = new T.Mesh(merge(bp), new T.MeshStandardMaterial({ vertexColors: true, roughness: .8 })); bpm.userData.noMerge = true; out.push(bpm);
+    return out;
+  }
+  /* iron braziers round the cobble ring: a bowl on three legs, an ember glow and a flame that flickers */
+  function braziers() {
+    const out = [], n = lowTier() ? 4 : 6, L = [], flame = new T.PlaneGeometry(.9, 1.5);
+    L.push(cyl(.46, .6, .5, 10, '#16191f', 0, 1.0, 0)); [0, 1, 2].forEach(i => { const a = i / 3 * TAU; L.push(part(new T.CylinderGeometry(.04, .05, 1.1, 5), '#16191f', M(Math.cos(a) * .32, .55, Math.sin(a) * .32, 0, 1, 1, 1, Math.sin(a) * .12, -Math.cos(a) * .12))); });
+    const geo = merge(L), mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .5, metalness: .7 }), flames = [], lights = [];
+    for (let i = 0; i < n; i++) { const a = (i + .5) / n * TAU + .3, x = Math.sin(a) * 10.4, z = -Math.cos(a) * 10.4, g = new T.Group(); g.position.set(x, GY, z); g.add(new T.Mesh(geo, mat));
+      const fm = new T.MeshBasicMaterial({ map: flameTex(), color: hdr('#ff9a3a', 1.6), transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false }), f = new T.Mesh(flame, fm); f.position.y = 1.9; f.userData.noMerge = true; g.add(f); flames.push({ f, ph: i * 1.7, g });
+      const gl = new T.Sprite(new T.SpriteMaterial({ map: ENV.glowTex(), color: hdr('#ff8a2a', .9), transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })); gl.scale.set(3.2, 3.2, 1); gl.position.y = 1.9; g.add(gl); flames[i].gl = gl;
+      if (i < (lowTier() ? 2 : 4)) { const pl = new T.PointLight('#ff8f3a', 6, 11, 2); pl.position.y = 2.3; g.add(pl); lights.push(pl); flames[i].pl = pl; } out.push(g); }
+    return { groups: out, flames };
+  }
+  let _ft = null; const flameTex = () => _ft || (_ft = canvasTex(64, (x, S) => { const g = x.createRadialGradient(S / 2, S * .62, 1, S / 2, S * .6, S * .5); g.addColorStop(0, 'rgba(255,240,200,1)'); g.addColorStop(.3, 'rgba(255,150,40,.85)'); g.addColorStop(1, 'rgba(255,60,0,0)'); x.fillStyle = g; x.save(); x.translate(S / 2, S / 2); x.scale(.55, 1); x.translate(-S / 2, -S / 2); x.fillRect(0, 0, S, S); x.restore(); }, { srgb: true }));
+  /* ground mist: big noise-alpha discs drifting at several heights; the low ones fade out over the board so it stays crisp */
+  function mistLayer(o) {
+    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, side: T.DoubleSide,
+      uniforms: { uT: { value: 0 }, uCol: { value: new T.Color(o.col) }, uA: { value: o.a }, uS: { value: o.s }, uV: { value: o.v }, uHole: { value: o.hole || 0 }, uFlash: { value: 0 }, uR: { value: o.r } },
+      vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: 'uniform float uT, uA, uS, uHole, uFlash, uR; uniform vec3 uCol; uniform vec2 uV; varying vec3 vP;\nfloat h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }\nfloat fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 4; i++) { s += a * n(p); p = p * 2.1 + 1.7; a *= .5; } return s; }\nvoid main(){ vec2 p = vP.xy * uS + uV * uT; float d = fbm(p) * .8 + fbm(p * 2.3 - uV * uT * .6) * .35; float r = length(vP.xy); float a = smoothstep(.34, .78, d) * uA * (1. - smoothstep(uR * .72, uR, r)); a *= mix(1., smoothstep(uHole * .8, uHole * 1.35, r), step(.5, uHole)); gl_FragColor = vec4(uCol * (1. + uFlash * 2.2), a); }' });
+    const mesh = new T.Mesh(new T.CircleGeometry(o.r, 48), m); mesh.rotation.x = -Math.PI / 2; mesh.position.y = o.y; mesh.renderOrder = 5; mesh.userData.noMerge = true; mesh.frustumCulled = false; return mesh;
+  }
+  /* the river in the gorge: dark water with a cold sheen, the moon's glitter and a shifting ripple */
+  function river() {
+    const m = new T.ShaderMaterial({ fog: false, uniforms: { uT: { value: 0 }, uMoon: { value: MOON.clone() }, uFlash: { value: 0 } }, transparent: false,
+      vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: 'uniform float uT, uFlash; uniform vec3 uMoon; varying vec3 vW;\nfloat h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }\nvoid main(){ vec3 v = normalize(vW - cameraPosition); vec2 p = vW.xz * .35; float rip = n(p + vec2(uT * .15, uT * .1)) + n(p * 2.2 - vec2(uT * .2, 0.)) * .5; vec3 nrm = normalize(vec3((rip - .75) * .5, 1., (n(p * 1.7 + 5.) - .5) * .4)); vec3 rf = reflect(v, nrm); float fr = pow(1. - max(dot(-v, vec3(0., 1., 0.)), 0.), 3.); vec3 sky = mix(vec3(.05, .08, .13), vec3(.25, .34, .48), smoothstep(0., .4, rf.y) * 0. + (1. - rf.y)); float g = pow(max(dot(rf, normalize(uMoon)), 0.), 90.) * 2.4; vec3 c = mix(vec3(.015, .03, .05), sky * .7, fr * .8 + .15) + vec3(.75, .85, 1.) * g + vec3(.2, .3, .5) * uFlash; gl_FragColor = vec4(c, 1.); }' });
+    const mesh = new T.Mesh(new T.PlaneGeometry(200, 56), m); mesh.rotation.x = -Math.PI / 2; mesh.position.set(0, GY - 11.5, -42); mesh.userData.noMerge = true; return mesh;
+  }
+  /* the board: a placeholder of cold marble and slate on a stone plinth (the real board design comes later), tile (c, r) at x = c - 3.5, z = 3.5 - r, tops at y = 0 */
+  /* ---------------- the board: a centuries-old, rain-slicked gothic relic ----------------
+     8 x 8 bevelled slabs (the exact grid: tile (c, r) at x = c - 3.5, z = 3.5 - r, tops at y = 0) in four instanced meshes (plain / filigree
+     limestone, plain / cracked basalt), sunken moss mortar, a runic inlaid border, three chamfered plinth tiers, an iron rail,
+     four obelisks with crouching gargoyles, moss mounds and tilted sunken slabs on the ground. The tile materials are returned in
+     userData.wet so the update loop can make them react to the rain and to every lightning flash. */
+  function bevelGeo(w, h, d, bv) {          // a chamfered box, top at y = 0, bottom at y = -h; UVs are projected from the position (metres)
+    const sh = new T.Shape(), a = w / 2 - bv, b = d / 2 - bv; sh.moveTo(-a, -b); sh.lineTo(a, -b); sh.lineTo(a, b); sh.lineTo(-a, b); sh.closePath();
+    const g = new T.ExtrudeGeometry(sh, { depth: Math.max(.001, h - 2 * bv), bevelEnabled: true, bevelThickness: bv, bevelSize: bv, bevelSegments: 1, steps: 1 });
+    g.rotateX(-Math.PI / 2); g.translate(0, -bv, 0);   // extrusion z -> y; the top now sits at y = (h - 2bv) + bv - bv ... fixed just below
+    g.computeBoundingBox(); g.translate(0, -g.boundingBox.max.y, 0); g.computeVertexNormals(); return g;
+  }
+  function projectUV(g, sx, ox = 0, oz = 0) {   // tiles: top faces map 0..1 across the face, sides use height
+    const p = g.attributes.position, n = g.attributes.normal, uv = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+      if (ay >= ax && ay >= az) uv.set([(x + ox) * sx, (z + oz) * sx], i * 2); else if (ax >= az) uv.set([(z + oz) * sx, y * sx], i * 2); else uv.set([(x + ox) * sx, y * sx], i * 2); }
+    g.setAttribute('uv', new T.BufferAttribute(uv, 2)); return g;
+  }
+  function tileTex(kind, seed) {              // 256 px per slab: limestone (plain / filigree) or basalt (plain / cracked)
+    return canvasTex(256, (x, S) => {
+      const r = rng(seed), lite = kind[0] === 'l', base = lite ? '#8b95a5' : '#1b1f27'; x.fillStyle = base; x.fillRect(0, 0, S, S);
+      for (let i = 0; i < 2400; i++) { const v = (r() - .5) * (lite ? 46 : 22), s = 1 + r() * 4; x.fillStyle = v > 0 ? `rgba(255,255,255,${v / 255})` : `rgba(0,0,0,${-v / 255})`; x.fillRect(r() * S, r() * S, s, s); }   // stone grain
+      if (lite) { for (let i = 0; i < 14; i++) { const cx = r() * S, cy = r() * S, rr = 16 + r() * 34; const g = x.createRadialGradient(cx, cy, 0, cx, cy, rr); g.addColorStop(0, 'rgba(70,82,98,.30)'); g.addColorStop(1, 'rgba(70,82,98,0)'); x.fillStyle = g; x.fillRect(cx - rr, cy - rr, rr * 2, rr * 2); }   // mottled damp patches
+        for (let i = 0; i < 26; i++) { const e = r() * 4 | 0, t = r() * S, d = r() * 14, px = e === 0 ? t : e === 1 ? S - d : e === 2 ? t : d, py = e === 0 ? d : e === 1 ? t : e === 2 ? S - d : t, rr = 6 + r() * 16; const g = x.createRadialGradient(px, py, 0, px, py, rr); g.addColorStop(0, 'rgba(62,86,52,.55)'); g.addColorStop(1, 'rgba(62,86,52,0)'); x.fillStyle = g; x.fillRect(px - rr, py - rr, rr * 2, rr * 2); } }   // moss creeping in from the edges
+      else { for (let i = 0; i < 160; i++) { x.fillStyle = `rgba(150,170,195,${.05 + r() * .10})`; x.fillRect(r() * S, r() * S, 1 + r() * 1.5, 1 + r() * 1.5); }   // damp micro-pitting
+        for (let i = 0; i < 6; i++) { const cx = r() * S, cy = r() * S, rr = 20 + r() * 40, g = x.createRadialGradient(cx, cy, 0, cx, cy, rr); g.addColorStop(0, 'rgba(120,150,190,.10)'); g.addColorStop(1, 'rgba(120,150,190,0)'); x.fillStyle = g; x.fillRect(cx - rr, cy - rr, rr * 2, rr * 2); } }   // wet sheen patches
+      const crack = (n, a) => { for (let i = 0; i < n; i++) { let px = r() * S, py = r() * S, an = r() * TAU; x.strokeStyle = lite ? `rgba(20,26,36,${a})` : `rgba(120,138,160,${a})`; x.lineWidth = .8 + r() * .7; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 7; k++) { an += (r() - .5) * 1.1; px += Math.cos(an) * (10 + r() * 14); py += Math.sin(an) * (10 + r() * 14); x.lineTo(px, py); } x.stroke(); } };
+      crack(lite ? 2 : 3, lite ? .5 : .30); if (kind === 'd2') crack(5, .34);
+      if (kind === 'l2') {                    // carved filigree: an inset border with corner curls and a centre rosette
+        x.strokeStyle = 'rgba(38,48,64,.62)'; x.lineWidth = 3; x.strokeRect(22, 22, S - 44, S - 44); x.lineWidth = 1.6; x.strokeRect(32, 32, S - 64, S - 64);
+        [[34, 34, 0], [S - 34, 34, 1], [S - 34, S - 34, 2], [34, S - 34, 3]].forEach(([cx, cy, q]) => { x.save(); x.translate(cx, cy); x.rotate(q * Math.PI / 2); x.beginPath(); x.arc(14, 14, 12, Math.PI, Math.PI * 1.5); x.moveTo(14, 2); x.arc(14, 14, 7, Math.PI * 1.1, Math.PI * 1.9); x.stroke(); x.restore(); });
+        x.lineWidth = 2.2; x.beginPath(); x.arc(S / 2, S / 2, 38, 0, TAU); x.stroke(); for (let i = 0; i < 8; i++) { const a = i * TAU / 8; x.beginPath(); x.ellipse(S / 2 + Math.cos(a) * 26, S / 2 + Math.sin(a) * 26, 15, 6, a, 0, TAU); x.stroke(); }
+        x.fillStyle = 'rgba(255,255,255,.12)'; x.beginPath(); x.arc(S / 2 - 1, S / 2 - 1, 9, 0, TAU); x.fill(); }
+      x.strokeStyle = lite ? 'rgba(255,255,255,.16)' : 'rgba(170,190,220,.14)'; x.lineWidth = 3; x.strokeRect(1.5, 1.5, S - 3, S - 3);   // worn, lit rim
+    }, { srgb: true });
+  }
+  const RUNES = [[[.5, 0, .5, 1], [.5, .35, .85, .12], [.5, .62, .85, .4]], [[.2, 0, .2, 1], [.2, .15, .78, .45], [.78, .45, .2, .72]], [[.25, 0, .25, 1], [.25, .12, .78, .3], [.78, .3, .25, .5]], [[.5, 0, .5, 1], [.5, .2, .15, .55], [.5, .2, .85, .55]], [[.25, 0, .25, 1], [.75, 0, .75, 1], [.25, .5, .75, .15]], [[.5, 0, .5, 1], [.5, 0, .85, .3], [.5, .5, .85, .8]]];
+  function runeTex(glow) {                    // a 4 m strip of inlaid runes (stone with carved glyphs, or the same glyphs as an emissive mask)
+    return canvasTex(1024, (x, S) => {
+      const r = rng(41); x.fillStyle = glow ? '#000' : '#242b36'; x.fillRect(0, 0, S, S);
+      if (!glow) { for (let i = 0; i < 1800; i++) { const v = (r() - .5) * 28; x.fillStyle = v > 0 ? `rgba(255,255,255,${v / 255})` : `rgba(0,0,0,${-v / 255})`; x.fillRect(r() * S, r() * S, 1 + r() * 3, 1 + r() * 3); } }
+      x.lineCap = 'round'; const cell = S / 8; for (let i = 0; i < 8; i++) { const gx = i * cell + cell * .26, gw = cell * .5, gy = S * .3, gh = S * .4; x.strokeStyle = glow ? '#fff' : '#0b0f15'; x.lineWidth = glow ? 11 : 15; RUNES[(i * 5 + 1) % 6].forEach(([a, b, c, d]) => { x.beginPath(); x.moveTo(gx + a * gw, gy + b * gh); x.lineTo(gx + c * gw, gy + d * gh); x.stroke(); }); }
+      x.strokeStyle = glow ? '#7fb4ff' : '#5a6678'; x.lineWidth = glow ? 5 : 6; x.strokeRect(6, S * .12, S - 12, S * .76);
+    }, { srgb: !glow, repeat: 1 });
+  }
+  function gargoyle() {                       // a crouching gargoyle from a dozen primitives (+Z is the way it faces)
+    const L = [], c = '#39424f', d = '#2a313c';
+    L.push(part(new T.BoxGeometry(.34, .24, .48), c, M(0, .2, -.02, 0, 1, 1, 1, -.18)));                         // hunched torso
+    L.push(part(new T.BoxGeometry(.24, .13, .22), d, M(0, .06, .22)));                                              // forepaws
+    L.push(part(new T.BoxGeometry(.28, .13, .22), d, M(0, .06, -.22)));                                            // hind legs
+    L.push(part(new T.BoxGeometry(.2, .2, .22), c, M(0, .38, .26, 0, 1, 1, 1, .12)));                              // head
+    L.push(part(new T.BoxGeometry(.13, .1, .15), d, M(0, .33, .4, 0, 1, 1, 1, .3)));                               // snout
+    [-1, 1].forEach(s => { L.push(part(new T.ConeGeometry(.04, .17, 5), '#20262f', M(s * .08, .52, .22, 0, 1, 1, 1, -.25, -s * .25)));   // horns
+      L.push(part(new T.BoxGeometry(.02, .3, .34), d, M(s * .2, .45, -.12, 0, 1, 1, 1, .15, -s * .55)));              // wings
+      L.push(part(new T.BoxGeometry(.02, .22, .3), c, M(s * .34, .56, -.16, 0, 1, 1, 1, .25, -s * .85))); });
+    L.push(part(new T.ConeGeometry(.045, .3, 5), d, M(0, .12, -.5, 0, 1, 1, 1, Math.PI / 2 + .2)));                 // tail
+    return L;
+  }
+  function board(env) {
+    const g = new T.Group(), r = rng(19), low = lowTier(), wet = [];
+    const mk = (map, o = {}) => { const m = new T.MeshStandardMaterial(Object.assign({ map, roughness: .33, metalness: .06, envMapIntensity: .7 }, o)); wet.push(m); return m; };
+    // 1. the 64 slabs, bevelled so every edge catches the moon and the lightning
+    const tg = projectUV(bevelGeo(.97, .12, .97, .02), 1 / .97, .485, .485), kinds = { l1: mk(tileTex('l1', 11), { color: '#ffffff' }), l2: mk(tileTex('l2', 12), { color: '#ffffff' }), d1: mk(tileTex('d1', 13), { roughness: .3, envMapIntensity: .9 }), d2: mk(tileTex('d2', 14), { roughness: .3, envMapIntensity: .9 }) };
+    const slots = { l1: [], l2: [], d1: [], d2: [] };
+    for (let rr = 0; rr < 8; rr++) for (let c = 0; c < 8; c++) { const lite = (c + rr) % 2 === 1, k = (lite ? 'l' : 'd') + (r() < (lite ? .3 : .34) ? 2 : 1); slots[k].push([c - 3.5, 3.5 - rr]); }
+    Object.keys(slots).forEach(k => { const im = new T.InstancedMesh(tg, kinds[k], Math.max(1, slots[k].length)), m4 = new T.Matrix4(), col = new T.Color(); im.count = slots[k].length;
+      slots[k].forEach(([x, z], i) => { m4.makeTranslation(x, 0, z); im.setMatrixAt(i, m4); const v = .88 + r() * .2; col.setRGB(v, v, v * (.98 + r() * .04)); im.setColorAt(i, col); });
+      im.receiveShadow = true; im.userData.noMerge = true; g.add(im); });
+    // 2. sunken mortar with moss in the seams
+    const gm = new T.MeshStandardMaterial({ map: canvasTex(1024, (x, S) => { const q = rng(23); x.fillStyle = '#06080b'; x.fillRect(0, 0, S, S);
+        for (let i = 0; i <= 8; i++) { const p = (i + .05) / 8.1 * S; for (let k = 0; k < 90; k++) { const t = q() * S, w = 1 + q() * 5, green = q() < .6; x.fillStyle = green ? `rgba(${28 + q() * 20 | 0},${52 + q() * 34 | 0},${30 + q() * 16 | 0},${.35 + q() * .4})` : `rgba(120,135,120,${.12 + q() * .14})`; x.fillRect(p - w / 2 + (q() - .5) * 4, t, w, 2 + q() * 9); x.fillRect(t, p - w / 2 + (q() - .5) * 4, 2 + q() * 9, w); } } }, { srgb: true }), roughness: .92, metalness: 0 });
+    const grout = new T.Mesh(new T.BoxGeometry(8.1, .1, 8.1), gm); grout.position.y = -.075; grout.receiveShadow = true; grout.userData.noMerge = true; g.add(grout);
+    // 3. the runic border: 0.55 m of inlaid slate between the grid and the plinth, the runes faintly alive
+    const bandMat = (len) => { const mp = runeTex(false), em = runeTex(true); [mp, em].forEach(t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(len / 4, 1); }); return new T.MeshStandardMaterial({ map: mp, emissiveMap: em, emissive: new T.Color('#5f9bff'), emissiveIntensity: .35, roughness: .42, metalness: .08, envMapIntensity: .6 }); };
+    const bl = bandMat(9.1), bs = bandMat(8.0); E.runes = [bl, bs];
+    [[0, -4.275, 9.1, .55, bl, 0], [0, 4.275, 9.1, .55, bl, 0], [-4.275, 0, 8, .55, bs, Math.PI / 2], [4.275, 0, 8, .55, bs, Math.PI / 2]].forEach(([x, z, w, d, mat, ry]) => {
+      const m = new T.Mesh(new T.BoxGeometry(w, .1, d), mat); m.position.set(x, -.03, z); m.rotation.y = ry; if (ry) m.scale.set(1, 1, 1); m.receiveShadow = true; m.userData.noMerge = true; g.add(m); });
+    // 4. the stepped plinth: three chamfered tiers, stone worn and cracked, moss at the foot
+    const stone = (seed, base, rep) => { const t = stoneTex(seed, base); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rep, rep); return new T.MeshStandardMaterial({ map: t, roughness: .7, metalness: .04, color: '#9aa6b8', envMapIntensity: .55 }); };
+    [[10.2, .5, -.3, 14, '#323a47'], [11.4, .5, -.8, 15, '#2c333f'], [12.8, .62, -1.3, 16, '#262d38']].forEach(([w, h, y, seed, base], i) => { const geo = projectUV(bevelGeo(w, h, w, .05), 1 / 3), p = new T.Mesh(geo, stone(seed, base, 1)); p.position.y = y + h / 2 - .02 + (i === 2 ? .0 : 0); p.receiveShadow = true; p.castShadow = i === 0; p.userData.noMerge = true; g.add(p); });
+    // 5. wrought-iron rail on the first tier, spear finials every metre
+    const iron = [], rl = 5.0, ys = -.02; for (let s = 0; s < 4; s++) { const along = s % 2 === 0, sg = s < 2 ? -1 : 1;
+      for (let i = -9; i <= 9; i++) { const t = i * .52; if (Math.abs(t) > 4.6) continue; const x = along ? t : sg * rl, z = along ? sg * rl : t;
+        iron.push(part(new T.BoxGeometry(.035, .52, .035), '#12161c', M(x, ys + .26, z))); iron.push(part(new T.ConeGeometry(.04, .13, 4), '#1a1f27', M(x, ys + .58, z))); }
+      iron.push(part(new T.BoxGeometry(along ? 9.7 : .03, .03, along ? .03 : 9.7), '#12161c', M(along ? 0 : sg * rl, ys + .18, along ? sg * rl : 0))); iron.push(part(new T.BoxGeometry(along ? 9.7 : .03, .03, along ? .03 : 9.7), '#12161c', M(along ? 0 : sg * rl, ys + .46, along ? sg * rl : 0))); }
+    const im = new T.Mesh(merge(iron), new T.MeshStandardMaterial({ vertexColors: true, roughness: .4, metalness: .85, envMapIntensity: 1.1 })); im.castShadow = false; im.userData.noMerge = true; g.add(im);
+    // 6. four obelisks, each carrying a gargoyle that watches the board
+    const ob = [], gl = gargoyle(); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => { const x = sx * 4.78, z = sz * 4.78, ry = Math.atan2(-sx, -sz) + Math.PI;
+      ob.push(part(new T.BoxGeometry(.5, .16, .5), '#2a313c', M(x, .06, z))); ob.push(part(new T.CylinderGeometry(.13, .2, .86, 6), '#323b48', M(x, .56, z))); ob.push(part(new T.BoxGeometry(.3, .08, .3), '#2a313c', M(x, 1.02, z)));
+      gl.forEach(p => { const q = p.clone(); q.applyMatrix4(new T.Matrix4().compose(new T.Vector3(x, 1.06, z), new T.Quaternion().setFromEuler(new T.Euler(0, ry, 0)), new T.Vector3(1, 1, 1))); ob.push(q); }); });
+    const om = new T.Mesh(merge(ob), new T.MeshStandardMaterial({ vertexColors: true, roughness: .62, metalness: .06, envMapIntensity: .6 })); om.castShadow = true; om.userData.noMerge = true; g.add(om);
+    // 7. moss mounds along the tiers and the foot, tilted sunken slabs and a mossy ring on the ground
+    const ms = [], mr = rng(61); for (let i = 0; i < (low ? 40 : 90); i++) { const a = mr() * TAU, tier = mr() < .5 ? 0 : 1, hw = [5.1, 5.7][tier] - .05 - mr() * .3, d = (mr() - .5) * 2 * hw, side = mr() * 4 | 0, x = side < 2 ? d : (side === 2 ? -hw : hw), z = side < 2 ? (side === 0 ? -hw : hw) : d, y = [-.04, -.54][tier];
+      ms.push(part(new T.SphereGeometry(.07 + mr() * .12, 6, 4), mr() < .5 ? '#2d4a2c' : '#3a5a34', M(x, y, z, 0, 1.3, .35, 1))); }
+    for (let i = 0; i < 26; i++) { const a = i / 26 * TAU + mr() * .2, hw = 6.4, d = Math.min(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))); const rr = hw / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) + .15; ms.push(part(new T.SphereGeometry(.12 + mr() * .15, 6, 4), '#27422a', M(Math.cos(a) * rr, GY + .03, Math.sin(a) * rr, 0, 1.4, .3, 1))); }
+    const mm = new T.Mesh(merge(ms), new T.MeshStandardMaterial({ vertexColors: true, roughness: 1 })); mm.userData.noMerge = true; g.add(mm);
+    const sl = [], sr = rng(73); for (let i = 0; i < (low ? 8 : 14); i++) { const a = i / (low ? 8 : 14) * TAU + sr() * .25, rr = 8.4 + sr() * 2.6, w = .9 + sr() * .9, d = 1.1 + sr() * .9; sl.push(part(new T.BoxGeometry(w, .3, d), sr() < .5 ? '#3a4351' : '#2f3744', M(Math.cos(a) * rr, GY + .0, Math.sin(a) * rr, a + sr() * .6, 1, 1, 1, (sr() - .5) * .14, (sr() - .5) * .14))); }
+    const sm = new T.Mesh(merge(sl), new T.MeshStandardMaterial({ vertexColors: true, roughness: .85 })); sm.receiveShadow = true; sm.castShadow = true; sm.userData.noMerge = true; g.add(sm);
+    g.userData.wet = wet; return g;
+  }
+  /* rain: slanted streaks in one LineSegments (animated in the vertex shader), ripples on the puddles in one Points draw */
+  function rain(n) {
+    const pos = new Float32Array(n * 6), w = new Float32Array(n * 2), r = rng(77); for (let i = 0; i < n; i++) { const a = r() * TAU, d = Math.sqrt(r()) * 24, x = Math.cos(a) * d, z = Math.sin(a) * d, y = r() * 20, k = .6 + r() * .6; pos.set([x, y, z, x, y, z], i * 6); w[i * 2] = 0; w[i * 2 + 1] = k; }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('aW', new T.BufferAttribute(w, 1));
+    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { uT: { value: 0 }, uWind: { value: new T.Vector2(.5, .2) }, uFlash: { value: 0 }, uA: { value: lowTier() ? .5 : .38 } },
+      vertexShader: 'attribute float aW; uniform float uT; uniform vec2 uWind; varying float vA; void main(){ vec3 p = position; float sp = 17. + aW * 7.; p.y = mod(p.y - uT * sp, 20.); p.xz += uWind * (20. - p.y) * .09; float len = .55 + aW * .55; vec3 e = vec3(-uWind.x * .09 * 1., 1., -uWind.y * .09 * 1.) * len * step(.5, mod(float(gl_VertexID), 2.)); p += e; vec4 mv = modelViewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mv; vA = (.35 + .65 * (1. - smoothstep(10., 34., -mv.z))) * smoothstep(0., 2., p.y); }',
+      fragmentShader: 'uniform float uA, uFlash; varying float vA; void main(){ gl_FragColor = vec4(vec3(.62, .74, .95) * (1. + uFlash * 3.), vA * uA * (1. + uFlash)); }' });
+    const ls = new T.LineSegments(g, m); ls.frustumCulled = false; ls.renderOrder = 8; ls.userData.noMerge = true; return ls;
+  }
+  function ripples(n, onBoard) {
+    const pos = new Float32Array(n * 3), ph = new Float32Array(n), r = rng(onBoard ? 8 : 5); for (let i = 0; i < n; i++) { if (onBoard) pos.set([(r() - .5) * 7.8, .015, (r() - .5) * 7.8], i * 3); else { const a = r() * TAU, d = 7 + r() * 12; pos.set([Math.cos(a) * d, GY + .03, Math.sin(a) * d], i * 3); } ph[i] = r(); }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('aPh', new T.BufferAttribute(ph, 1));
+    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { uT: { value: 0 }, uPx: { value: onBoard ? 26 : 70 }, uFlash: { value: 0 } },
+      vertexShader: 'attribute float aPh; uniform float uT, uPx; varying float vP; void main(){ vP = fract(aPh + uT * .6); vec4 mv = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mv; gl_PointSize = uPx * (.3 + vP) * (24. / -mv.z); }',
+      fragmentShader: 'uniform float uFlash; varying float vP; void main(){ float d = length(gl_PointCoord - .5) * 2.; float ring = smoothstep(.16, 0., abs(d - vP * .9)) * (1. - vP); if (d > 1.) discard; gl_FragColor = vec4(vec3(.6, .72, .95) * (1. + uFlash * 2.), ring * .42); }' });
+    const pt = new T.Points(g, m); pt.frustumCulled = false; pt.renderOrder = 7; pt.userData.noMerge = true; return pt;
+  }
+  /* the lightning bolt: a camera-facing ribbon polyline (main stroke + forks), rebuilt on every strike into one preallocated geometry */
+  function boltMesh() {
+    const MAXV = 2 * 420, g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(MAXV * 3), 3)); g.setAttribute('aU', new T.BufferAttribute(new Float32Array(MAXV), 1)); g.setIndex(new T.BufferAttribute(new Uint16Array(MAXV * 3), 1)); g.setDrawRange(0, 0);
+    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: T.AdditiveBlending, fog: false, side: T.DoubleSide, uniforms: { uA: { value: 0 } },
+      vertexShader: 'attribute float aU; varying float vU; void main(){ vU = aU; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position = p; }',
+      fragmentShader: 'uniform float uA; varying float vU; void main(){ float c = 1. - abs(vU); gl_FragColor = vec4(vec3(.7, .82, 1.) * (pow(c, 1.4) * 2.2 + pow(c, 8.) * 2.), uA * pow(c, .8)); }' });
+    const mesh = new T.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 20; mesh.userData.noMerge = true; return mesh;
+  }
+  /* bats: a flat silhouette (body + two two-triangle wings) whose wings flap in the vertex shader, one InstancedMesh for every flock */
+  function batMesh(n) {
+    const v = [], tri = (a, b, c) => v.push(...a, ...b, ...c); tri([0, 0, .28], [-.07, 0, -.1], [.07, 0, -.1]); tri([-.07, 0, .12], [-.04, 0, .3], [-.12, 0, .1]);
+    [-1, 1].forEach(s => { tri([s * .05, 0, .12], [s * .05, 0, -.12], [s * .5, 0, .02]); tri([s * .5, 0, .02], [s * .05, 0, -.12], [s * .78, 0, -.22]); tri([s * .5, 0, .02], [s * .78, 0, -.22], [s * .66, 0, .1]); });
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(v, 3)); const ph = new Float32Array(n); for (let i = 0; i < n; i++) ph[i] = Math.random() * 6.28; g.setAttribute('aPh', new T.InstancedBufferAttribute(ph, 1));
+    const m = new T.ShaderMaterial({ side: T.DoubleSide, fog: false, uniforms: { uT: { value: 0 }, uC: { value: new T.Color('#03050a') } },
+      vertexShader: 'attribute float aPh; uniform float uT; void main(){ vec3 p = position; p.y += sin(uT * 13. + aPh) * abs(p.x) * 1.1; p.z -= abs(p.x) * .25 * (1. + sin(uT * 13. + aPh)) * .5; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.); }',
+      fragmentShader: 'uniform vec3 uC; void main(){ gl_FragColor = vec4(uC, 1.); }' });
+    const im = new T.InstancedMesh(g, m, n); im.frustumCulled = false; im.userData.noMerge = true; im.instanceMatrix.setUsage(T.DynamicDrawUsage); return im;
+  }
+
+  /* ---------------------------------------------------------------- world assembly */
+  function build(ctx) {
+    const scene = ctx.scene, low = lowTier(); G = new T.Group(); G.name = 'l5world'; G.visible = false; scene.add(G); E = { placed: [], t: 0, low, flash: 0, strokes: [], next: 6 + Math.random() * 6, last: -1, batFlock: null, nextSweep: 22 + Math.random() * 20 };
+    E.env = envMap(ctx.renderer);
+    E.sky = skyDome(); G.add(E.sky);
+    mountains().forEach(m => G.add(m));
+    E.terrain = terrainMesh(); G.add(E.terrain);
+    const gm = groundMaps(), disc = new T.Mesh(new T.CircleGeometry(22, 64), new T.MeshStandardMaterial({ map: gm.map, roughnessMap: gm.rough, bumpMap: gm.bump, bumpScale: 1.4, roughness: 1, metalness: 0, transparent: true, alphaMap: canvasTex(64, (x, S) => { const gr = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2); gr.addColorStop(0, '#fff'); gr.addColorStop(.78, '#fff'); gr.addColorStop(1, '#000'); x.fillStyle = gr; x.fillRect(0, 0, S, S); }), envMapIntensity: .5 }));
+    disc.rotation.x = -Math.PI / 2; disc.position.y = GY + .02; disc.receiveShadow = true; disc.userData.noMerge = true; G.add(disc);
+    E.board = board(E.env); E.board.userData.noMerge = false; G.add(E.board);
+    E.castle = castle(); E.castle.position.set(CASTLE.x, CASTLE.y(), CASTLE.z); E.castle.scale.setScalar(1.15); G.add(E.castle);
+    const br = bridge(); G.add(br.mesh); E.torches = br.torches.map((p, i) => { const s = new T.Sprite(new T.SpriteMaterial({ map: ENV.glowTex(), color: hdr('#ffa040', 1.7), transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })); s.scale.set(2.2, 2.2, 1); s.position.copy(p); G.add(s); return { s, ph: i * 2.1 }; });
+    const rv = river(); G.add(rv); E.river = rv;
+    G.add(pines(low ? 110 : 300));
+    // bare trees: big framing ones close to the board, smaller ones further out
+    const tv = [deadTree(1), deadTree(2), deadTree(3)], r = rng(14);
+    tv.forEach((geo, vi) => { const n = (low ? 4 : 7) + (vi === 0 ? 3 : 0), im = new T.InstancedMesh(geo, new T.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), n), m4 = new T.Matrix4(); let k = 0;
+      for (let i = 0; i < n * 10 && k < n; i++) { const a = r() * TAU, d = 24 + r() * 26, x = Math.sin(a) * d, z = -Math.cos(a) * d; if (Math.abs(x + 1.5) < 6 && z < -14) continue; const y = hgt(x, z); if (y < GY - 1.5) continue; const s = 1.5 + r() * 1.7; m4.compose(new T.Vector3(x, y - .2, z), new T.Quaternion().setFromEuler(new T.Euler((r() - .5) * .14, r() * 6, (r() - .5) * .14)), new T.Vector3(s, s * (1 + r() * .4), s)); im.setMatrixAt(k++, m4); }
+      im.count = k; im.instanceMatrix.needsUpdate = true; im.userData.noMerge = true; G.add(im); });
+    gravestones().forEach(o => G.add(o));
+    const bz = braziers(); bz.groups.forEach(g => G.add(g)); E.flames = bz.flames;
+    // mist: the low layers hug the graveyard (and fade out over the board), the high ones fill the gorge round the bridge and castle crag
+    E.mists = [mistLayer({ r: 34, y: GY + .25, col: '#8da2bd', a: .2, s: .16, v: [.012, .006], hole: 6.6 }), mistLayer({ r: 40, y: GY + .85, col: '#7d93b0', a: .13, s: .12, v: [-.008, .01], hole: 7.4 }), mistLayer({ r: 90, y: GY - 3.5, col: '#8195b2', a: .4, s: .07, v: [.01, .004] }), mistLayer({ r: 110, y: GY + 3, col: '#6f86a6', a: .26, s: .055, v: [-.006, .008] })];
+    if (!low) E.mists.push(mistLayer({ r: 120, y: GY + 12, col: '#667d9f', a: .2, s: .045, v: [.005, -.004] })); E.mists.forEach(m => G.add(m));
+    E.rain = rain(low ? 900 : 2600); G.add(E.rain); E.rip = ripples(low ? 22 : 70); G.add(E.rip); E.rip2 = ripples(low ? 14 : 36, true); G.add(E.rip2);
+    E.bolt = boltMesh(); G.add(E.bolt);
+    E.bats = batMesh(low ? 14 : 30); G.add(E.bats); E.batState = [];
+    // lights: the moon (the one shadow caster, low behind the castle so pieces are rim-lit and cast long shadows toward the camera), a cold front key, a sky fill, the lightning flash
+    E.moon = new T.DirectionalLight('#a9c0ff', 1.2); E.moon.position.copy(MOON.clone().multiplyScalar(60)); E.moon.target.position.set(0, 0, 0);
+    if (RT) RT.configureSun(E.moon, { enabled: !!(VG.theme && VG.theme.shadows), size: RT.profile.shadowSize, extent: 9, near: 1, far: 90 }); G.add(E.moon, E.moon.target);
+    E.key = new T.DirectionalLight('#7c98d0', .95); E.key.position.set(6, 9, 13); G.add(E.key);
+    E.hemi = new T.HemisphereLight('#3a4d70', '#10151b', .5); G.add(E.hemi);
+    E.fl = new T.DirectionalLight('#d9e6ff', 0); E.fl.position.set(0, 12, -20); G.add(E.fl, E.fl.target);
+    E.sky.userData.noMerge = true;
+    return G;
+  }
+
+  /* ---------------------------------------------------------------- lightning: a sector is picked, a forked bolt is built toward the sky there, and the strokes / flash curve plays out */
+  function buildBolt(sector) {
+    const a = SEC_A[sector] + (Math.random() - .5) * .5, base = dirOf(a), R = 120 + Math.random() * 12, top = 62 + Math.random() * 18, bot = 5 + Math.random() * 8, cam = VG.S3.camera, right = new T.Vector3(-base.z, 0, base.x), pos = E.bolt.geometry.attributes.position, au = E.bolt.geometry.attributes.aU, idx = E.bolt.geometry.index;
+    let vi = 0, ii = 0; const w0 = 1.9;
+    const stroke = (p0, p1, w, depth) => {
+      const segs = depth ? 7 : 16, pts = [p0.clone()];
+      for (let i = 1; i < segs; i++) { const t = i / segs, p = p0.clone().lerp(p1, t), j = (depth ? 3 : 5) * (1 - t * .3); p.addScaledVector(right, (Math.random() - .5) * j); p.y += (Math.random() - .5) * j * .4; pts.push(p); } pts.push(p1.clone());
+      const dirC = new T.Vector3(); for (let i = 0; i < pts.length; i++) { if (vi + 4 > 420 * 2) break; const p = pts[i]; dirC.copy(cam.position).sub(p).normalize(); const ww = w * (1 - i / pts.length * .5), off = new T.Vector3().crossVectors(new T.Vector3().subVectors(pts[Math.min(i + 1, pts.length - 1)], pts[Math.max(i - 1, 0)]).normalize(), dirC).normalize().multiplyScalar(ww);
+        pos.setXYZ(vi, p.x + off.x, p.y + off.y, p.z + off.z); au.setX(vi, -1); pos.setXYZ(vi + 1, p.x - off.x, p.y - off.y, p.z - off.z); au.setX(vi + 1, 1); if (i < pts.length - 1) { idx.setX(ii++, vi); idx.setX(ii++, vi + 1); idx.setX(ii++, vi + 2); idx.setX(ii++, vi + 1); idx.setX(ii++, vi + 3); idx.setX(ii++, vi + 2); } vi += 2; }
+      return pts; };
+    const p0 = new T.Vector3(base.x * R + right.x * (Math.random() - .5) * 30, top, base.z * R + right.z * (Math.random() - .5) * 30), p1 = new T.Vector3(p0.x + (Math.random() - .5) * 18, bot, p0.z + (Math.random() - .5) * 18), pts = stroke(p0, p1, w0, 0);
+    for (let f = 0; f < 3 + (Math.random() * 2 | 0); f++) { const o = pts[2 + (Math.random() * (pts.length - 5) | 0)], e = o.clone().add(new T.Vector3((Math.random() - .5) * 38, -(12 + Math.random() * 22), (Math.random() - .5) * 38)); stroke(o, e, w0 * .5, 1); }
+    pos.needsUpdate = true; au.needsUpdate = true; idx.needsUpdate = true; E.bolt.geometry.setDrawRange(0, ii); return { a, dir: base };
+  }
+  function strike(sector) {
+    if (!E || !G) return; if (sector == null) { do { sector = (Math.random() * 8) | 0; } while (sector === E.last); } E.last = sector;
+    const info = buildBolt(sector), d = info.dir, u = E.sky.material.uniforms; u.uFDir.value.set(d.x, .32, d.z).normalize(); E.fl.position.set(d.x * 40, 22, d.z * 40); E.flashDir = d.clone();
+    // a multi-stroke flash: bright - dark - brighter - dark - tail (seconds from now: [start, length, peak])
+    E.strokes = [[0, .07, 1], [.11, .05, .55], [.19, .11, 1.15], [.36, .2, .5]].map(s => ({ t0: s[0], t1: s[0] + s[1], k: s[2] })); E.sf = 0; E.sector = sector;
+    const camAz = VG.S3.orb.az + (VG.S3.orb.uAz || 0), rel = info.a - (camAz + Math.PI), delay = .4 + Math.random() * 1.4, close = clamp(1 - delay / 1.9, 0, 1); VG.L5AUDIO && VG.L5AUDIO.thunder({ delay, pan: Math.sin(rel), close });
+    // the castle's spires catch the flash when the strike is on the north side
+    E.castleK = clamp(d.z * -1, 0, 1) * (Math.abs(d.x) < .6 ? 1 : .35);
+    document.dispatchEvent(new CustomEvent('vg-l5-lightning', { detail: { sector, name: SECTORS[sector], delay } })); return { sector, name: SECTORS[sector], delay };
+  }
+  function lightningStep(dt) {
+    const u = E.sky.material.uniforms; E.sf = (E.sf || 0) + dt; if (E.hold) { E.sf = .05; E.strokes = [{ t0: 0, t1: 9, k: 1 }]; } let k = 0; if (E.strokes.length) { E.strokes.forEach(s => { if (E.sf >= s.t0 && E.sf < s.t1) k = Math.max(k, s.k * (.75 + .25 * Math.random())); else if (E.sf >= s.t1 && E.sf < s.t1 + .18) k = Math.max(k, s.k * .3 * (1 - (E.sf - s.t1) / .18)); }); if (E.sf > .9) { E.strokes = []; k = 0; } }
+    E.flash += (k - E.flash) * Math.min(1, dt * 40); const f = E.flash; u.uFlash.value = f; E.bolt.material.uniforms.uA.value = f > .05 ? Math.min(1, f * 1.2) : 0; E.bolt.visible = f > .05;
+    E.fl.intensity = f * 3.4; E.hemi.intensity = .5 + f * .8; E.castle.userData.mat.emissiveIntensity = f * .55 * (E.castleK || 0); E.rain.material.uniforms.uFlash.value = f * .6; E.rip.material.uniforms.uFlash.value = f; E.rip2.material.uniforms.uFlash.value = f; if (E.board.userData.wet) E.board.userData.wet.forEach(m => { m.envMapIntensity = (m.userData.e0 || (m.userData.e0 = m.envMapIntensity)) + f * 1.5; }); E.runes.forEach(m => { m.emissiveIntensity = .35 + f * .9 + .08 * Math.sin(E.t * 1.7); }); E.river.material.uniforms.uFlash.value = f; E.mists.forEach(m => { m.material.uniforms.uFlash.value = f * .5; });
+    E.next -= dt; if (E.next <= 0 && !E.manual) { strike(); E.next = 8 + Math.random() * 10; }
+  }
+
+  /* ---------------------------------------------------------------- bats */
+  function batsStep(dt, t) {
+    const B = E.bats, n = B.count, ca = CASTLE, cy = CASTLE.y() + 36, m4 = _m4, q = _q, sc = _v, ps = _p;
+    if (!E.batState.length) for (let i = 0; i < n; i++) E.batState.push({ kind: i < Math.ceil(n * .55) ? 0 : 1, a: Math.random() * TAU, rad: 12 + Math.random() * 22, h: Math.random() * 16 - 4, sp: .35 + Math.random() * .35, ph: Math.random() * 9, s: 2.6 + Math.random() * 1.6 });
+    E.nextSweep -= dt; if (E.nextSweep <= 0 && !E.sweep) { E.sweep = { t: 0, dur: 15, a0: Math.atan2(MOON.x, -MOON.z) - 1.1 * (Math.random() < .5 ? 1 : -1) }; E.nextSweep = 45 + Math.random() * 35; }
+    if (E.sweep) { E.sweep.t += dt; if (E.sweep.t > E.sweep.dur + 2) E.sweep = null; }
+    for (let i = 0; i < n; i++) { const b = E.batState[i]; let x, y, z, yaw; const flap = t * 13 + b.ph;
+      if (b.kind === 0) { b.a += dt * b.sp * (i % 2 ? 1 : -1); x = ca.x + Math.cos(b.a) * b.rad; z = ca.z + Math.sin(b.a) * b.rad * .8; y = cy + b.h + Math.sin(t * .6 + b.ph) * 2; const nx = -Math.sin(b.a) * (i % 2 ? 1 : -1), nz = Math.cos(b.a) * .8 * (i % 2 ? 1 : -1); yaw = Math.atan2(nx, nz); }
+      else { const s = E.sweep; if (!s) { x = 0; y = -200; z = 0; yaw = 0; } else { const u = clamp(s.t / s.dur - (i % 10) * .02, 0, 1), az = s.a0 + u * 2.2 * (s.a0 < Math.atan2(MOON.x, -MOON.z) ? 1 : -1), R = 118 - (i % 5) * 4; x = Math.sin(az) * R; z = -Math.cos(az) * R; y = 48 + Math.sin(u * 6 + i) * 6 + (i % 4) * 3; yaw = az + (s.a0 < Math.atan2(MOON.x, -MOON.z) ? 1 : -1) * Math.PI / 2 + Math.PI; if (u <= 0 || u >= 1) y = -200; } }
+      q.setFromEuler(_e.set(Math.sin(flap * .5) * .08, yaw, Math.sin(t * .6 + b.ph) * .25)); const s = b.kind ? b.s * 2.2 : b.s; sc.set(s, s, s); ps.set(x, y, z); m4.compose(ps, q, sc); B.setMatrixAt(i, m4); }
+    B.instanceMatrix.needsUpdate = true; B.material.uniforms.uT.value = t;
+  }
+  const _m4 = new T.Matrix4(), _q = new T.Quaternion(), _v = new T.Vector3(), _p = new T.Vector3(), _e = new T.Euler();
+
+  /* ---------------------------------------------------------------- scene hooks */
+  const WIND = () => VG.WIND;
+  function enter(ctx) {
+    if (!G) build(ctx); else if (!G.parent) ctx.scene.add(G); if (!E.env) E.env = envMap(ctx.renderer); const sc = ctx.scene;
+    const ob = VG.S3 && VG.S3.orb; if (ob) { ob.elMin = .03; if (ob.elT > .5) ob.elT = .34; }   // the backdrop only shows near the horizon: let the orbit go low and start there
+    if (!ENV.base) ENV.base = { fog: sc.fog, env: sc.environment, bg: ctx.bgScene.background, exp: ctx.S.grade.exposure.value, bloom: [ctx.S.grade.bloom.strength, ctx.S.grade.bloom.radius, ctx.S.grade.bloom.threshold], hl: ENV.hlCols };
+    saved = ENV.base; ctx.stoneObjs.forEach(o => { o.visible = false; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = false; E0.dust.visible = false; }
+    G.visible = true; sc.fog = new T.FogExp2(FOGC, .0078); sc.environment = E.env; ctx.bgScene.background = new T.Color(SKYC);
+    ctx.S.grade.exposure.value = 1.08; ctx.S.grade.bloom.strength = .6; ctx.S.grade.bloom.radius = .6; ctx.S.grade.bloom.threshold = 1.0;
+    ENV.hlCols = { colors: { capture: '#ff3a5c', select: '#cfe6ff', check: '#ff2a2a', last: '#8ec4ff', move: '#5fe0ff' }, k: { capture: 2.3, select: 1.3, check: 2.6, last: .9, move: 1.7 } };
+    const w = WIND(); if (w) { w.on = 1; w.dir.set(.8, 0, -.6).normalize(); }   // Amber Canyon pieces (the White side) sway their cloth in the storm wind
+    E.next = 5 + Math.random() * 5;
+  }
+  function leave(ctx) {
+    const ob = VG.S3 && VG.S3.orb; if (ob) { ob.elMin = null; ob.lookUp = 0; }
+    if (!G || !saved) return; const sc = ctx.scene; G.visible = false; const w = WIND(); if (w) w.on = 0; const RTc = VG.ThemeRuntime; if (RTc && RTc.current && RTc.current !== RTc.get('level5') && RTc.current.id !== 'stone') return;
+    ENV.base = null; ctx.stoneObjs.forEach(o => { o.visible = true; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = true; E0.dust.visible = true; }
+    sc.fog = saved.fog; sc.environment = saved.env; ctx.bgScene.background = saved.bg; ctx.S.grade.exposure.value = saved.exp; ctx.S.grade.bloom.strength = saved.bloom[0]; ctx.S.grade.bloom.radius = saved.bloom[1]; ctx.S.grade.bloom.threshold = saved.bloom[2];
+  }
+  function update(S, dt, t, camera) {
+    if (!G || !G.visible) return; E.t += dt; const tt = E.t;
+    E.sky.position.copy(camera.position); E.sky.material.uniforms.uT.value = tt;
+    { const ob = VG.S3.orb, lo = Math.max(0, Math.min(1, (.34 - ob.el) / .3)); ob.lookUp += (lo * 5.2 - (ob.lookUp || 0)) * Math.min(1, dt * 3); }   // the lower the camera, the higher it looks, so the castle and moon come into frame
+    // storm wind: slow gust waves; the rain, mist and cloth all lean with it
+    const g = clamp(.5 + .5 * Math.sin(tt * .37) * Math.sin(tt * .13 + 1.1) + (ENV.vn(tt * .3, 2, 7) - .5) * .5, 0, 1), w = WIND(); if (w) { w.gust = g * g * (3 - 2 * g); w.k = .22 + .38 * w.gust; }
+    E.rain.material.uniforms.uT.value = tt; E.rain.material.uniforms.uWind.value.set(.45 + g * .5, .15 + g * .2); E.rip.material.uniforms.uT.value = tt; E.rip2.material.uniforms.uT.value = tt; E.river.material.uniforms.uT.value = tt; E.mists.forEach(m => { m.material.uniforms.uT.value = tt; });
+    lightningStep(dt); batsStep(dt, tt); if (VG.L5AUDIO) VG.L5AUDIO.tick(dt);
+    // flames, torches and windows flicker
+    E.flames.forEach(f => { const k = .8 + .22 * Math.sin(tt * 9 + f.ph) + (ENV.vn(tt * 8 + f.ph, 1, 4) - .5) * .4; f.f.scale.set(.9 + k * .15, .75 + k * .5, 1); f.f.lookAt(camera.position.x, f.f.getWorldPosition(_p).y, camera.position.z); f.gl.material.opacity = .55 + k * .35; if (f.pl) f.pl.intensity = 5 + k * 3; });
+    E.torches.forEach(o => { const k = .75 + .3 * Math.sin(tt * 7 + o.ph) + (ENV.vn(tt * 7 + o.ph, 3, 2) - .5) * .35; o.s.material.opacity = clamp(k, .3, 1.1); });
+    E.fr = (E.fr || 0) + 1; if (E.fr % 3 === 0) { const wi = E.castle.userData.wi, rows = E.castle.userData.rows, c = _c; rows.forEach((rw, i) => { const k = rw.k * (.85 + .2 * Math.sin(tt * rw.sp + rw.ph)); c.copy(E.castle.userData.base).multiplyScalar(1.2 * k); wi.setColorAt(i, c); }); wi.instanceColor.needsUpdate = true; }
+    if (S.hlGroup) S.hlGroup.children.forEach(gg => { const u = gg.userData, f = (.78 + .22 * Math.sin(tt * 8 + u.ph) + (ENV.vn(tt * 9 + u.ph, 1, 4) - .5) * .35) * u.a * 1.2; u.gl.material.opacity = .42 * f; u.bars.forEach(b => b.material.color.copy(u.base).multiplyScalar(.55 + .6 * f)); });
+  }
+  const _c = new T.Color();
+  VG.L5ENV = { enter, leave, update, strike, SECTORS, get group() { return G; }, get ready() { return !!G; },
+    debug: { strike: i => strike(i == null ? undefined : i), bats: () => { if (E) { E.sweep = { t: 0, dur: 15, a0: Math.atan2(MOON.x, -MOON.z) - 1.1 }; } return !!E; }, manual: v => { if (E) E.manual = !!v; }, hold: v => { if (E) { E.hold = !!v; if (!v) E.sf = 9; } }, state: () => E && { t: E.t, last: E.last, flash: E.flash, next: E.next, sweep: !!E.sweep, tris: G && 0 }, hgt } };
+
+  /* ---------------------------------------------------------------- ThemeRuntime container: the level5 arena. The effect pools and the first-capture rehearsal are Amber Canyon's (the White pieces and their kills are its pieces), reused as they are. */
+  if (RT) RT.register('level5', {
+    perf: { managed: true, throttle: {} },
+    prepare: async () => { if (VG.W && VG.W.preload) await VG.W.preload(); },
+    mount(ctx, c) {
+      enter(ctx); c.own(G);
+      const sp = c.pool({ scene: ctx.scene, max: 2048, additive: true, map: RT.glowTexture() }), dp = c.pool({ scene: ctx.scene, max: 512, additive: false, map: RT.puffTexture() });
+      RT.fx.sparkle = sp; RT.fx.dust = dp; const SFX = VG.SFX, dust0 = SFX.dust;
+      SFX.dust = (pos, o = {}) => dp.emit(pos, { kind: 1, n: o.n || 6, size: o.size || .5, life: o.life || .9, spread: o.spread || .35, up: o.up == null ? .5 : o.up, cols: [o.col || '#8e9aae'], k: 1 });
+      c.restore(() => { SFX.dust = dust0; RT.fx.sparkle = RT.fx.dust = null; });
+      if (ctx.fx) c.restore(RT.disposingRemove(ctx.fx));
+      if (VG.L5AUDIO) { VG.L5AUDIO.start(); c.restore(() => VG.L5AUDIO.stop()); }
+    },
+    rehearse(ctx, c) { const W = RT.get('western'); if (W && W.def.rehearse) W.def.rehearse(ctx, c); },
+    unmount: ctx => leave(ctx),
+    release() { if (envRT) { envRT.dispose(); envRT = null; } if (E && E.env) E.env = null; G = null; E = null; if (VG.W && VG.W.release) VG.W.release(); },
+    endMatch(ctx, c) { c.pools.forEach(p => p.clear()); }
+  });
+
+  /* ?l5debug: a small panel to fire every effect on demand (no waiting for the timers) */
+  if (qs.has('l5debug')) window.addEventListener('DOMContentLoaded', () => {
+    const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99999;background:rgba(8,12,20,.82);color:#cfe0ff;font:11px monospace;padding:6px;border-radius:6px;display:flex;flex-wrap:wrap;gap:4px;max-width:340px';
+    const b = (l, f) => { const e = document.createElement('button'); e.textContent = l; e.style.cssText = 'font:11px monospace;padding:2px 6px'; e.onclick = f; d.appendChild(e); };
+    SECTORS.forEach((s, i) => b('⚡ ' + s.split(' ')[0], () => VG.L5ENV.debug.strike(i))); b('bats', () => VG.L5ENV.debug.bats()); b('howl', () => VG.L5AUDIO && VG.L5AUDIO.debug.howl()); b('bat call', () => VG.L5AUDIO && VG.L5AUDIO.debug.batCall()); b('thunder', () => VG.L5AUDIO && VG.L5AUDIO.debug.thunder()); document.body.appendChild(d);
+  });
+})();

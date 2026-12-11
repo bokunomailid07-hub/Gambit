@@ -85,9 +85,9 @@
     S.actors.forEach(a => actorUpdate(a, dt, t)); S.ambient && S.ambient(dt);
     // camera: behind your side, upper diagonal three-quarter, then whatever the player has dragged
     const k = Math.min(1, raw * 3.2); orb.az += (orb.azT - orb.az) * Math.min(1, raw * 2.6); orb.el += (orb.elT - orb.el) * k; orb.r += (orb.rT - orb.r) * k; orb.tx += (orb.txT - orb.tx) * k; orb.tz += (orb.tzT - orb.tz) * k;
-    const asp = W / H, rr = (orb.r + (orb.uR || 0)) * Math.min(1.9, Math.max(1, 1.55 / asp)), az = orb.az + orb.uAz + .035 * Math.sin(t * .15), el = clamp(orb.el + orb.uEl + .012 * Math.sin(t * .11), .22, 1.35);
+    const asp = W / H, rr = (orb.r + (orb.uR || 0)) * Math.min(1.9, Math.max(1, 1.55 / asp)), az = orb.az + orb.uAz + .035 * Math.sin(t * .15), el = clamp(orb.el + orb.uEl + .012 * Math.sin(t * .11), orb.elMin == null ? .22 : orb.elMin, 1.35);
     S.shake = Math.max(0, S.shake - raw * 1.5); const sh = S.shake * .09;
-    camera.position.set(orb.tx + Math.sin(az) * Math.cos(el) * rr + rnd(-sh, sh), .5 + Math.sin(el) * rr + rnd(-sh, sh), orb.tz + Math.cos(az) * Math.cos(el) * rr + rnd(-sh, sh)); camera.lookAt(orb.tx, .45, orb.tz);
+    camera.position.set(orb.tx + Math.sin(az) * Math.cos(el) * rr + rnd(-sh, sh), .5 + Math.sin(el) * rr + rnd(-sh, sh), orb.tz + Math.cos(az) * Math.cos(el) * rr + rnd(-sh, sh)); camera.lookAt(orb.tx, .45 + (orb.lookUp || 0), orb.tz);
     // backdrop turns slowly on its own; orbiting the board never moves it
     if (S.bgUpdate) S.bgUpdate(raw, t);
     VG.ENV.update(S, raw, t);   // torch flicker, embers, rune glow, move/capture inlays
