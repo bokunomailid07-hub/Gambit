@@ -47,6 +47,9 @@
   const pick = (id, n) => { let k = 1 + Math.floor(Math.random() * n); if (n > 1 && k === lastKind[id]) k = (k % n) + 1; lastKind[id] = k; return k; };
   const hs = ms => { S.hs = Math.max(45, Math.min(65, ms || 55)) / 1000; };
   const shake = k => { S.shake = Math.max(S.shake, k); };
+  const _lf = new T.Vector3(), _lt = new T.Vector3();
+  /* camera lens effects (js/l5_lens.js): fisheye pulse + smear along the attacker -> victim line + a small punch-in */
+  const lens = (A, V, k, smear, fov) => { if (VG.L5LENS) VG.L5LENS.impact({ k, smear, fov, from: _lf.copy(A.pos).setY(.9), to: _lt.copy(V.pos).setY(.9) }); };
   const reactCtx = (V, kind, dir) => ({ victim: { root: V.ch.group.children[0] && V.ch.l5 ? V.ch.group : V.ch.group, height: V.ch.hSq }, kind, fx: V.__vfx, base: { pos: new T.Vector3(), rotY: 0 } });
 
   /* a victim that is not a Level 5 piece has no fx holder yet: give it one for the reaction, remove it afterwards */
@@ -71,7 +74,7 @@
       await stageTimeline(END + XR.TL[rk].end - 2.0, t => {
         const info = mod.finish({ rig: rg, kind }, Math.min(t, END)); if (L.fx) { mod.fxAura(L.fx, rg, t, 1); if (mod.fxWaves) mod.fxWaves(L.fx, rg, info, t); if (mod.fxFinish) mod.fxFinish(L.fx, rg, info, t); }
         if (L5.update) L5.update(rg, .016);
-        if (t >= XR.HIT_T && !hit) { hit = true; hs(60); shake(.45); try { VG.SFX && VG.SFX.dust && VG.SFX.dust(V.pos.clone().setY(.05), { n: 6, size: .4, life: .8, spread: .3, up: .2 }); } catch (e) {} }
+        if (t >= XR.HIT_T && !hit) { hit = true; hs(60); shake(.45); lens(A, V, 1, .8, 1); try { VG.SFX && VG.SFX.dust && VG.SFX.dust(V.pos.clone().setY(.05), { n: 6, size: .4, life: .8, spread: .3, up: .2 }); } catch (e) {} }
         const ri = XR.at({ victim: { root: vroot, height: vh, pose: vpose }, kind: rk, fx: vfx, base }, t);
         if (ri.thud && !hitDone) { hitDone = true; shake(.3); } if (!ri.thud) hitDone = false;
       });
@@ -85,14 +88,16 @@
     const L = A.ch.l5, rg = L.rig, low = tier() === 'mobile', K = V5.K, vh = (V.ch.hSq || 1.66);
     face(A, V.pos); face(V, A.pos); L.busy = true; const stand = adj(A, V.pos, V5.VICT.z + .15); await go(A, stand, .9 + .1 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos);
     const proxy = L5.build('violinist'); proxy.J.root.traverse(o => { if (o.isMesh) o.visible = false; }); proxy.J.root.scale.setScalar(vh / 1.66); A.group.add(proxy.J.root);   // an invisible stand-in for the victim: the kill drives its neck, the real piece copies its motion
-    const ctx = { vamp: rg, victim: proxy, fx: L.fx, victimHeight: vh }, v0 = V.pos.clone(), vroot = V.ch.group, vfx0 = vroot.position.clone(); let thud = false, sawHit = false;
+    const ctx = { vamp: rg, victim: proxy, fx: L.fx, victimHeight: vh }, v0 = V.pos.clone(), vroot = V.ch.group, vfx0 = vroot.position.clone(); let thud = false, sawHit = false, fxG = false, fxB = false;
     try {
       await tween(K.end, (p, raw) => {
         const t = raw * K.end, r = V5.kill(ctx, t), info = r.info; if (L5.update) L5.update(rg, .016);
         const cs = Math.cos(A.yaw || 0), sn = Math.sin(A.yaw || 0), lz = info.vz != null ? info.vz : V5.VICT.z, st = stand;   // proxy root in the Vampire's frame -> world
         V.pos.x = stand.x + sn * lz; V.pos.z = stand.z + cs * lz; V.zx = info.lift || 0; vroot.rotation.order = 'YXZ'; vroot.rotation.x = info.tip || 0;
         if (info.tintHex) XR.tint(vroot, info.tintHex, info.tintK); if (info.alpha != null) XR.fade(vroot, info.alpha);
-        if (info.thud && !thud) { thud = true; shake(.5); hs(60); } if (!info.thud) thud = false;
+        if (t >= K.grab[0] && !fxG) { fxG = true; lens(A, V, .4, .35, .5); }   // the grab: a light pulse
+        if (t >= K.bite[0] && !fxB) { fxB = true; lens(A, V, .75, .5, .8); }   // the fangs go in
+        if (info.thud && !thud) { thud = true; shake(.5); hs(60); lens(A, V, .85, .6, .9); } if (!info.thud) thud = false;
       }, ease.lin);
     } finally {
       XR.reset({ root: vroot }); vroot.rotation.set(0, 0, 0); V.zx = 0; V.group.visible = false; V.dead = true; A.group.remove(proxy.J.root);

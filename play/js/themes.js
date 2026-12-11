@@ -40,7 +40,7 @@
   };
   if (VG.W) VG.W.shadows = TH.shadows;
   VG.build = (type, team) => (cur === 'western' ? VG.W.build(type, team) : cur === 'level5' ? VG.L5T.build(type, team) : cur === 'cosmos' ? VG.CX.build(type, team) : stoneBuild(type, team));
-  ENV.update = (S, dt, t) => { if (cur === 'western' || cur === 'level5') VG.WENV.update(S, dt, t, VG.S3.camera); else if (cur === 'cosmos') VG.CENV.update(S, dt, t, VG.S3.camera); else stoneUpdate(S, dt, t); if (VG.ThemeRuntime) VG.ThemeRuntime.tick(S.hs > 0 ? dt * .04 : dt, t); };   // the runtime ticks the mounted theme's pooled effects (they slow with the hit-stop like every other effect)
+  ENV.update = (S, dt, t) => { if (cur === 'western' || cur === 'level5') VG.WENV.update(S, dt, t, VG.S3.camera); else if (cur === 'cosmos') VG.CENV.update(S, dt, t, VG.S3.camera); else stoneUpdate(S, dt, t); if (VG.ThemeRuntime) VG.ThemeRuntime.tick(S.hs > 0 ? dt * .04 : dt, t); if (VG.L5LENS) VG.L5LENS.tick(dt, cur === 'level5'); };   // the runtime ticks the mounted theme's pooled effects (they slow with the hit-stop like every other effect)
 
   function ui() {
     const T0 = LIST[cur], k = document.querySelector('.kicker'); if (k) k.textContent = T0.kicker; const ld = document.querySelector('.lede'); if (ld) { if (ld.dataset.base == null) ld.dataset.base = ld.textContent; ld.textContent = T0.lede || ld.dataset.base; }   // (only Theme 3 has its own intro; the other two keep the page's original text) const cv = $('stage'); if (cv) cv.setAttribute('aria-label', T0.aria);
