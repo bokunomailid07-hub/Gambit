@@ -34,7 +34,7 @@
     const cd = Math.hypot((x + 5) * .9, z + 83); h += 25 * Math.exp(-Math.pow(cd / 19, 2)) * (.75 + .5 * ENV.vn(x * .2, z * .2, 11));   // the castle crag
     return GY + h * (1 - flat);
   }
-  const CASTLE = { x: -5, z: -83 }; CASTLE.y = () => hgt(CASTLE.x, CASTLE.z) - 1.2;
+  const CASTLE = { x: -5, z: -83 }; CASTLE.y = () => hgt(CASTLE.x, CASTLE.z) - 6.5;   // sunk into the crag so the footprint never hangs over the slope
 
   /* ---------------------------------------------------------------- procedural textures (canvas 2D) */
   function canvasTex(size, draw, o = {}) {
@@ -521,7 +521,7 @@
   function update(S, dt, t, camera) {
     if (!G || !G.visible) return; E.t += dt; const tt = E.t;
     E.sky.position.copy(camera.position); E.sky.material.uniforms.uT.value = tt;
-    { const ob = VG.S3.orb, lo = Math.max(0, Math.min(1, (.46 - ob.el) / .34)); ob.lookUp = (ob.lookUp || 0) + (lo * 6.2 - (ob.lookUp || 0)) * Math.min(1, dt * 3); }   // the lower the camera, the higher it looks, so the castle and moon come into frame
+    { const ob = VG.S3.orb, lo = Math.max(0, Math.min(1, (.40 - ob.el) / .28)); ob.lookUp = (ob.lookUp || 0) + (lo * 3.1 - (ob.lookUp || 0)) * Math.min(1, dt * 3); }   // the lower the camera, the higher it looks, so the castle and moon come into frame
     // storm wind: slow gust waves; the rain, mist and cloth all lean with it
     const g = clamp(.5 + .5 * Math.sin(tt * .37) * Math.sin(tt * .13 + 1.1) + (ENV.vn(tt * .3, 2, 7) - .5) * .5, 0, 1), w = WIND(); if (w) { w.gust = g * g * (3 - 2 * g); w.k = .22 + .38 * w.gust; }
     E.rain.material.uniforms.uT.value = tt; E.rain.material.uniforms.uWind.value.set(.45 + g * .5, .15 + g * .2); E.rip.material.uniforms.uT.value = tt; E.rip2.material.uniforms.uT.value = tt; E.river.material.uniforms.uT.value = tt; E.mists.forEach(m => { m.material.uniforms.uT.value = tt; });
