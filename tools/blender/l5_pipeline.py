@@ -1182,6 +1182,13 @@ def make_hw_guitarist(body, ao, J, q):
     m = o.modifiers.new('Armature', 'ARMATURE'); m.object = ao; o.parent = ao; log('guitarist hardware', q, len(P.T), 'triangles, bones', sorted(set(P.G))); return o
 
 
+def guitar_outline(q):
+    """the body outline traced from the sheet's upright guitar (tools/blender/trace_guitar.py); None falls back to the procedural batwing"""
+    p = os.path.join(ROOT, 'tools', 'blender', 'data', 'guitar_outline.json')
+    if not os.path.exists(p): return None
+    import json; return [tuple(v) for v in json.load(open(p))[q]]
+
+
 def make_devil_guitar(q):
     """a carved solid-body devil guitar built from scratch in the l5_rigs.js prop frame (neck along +Z, face toward -Y, bottom tip at z = -.385): a ~5 cm thick bevelled batwing body with jagged horns, a fretted neck, a pointed headstock with six
     tuning pegs, a bridge, two knobs, six strings and TWO glowing red pickups. Materials only (no vertex colours): guitar_body, fretboard, silver (frets / pegs / bridge), strings, pickup_red (emissive #ff1e2d)."""
@@ -1189,6 +1196,8 @@ def make_devil_guitar(q):
     Rh = [(.024, .150), (.070, .152), (.150, .228), (.132, .122), (.108, .066), (.210, -.020), (.262, -.112), (.190, -.118), (.152, -.196), (.086, -.292), (.030, -.372)]
     Lh = [(.024, .150), (.060, .160), (.082, .272), (.098, .132), (.120, .070), (.190, -.024), (.236, -.100), (.170, -.126), (.138, -.200), (.080, -.288), (.026, -.372)]
     pts = [(x * sc, z) for x, z in Rh] + [(0, -.385)] + [(-x * sc * .94, z) for x, z in reversed(Lh)]
+    ol = guitar_outline(q)
+    if ol: pts = ol
     bm = bmesh.new(); vs = [bm.verts.new((x, 0, z)) for x, z in pts]; f = bm.faces.new(vs[::-1]); ret = bmesh.ops.extrude_face_region(bm, geom=[f]); mv = [e for e in ret['geom'] if isinstance(e, bmesh.types.BMVert)]
     for v in [e for e in ret['geom'] if isinstance(e, bmesh.types.BMVert)]: v.co.y += .050
     for v in bm.verts: v.co.y -= .025                                                       # centred on y = 0: the front surface at y = -.025
@@ -1220,14 +1229,14 @@ def make_devil_guitar(q):
     for i, zz in enumerate((.725, .765, .805)):
         add_cyl(.0055, .022, .037, 0, zz, SIL, 'x', 6); add_cyl(.0055, .022, -.037, 0, zz + .004, SIL, 'x', 6)
     add_box(.012, .004, .012, 0, -.0215, .700, SIL)                                       # nut
-    add_box(.090, .014, .016, 0, -.028, -.125, SIL)                                       # bridge
+    add_box(.090, .014, .016, 0, -.028, -.100, SIL)                                       # bridge (where the sheet draws it)
     add_box(.040, .010, .020, 0, -.028, -.330, SIL)                                       # tailpiece
-    for zz, w_ in ((.040, .088), (-.072, .088)):                                          # two large glowing red pickups in dark frames
+    for zz, w_ in ((.070, .088), (-.034, .088)):                                          # two large glowing red pickups in dark frames
         add_box(w_ + .008, .008, .034, 0, -.0285, zz, BODY); add_box(w_, .006, .026, 0, -.0335, zz, PICK)
-    for kx, kz in ((.095, -.185), (.060, -.235)): add_cyl(.0125, .016, kx, -.033, kz, SIL, 'y', 10)
+    for kx, kz in ((.118, -.075), (.135, -.135)): add_cyl(.0125, .016, kx, -.033, kz, SIL, 'y', 10)
     add_cyl(.0075, .012, -.070, .008, .280, SIL, 'y', 8); add_cyl(.0075, .012, .040, .008, -.365, SIL, 'y', 8)          # the strap pins at the anchors
     for i in range(6):                                                                    # six thin strings from the bridge to the nut
-        xs = (-.0125 + i * .005, -.0200 + i * .008); b = bmesh.new(); vv = [b.verts.new(p) for p in ((xs[0] - .0006, -.0235, .700), (xs[0] + .0006, -.0235, .700), (xs[1] + .0006, -.0300, -.125), (xs[1] - .0006, -.0300, -.125))]; b.faces.new(vv); bmesh.ops.triangulate(b, faces=b.faces[:])
+        xs = (-.0125 + i * .005, -.0200 + i * .008); b = bmesh.new(); vv = [b.verts.new(p) for p in ((xs[0] - .0006, -.0235, .700), (xs[0] + .0006, -.0235, .700), (xs[1] + .0006, -.0300, -.100), (xs[1] - .0006, -.0300, -.100))]; b.faces.new(vv); bmesh.ops.triangulate(b, faces=b.faces[:])
         me = bpy.data.meshes.new('s'); b.to_mesh(me); b.free(); parts.append((me, STR))
     verts, tris, mats = [], [], []
     for me, mat in parts:
@@ -1245,13 +1254,20 @@ def make_devil_guitar(q):
 # ------------------------------------------------------------------------------------------------ baked colour texture (projected from the turnaround sheets)
 INPUTS = os.path.join(ROOT, 'tools', 'raw_glb', 'inputs', 'level5'); TEXSRC = os.path.join(RAW, 'tex')
 TEXON = True; TEXSUF = ''; TEXWARP = {}; TEXDBG = None                                                         # TEXSUF = '_tex' writes <id>_<tier>_tex.glb next to the old files
-def cut_sheet(src, box, out, width=560, pad=14, fill=None):
+def cut_sheet(src, box, out, width=560, pad=14, fill=None, paint=None):
     """one view of a multi-view turnaround sheet -> its own file in level5_raw/tex/ (the figure centred in a canvas of the paper colour: load_sheet wants the figure between 30 % and 72 % of the width). box = (x0, y0, x1, y1) in sheet pixels, y down."""
     os.makedirs(TEXSRC, exist_ok=True); dst = os.path.join(TEXSRC, out)
     if os.path.exists(dst): return dst
     img = bpy.data.images.load(os.path.join(INPUTS, src), check_existing=False); W, H = img.size; im = np.array(img.pixels[:], np.float32).reshape(H, W, 4)[::-1, :, :3].copy(); bpy.data.images.remove(img)
     bg = np.median(im[2:14, 2:14].reshape(-1, 3), 0)
     for fx0, fy0, fx1, fy1, fc in (fill or []): im[fy0:fy1, fx0:fx1] = fc                                      # paint a prop held in front of the figure over with the coat colour
+    if paint:                                                                                                   # a held prop (the violin's brown wood, the bow's pale stick) taken out of the drawing: its pixels inside the rectangles are filled in from the coat around them
+        m = np.zeros(im.shape[:2], bool)
+        for px0, py0, px1, py1 in paint:
+            r_, g_, b_ = im[py0:py1, px0:px1, 0], im[py0:py1, px0:px1, 1], im[py0:py1, px0:px1, 2]
+            m[py0:py1, px0:px1] = ((r_ > g_ + .045) & (r_ > .20)) | (np.minimum(np.minimum(r_, g_), b_) > .55)
+        for _ in range(3): m = m | np.roll(m, 1, 0) | np.roll(m, -1, 0) | np.roll(m, 1, 1) | np.roll(m, -1, 1)
+        if m.any(): im = inpaint(im, m, blur=4)
     x0, y0, x1, y1 = box; c = im[y0:y1, x0:x1]; h, w = c.shape[:2]
     cv = np.tile(bg, (h + 2 * pad, max(width, w + 2 * pad), 1)).astype(np.float32); ox = (cv.shape[1] - w) // 2; cv[pad:pad + h, ox:ox + w] = c
     o = bpy.data.images.new('cut', cv.shape[1], cv.shape[0], alpha=False); o.colorspace_settings.name = 'sRGB'; o.pixels.foreach_set(np.concatenate([cv[::-1], np.ones(cv.shape[:2] + (1,), np.float32)], 2).ravel()); o.filepath_raw = dst; o.file_format = 'PNG'; o.save(); bpy.data.images.remove(o); return dst
@@ -1262,15 +1278,79 @@ def pull_shoulders(co, drop=.010):
     w = smooth_step((np.abs(co[:, 0]) - .14) / .05) * smooth_step((co[:, 2] - 1.18) / .05) * smooth_step((1.45 - co[:, 2]) / .05); co = co.copy(); co[:, 0] -= np.sign(co[:, 0]) * drop * w; return co
 
 
+def merge_beard(body, exp):
+    """the beard shell is joined into the body mesh (same head weights) so the bake paints it with the sheet's silver beard instead of one flat grey"""
+    bs = [e for e in exp if e.name == 'beard']
+    if not bs: return exp
+    exp = [e for e in exp if e.name != 'beard']; sel_only(body)
+    for b in bs: b.select_set(True)
+    bpy.context.view_layer.objects.active = body; bpy.ops.object.join()
+    for poly in body.data.polygons: poly.material_index = 0
+    return exp
+
+
+def inpaint(im, mask, blur=8):
+    """fill the masked pixels from the unmasked ones around them (diffusion), then soften the fill: used to take a strap / a held prop out of a drawing"""
+    im = im.copy(); known = ~mask
+    for _ in range(600):
+        if known.all(): break
+        acc = np.zeros_like(im); cnt = np.zeros(mask.shape, np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy or dx: acc += np.roll(im * known[..., None], (dy, dx), (0, 1)); cnt += np.roll(known, (dy, dx), (0, 1))
+        nw = (~known) & (cnt > 0); im[nw] = acc[nw] / cnt[nw][:, None]; known |= nw
+    for _ in range(blur):
+        acc = (np.roll(im, 1, 0) + np.roll(im, -1, 0) + np.roll(im, 1, 1) + np.roll(im, -1, 1)) / 4; im[mask] = acc[mask]
+    return im
+
+
+def save_png(arr, dst):
+    h, w = arr.shape[:2]; o = bpy.data.images.new('save', w, h, alpha=False); o.colorspace_settings.name = 'sRGB'; o.pixels.foreach_set(np.concatenate([arr[::-1], np.ones((h, w, 1), np.float32)], 2).ravel()); o.filepath_raw = dst; o.file_format = 'PNG'; o.save(); bpy.data.images.remove(o)
+
+
+def prep_view(src, out, lines=(), polys=()):
+    """a full-size drawing from the inputs folder with straps (`lines` = (x0, y0, x1, y1, width)) and held props (`polys` = rectangles x0, y0, x1, y1) painted out, saved under a new name in level5_raw/tex/"""
+    os.makedirs(TEXSRC, exist_ok=True); dst = os.path.join(TEXSRC, out)
+    if os.path.exists(dst): return dst
+    img = bpy.data.images.load(os.path.join(INPUTS, src), check_existing=False); W, H = img.size; im = np.array(img.pixels[:], np.float32).reshape(H, W, 4)[::-1, :, :3].copy(); bpy.data.images.remove(img)
+    yy, xx = np.mgrid[0:H, 0:W]; mask = np.zeros((H, W), bool)
+    for x0, y0, x1, y1, wd in lines:
+        v = np.array([x1 - x0, y1 - y0], float); t = np.clip(((xx - x0) * v[0] + (yy - y0) * v[1]) / (v @ v), 0, 1); mask |= np.hypot(xx - (x0 + t * v[0]), yy - (y0 + t * v[1])) < wd / 2
+    for x0, y0, x1, y1 in polys: mask[y0:y1, x0:x1] = True
+    if mask.any(): im = inpaint(im, mask)
+    save_png(im, dst); return dst
+
+
+def zone_new_front(P, N):
+    """the larger front drawing holds the guitar across the body and the neck in the left hand: only the head, chest and shoulders (above the guitar's horn) and the legs below its tip are used"""
+    z = P[:, 2]; x = P[:, 0]; up = smooth_step((z - 1.10) / .03) * (1 - smooth_step((x - .12) / .03) * smooth_step((1.36 - z) / .03)); return np.maximum(up, smooth_step((.50 - z) / .03))
+
+
+def zone_new_back(P, N):
+    """the back drawing is clean along the spine: everything between the arms, plus the shoulder caps (the arms are bent in the drawing, the mesh's hang straight)"""
+    return np.maximum(smooth_step((.17 - np.abs(P[:, 0])) / .03), smooth_step((P[:, 2] - 1.30) / .03))
+
+
+def zone_new_side(P, N):
+    """the profile drawing: legs, the back half of the body, and the upper arm / shoulder / head; not what the guitar covers in front of the body or the bent forearm"""
+    z = P[:, 2]; y = P[:, 1]; legs = smooth_step((.56 - z) / .03); bh = smooth_step((y + .02) / .03) * smooth_step((z - .53) / .03) * smooth_step((1.14 - z) / .03)
+    up = smooth_step((z - 1.14) / .03) * (1 - smooth_step((-.09 - y) / .02) * smooth_step((1.30 - z) / .03)); return np.maximum(np.maximum(legs, bh), up)
+
+
 def cut_violinist_views():
-    cut_sheet('violinist_turnaround.png', (64, 38, 322, 584), 'violinist_front.png', width=700, fill=[(168, 282, 324, 448, (.115, .115, .12))]); cut_sheet('violinist_turnaround.png', (366, 46, 506, 584), 'violinist_side.png'); cut_sheet('violinist_turnaround.png', (330, 606, 538, 1128), 'violinist_back.png')
+    cut_sheet('violinist_turnaround.png', (64, 38, 322, 584), 'violinist_front.png', width=700, paint=[(150, 270, 330, 470)]); cut_sheet('violinist_turnaround.png', (366, 46, 506, 584), 'violinist_side.png'); cut_sheet('violinist_turnaround.png', (330, 606, 538, 1128), 'violinist_back.png')
 
 
 def cut_guitarist_views():
+    prep_view('guitarist_front.png', 'guitarist_nf.png'); prep_view('guitarist_side.png', 'guitarist_ns.png')
+    prep_view('guitarist_back.png', 'guitarist_nb.png', lines=[(350, 246, 594, 604, 36)])                                   # the strap across the back: the game builds its own
     cut_sheet('guitarist_turnaround.png', (78, 586, 312, 1126), 'guitarist_front.png'); cut_sheet('guitarist_turnaround.png', (328, 586, 552, 1126), 'guitarist_back.png'); cut_sheet('guitarist_turnaround.png', (406, 30, 548, 568), 'guitarist_side.png')
 
 
-TEX = {'violinist': dict(views=dict(front='violinist_front.png', side='violinist_side.png', back='violinist_back.png'), side_front='left', head=.24, share=.38), 'guitarist': dict(views=dict(front='guitarist_front.png', side='guitarist_side.png', back='guitarist_back.png'), side_front='left', head=.24, share=.38), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10))}
+TEX = {'violinist': dict(views=dict(front='violinist_front.png', side='violinist_side.png', back='violinist_back.png'), side_front='left', head=.24, share=.38), 'guitarist': dict(views=dict(front='guitarist_front.png', side='guitarist_side.png', back='guitarist_back.png'), side_front='left', head=.24, share=.38, layers=[dict(file='guitarist_front.png', kind='front', lm=dict(color='red', rows=(40, 105), cols=(200, 340), x=.0319, z=1.4981)), dict(file='guitarist_back.png', kind='back'), dict(file='guitarist_side.png', kind='side', mir=.6),
+        dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=1.5, zone=zone_new_front, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981), noforce=True),
+        dict(file='guitarist_nb.png', kind='back', cols=(0, 1), y0=67, y1=1116, xc=434.5, gain=1.5, zone=zone_new_back),
+        dict(file='guitarist_ns.png', kind='side', cols=(0, 1), y0=69, y1=1115, xc=404.0, yc=-.105, gain=1.5, zone=zone_new_side, mir=.6, lm=dict(color='red', rows=(120, 200), cols=(380, 440), x=.0319, z=1.4981))]), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10), keep=(1.470, 1.528, .052, .15))}
 
 
 def _dil(a, k):   # grey dilation / erosion by 3x3 rolls (k = +1 max, -1 min)
@@ -1280,13 +1360,13 @@ def _dil(a, k):   # grey dilation / erosion by 3x3 rolls (k = +1 max, -1 min)
     return o
 
 
-def load_sheet(name, head_frac=.16):
+def load_sheet(name, head_frac=.16, cols=(.30, .72)):
     """a turnaround view -> dict(im = colours with the figure grown outward over the paper, bbox, xc, sc-free fig mask). Thin dark line art is closed away (the game draws its own ink line); the head keeps most of it (brows, grin)."""
     os.makedirs(TEXSRC, exist_ok=True); dst = os.path.join(TEXSRC, name)
     if not os.path.exists(dst):
         import shutil; shutil.copyfile(os.path.join(INPUTS, name), dst)
     img = bpy.data.images.load(dst, check_existing=False); W, H = img.size; im = np.array(img.pixels[:], np.float32).reshape(H, W, 4)[::-1, :, :3].copy(); bpy.data.images.remove(img)
-    bg = np.median(im[2:14, 2:14].reshape(-1, 3), 0); fig = np.abs(im - bg).max(2) > .12; fig[:, :int(W * .30)] = False; fig[:, int(W * .72):] = False
+    bg = np.median(im[2:14, 2:14].reshape(-1, 3), 0); fig = np.abs(im - bg).max(2) > .12; fig[:, :int(W * cols[0])] = False; fig[:, int(W * cols[1]):] = False
     fo = fig.copy()
     for k in range(1, 4): fo &= np.roll(fig, k, 0) & np.roll(fig, -k, 0)                                      # a vertical opening removes the sheet's thin horizontal guide lines
     ys, xs = np.where(fo); y0, y1 = int(ys.min()), int(ys.max()); x0, x1 = int(xs.min()), int(xs.max())
@@ -1361,6 +1441,17 @@ def lower_collar(co, col, zc, drop=.022):
     co = co.copy(); co[:, 2] -= drop * w; log('collar: lowered', int((w > .05).sum()), 'vertices by up to', drop); return co
 
 
+def find_lm(im, color, rows, cols):
+    """centroid of the drawn lens (red) / eye (green) pixels in a window: (mid x, mean y, separation of the two blobs, 0 for one blob)"""
+    r, g, b = im[..., 0], im[..., 1], im[..., 2]
+    m = ((r > .55) & (g < .45) & (b < .45) & (r - g > .25)) if color == 'red' else ((g > r + .10) & (g > b + .04) & (g > .30))
+    z = np.zeros_like(m); z[rows[0]:rows[1], cols[0]:cols[1]] = m[rows[0]:rows[1], cols[0]:cols[1]]; ys_, xs_ = np.nonzero(z)
+    if len(xs_) < 4: return float(im.shape[1] / 2), float((rows[0] + rows[1]) / 2), 0.0
+    xm = xs_.mean(); Lm = xs_ < xm
+    if Lm.all() or (~Lm).all() or (xs_[~Lm].mean() - xs_[Lm].mean()) < 6: return float(xm), float(ys_.mean()), 0.0
+    return float(.5 * (xs_[Lm].mean() + xs_[~Lm].mean())), float(ys_.mean()), float(xs_[~Lm].mean() - xs_[Lm].mean())
+
+
 def bake_tex(who, q, body, S, extra_warp=None):
     """Project the sheet views onto the unwrapped body (front / side / back, weighted by how squarely a texel faces each camera, occlusion-tested with a BVH), blend over the vertex-colour rasterisation (what no view sees keeps its painted colour),
     pad the islands, and attach the result to the body as a plain Principled BSDF image material. Returns the image."""
@@ -1369,23 +1460,44 @@ def bake_tex(who, q, body, S, extra_warp=None):
     uv_unwrap(body, hi[2] - cfg['head'], cfg['share'], margin); pos, nrm, vcol, mask = raster(body, S)
     idx = np.nonzero(mask); P = pos[idx].astype(np.float64); N = nrm[idx].astype(np.float64); base = vcol[idx]; log('bake: texels', len(P), 'of', S * S, round(100 * len(P) / S / S), '%')
     dg = bpy.context.evaluated_depsgraph_get(); bvh = BVHTree.FromObject(body, dg); layers = []; torso = (np.abs(co0[:, 0]) < .15) & (co0[:, 2] > lo[2] + .60 * (hi[2] - lo[2])) & (co0[:, 2] < lo[2] + .80 * (hi[2] - lo[2])); yc = float(np.median(co0[torso, 1]))
-    for view, dirv in (('front', None), ('back', None), ('side', None)):
-        sh = load_sheet(cfg['views'][view]); sc = (hi[2] - lo[2]) / (sh['y1'] - sh['y0'])
-        if view == 'front': d = np.tile((0, -1.0, 0), (len(P), 1)); px = sh['xc'] + P[:, 0] / sc
-        elif view == 'back': d = np.tile((0, 1.0, 0), (len(P), 1)); px = sh['xc'] - P[:, 0] / sc
-        else: d = np.zeros((len(P), 3)); d[:, 0] = np.where(N[:, 0] >= 0, 1.0, -1.0); px = sh['xc'] + (-1.0 if cfg['side_front'] == 'right' else 1.0) * (P[:, 1] - yc) / sc
-        py = sh['y0'] + (1 - (P[:, 2] - lo[2]) / (hi[2] - lo[2])) * (sh['y1'] - sh['y0'])
-        if extra_warp: px, py = extra_warp(view, P, px, py, sc, sh)
+    LAY = cfg.get('layers') or [dict(file=cfg['views'][v], kind=v) for v in ('front', 'back', 'side')]
+    for L in LAY:
+        view = L['kind']; sh = load_sheet(L['file'], cols=L.get('cols', (.30, .72)))
+        y0_ = L.get('y0', sh['y0']); y1_ = L.get('y1', sh['y1']); xc_ = L.get('xc', sh['xc']); sc = (hi[2] - lo[2]) / (y1_ - y0_); ycL = L.get('yc', yc)
+        if view == 'front': d = np.tile((0, -1.0, 0), (len(P), 1)); px = xc_ + P[:, 0] / sc
+        elif view == 'back': d = np.tile((0, 1.0, 0), (len(P), 1)); px = xc_ - P[:, 0] / sc
+        else: d = np.zeros((len(P), 3)); d[:, 0] = np.where(N[:, 0] >= 0, 1.0, -1.0); px = xc_ + (-1.0 if cfg['side_front'] == 'right' else 1.0) * (P[:, 1] - ycL) / sc
+        py = y0_ + (1 - (P[:, 2] - lo[2]) / (hi[2] - lo[2])) * (y1_ - y0_)
+        lm = L.get('lm')
+        if lm:                                                                                           # two-landmark head alignment: the drawn lenses / eyes against the decals on the sculpt (height, and for the front the width about the lens mid-point)
+            lmx, lmy, lsep = find_lm(sh['im'], lm['color'], lm['rows'], lm['cols']); pm = y0_ + (1 - (lm['z'] - lo[2]) / (hi[2] - lo[2])) * (y1_ - y0_)
+            hw_ = smooth_step((P[:, 2] - (lm['z'] - .14)) / .05) * smooth_step(((lm['z'] + .20) - P[:, 2]) / .06); py = py + hw_ * (lmy - pm)
+            if view == 'front' and lsep > 0:
+                k_ = lsep / (2 * lm['x'] / sc); px = xc_ + (px - xc_) * (1 + hw_ * (k_ - 1)) + hw_ * (lmx - xc_)
+            log('bake', L['file'], 'landmark px', round(lmx, 1), round(lmy, 1), 'sep', round(lsep, 1), 'head shift z cm', round(100 * (lmy - pm) * sc * -1, 2))
+        elif extra_warp and view in ('front', 'back', 'side') and not L.get('nowarp'): px, py = extra_warp(view, P, px, py, sc, sh)
         cosv = (N * d).sum(1); thr = np.where(P[:, 2] > hi[2] - .30, .25, .5)                              # faces beyond 60 degrees are dropped on the body; the head (which turns away faster) accepts 75 degrees so the sculpt's face is not left to the painted vertex colours
         w = np.clip((cosv - thr) / (1 - thr), 0, 1) ** 1.2
-        if view == 'front' and cfg.get('force'):                                                           # the under-chin / neck zone faces down: the drawn neck colour is taken whatever the angle (the sculpt's collar rises higher than the drawn one)
+        if L.get('zone'): w = w * L['zone'](P, N)                                                         # where the drawing is usable (a guitar held in front of the body, a bent arm: not usable for the straight-armed mesh)
+        if view == 'side' and L.get('mir') is not None: w = w * np.where(N[:, 0] * (1.0 if cfg['side_front'] == 'left' else -1.0) > 0, 1.0, L['mir'])      # the drawing shows one flank: the other one gets it mirrored, at a lower weight
+        w = w * L.get('gain', 1.0)
+        if view == 'front' and cfg.get('force') and not L.get('noforce'):                                  # the under-chin / neck zone faces down: the drawn neck colour is taken whatever the angle (the sculpt's collar rises higher than the drawn one)
             a_, b_, xm_ = cfg['force']; zone = ((np.abs(P[:, 0]) < xm_) & (cosv > -.45)).astype(float) * smooth_step((P[:, 2] - (hi[2] - a_)) / .01) * smooth_step(((hi[2] - b_) - P[:, 2]) / .02); w = np.maximum(w, .9 * zone)
         head = P[:, 2] > hi[2] - .30; cand = np.nonzero((w > .01) & ~head)[0]; vis = np.zeros(len(P), bool); vis[head] = True                    # no occlusion test on the head: the sculpt's hair strands hang in front of the face and would hand it to the side views
         for i in cand:
             h = bvh.ray_cast(Vector(P[i] + N[i] * .003), Vector(d[i]), 6.0); vis[i] = h[0] is None
-        w = np.where(vis, w, 0.0); layers.append((w, sample(sh, px, py))); log('bake', view, 'texels used', int((w > .01).sum()), 'of', len(cand), 'body candidates')
+        w = np.where(vis, w, 0.0); layers.append((w, sample(sh, px, py))); log('bake', L['file'], 'texels used', int((w > .01).sum()), 'of', len(cand), 'body candidates')
     wt = np.max([l[0] for l in layers], 0); sw = [l[0] ** 3 for l in layers]; tot = np.maximum(np.sum(sw, 0), 1e-9)      # the best-facing view dominates (cubed weights), so two misaligned views never ghost each other
-    proj = sum(c * (x / tot)[:, None] for x, (_, c) in zip(sw, layers)); al = np.clip(wt * 3.0, 0, 1)[:, None]; out = base * (1 - al) + proj * al
+    proj = sum(c * (x / tot)[:, None] for x, (_, c) in zip(sw, layers)); al = np.clip(wt * 3.0, 0, 1)[:, None]
+    if cfg.get('keep'):                                                                                    # a zone where the painted vertex colours win over the sheet (the Vampire's grin: the sheet's head is ~60 px wide, the painted mouth is crisper)
+        zl, zh, xm, fr = cfg['keep']; zone = smooth_step((xm - np.abs(P[:, 0])) / .015) * smooth_step((P[:, 2] - zl) / .01) * smooth_step((zh - P[:, 2]) / .01) * (N[:, 1] < -.15); al = al * (1 - (1 - fr) * zone)[:, None]
+    out = base * (1 - al) + proj * al
+    if cfg.get('face'):                                                                                    # a sharper face from a larger drawing of the same character: scale and place it by the two drawn lenses against the two lens decals
+        fc = cfg['face']; fs = load_sheet(fc['src'], head_frac=1.0)['im']; fr_, fg_, fb_ = fs[..., 0], fs[..., 1], fs[..., 2]; red = (fr_ > .55) & (fg_ < .45) & (fb_ < .45) & (fr_ - fg_ > .25); red[fc['rows'][1]:] = False; red[:fc['rows'][0]] = False
+        ys_, xs_ = np.nonzero(red); xm_ = xs_.mean(); L = xs_ < xm_; R = ~L; lx = (xs_[L].mean(), xs_[R].mean()); ly = float(ys_.mean()); sep = lx[1] - lx[0]; msep = 2 * fc['lens_x']; s_ = msep / sep; mid = .5 * (lx[0] + lx[1])
+        fpx = mid + P[:, 0] / s_; fpy = ly + (fc['lens_z'] - P[:, 2]) / s_; cosf = -N[:, 1]
+        z_ = smooth_step((fc['xm'] - np.abs(P[:, 0])) / .02) * smooth_step((P[:, 2] - (fc['lens_z'] - fc['below'])) / .02) * smooth_step(((fc['lens_z'] + fc['above']) - P[:, 2]) / .02) * np.clip((cosf - .35) / .4, 0, 1)
+        out = out * (1 - fc['mix'] * z_)[:, None] + sample(dict(im=fs, W=fs.shape[1], H=fs.shape[0]), fpx, fpy) * (fc['mix'] * z_)[:, None]; log('face layer: lens sep px', round(sep, 1), 'scale mm/px', round(s_ * 1000, 2), 'texels', int((z_ > .05).sum()))
     # lighten the sheet's drawn shadows a little (the game applies its own toon shading)
     out = np.clip(out ** .92 * 1.02 + .012, 0, 1)
     atlas = np.zeros((S, S, 3), np.float32); atlas[idx] = out; m = mask.copy()
@@ -1445,7 +1557,7 @@ def vampire_warp(view, P, px, py, sc, sh):
     z = P[:, 2]; dz = .018 * smooth_step((z - 1.44) / .06) * smooth_step((1.72 - z) / .14); return px, py - dz / sc
 
 
-TEXWARP['vampire'] = vampire_warp; TEXWARP['guitarist'] = guitarist_warp
+TEXWARP['vampire'] = vampire_warp
 CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, tris=TRIS_VI, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)], tex=True),
        'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), tris=TRIS_GI, props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')], tex=True),
        'vampire': dict(raw='vampire', crop='vampire_front.png', arm_clamp=True, leg_ramp=None, props=[], fingers=True, tris=TRIS_V, feat_rows=.125, tex=True)}
@@ -1532,7 +1644,7 @@ def run(who, sizes=('full', 'mobile')):
             p.location = (0, 0, 0); exp.append(p)
         if cfg.get('tex') and TEXON:
             if who == 'guitarist': cut_guitarist_views()
-            if who == 'violinist': cut_violinist_views()
+            if who == 'violinist': cut_violinist_views(); exp = merge_beard(body, exp)
             bake_tex(who, q, body, 2048 if q == 'full' else 1024, extra_warp=TEXWARP.get(who))
         export(exp, os.path.join(OUT, who + '_' + q + TEXSUF + '.glb'), tex=bool(cfg.get('tex') and TEXON)); res[q] = n
         for e in exp: objs().remove(e, do_unlink=True)

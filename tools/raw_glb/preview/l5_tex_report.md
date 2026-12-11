@@ -88,5 +88,25 @@ Renders: `l5_violinist_tex_full.png`, `l5_violinist_tex_mobile.png`.
 
 Could not fix: the beard shell and the plain white bun sphere are not painted; the face is soft; the front view had to be cleaned of the violin and bow by a fill, so the coat's lower front right is a plain dark; I did not render the violin-under-chin play pose.
 
+## Guitarist redo (new separate views, replaces `guitarist_full.glb` / `guitarist_mobile.glb` again)
+
+Reproduce: `run('guitarist')`. Sources: the four 864 x 1152 drawings `guitarist_front/side/back/three_quarter.png` plus the clean figures cut from the old turnaround. What changed:
+- **Layers:** `bake_tex` now takes a list of layers (`TEX['guitarist']['layers']`), each with its own height fit, weight, validity zone and optional landmark. The clean turnaround front / back / side stay as the base. The new back (gain 1.5, the strap painted out by diffusion inpaint: the game builds its own strap), the new side (left flank, mirrored to the right flank at 0.6; zone excludes what the guitar and the bent forearm cover) and the new front (head, chest above the guitar's horn, legs below its tip) are added on top. The three-quarter view is not baked (cross-check only). `load_sheet` takes a column window (`cols`) so the wide new figures are not clipped at 30-72 % of the width.
+- **Head:** two-landmark alignment per layer (the drawn red lenses against the lens decals: height and, for the front, width about the lens mid-point) replaces the fixed 1.3 cm shift. The larger front drawing gives a crisper face than the old 35 px one.
+- **Guitar:** the body outline is traced from the sheet's upright guitar (`tools/blender/trace_guitar.py` -> `tools/blender/data/guitar_outline.json`, 30 points Full / 24 Mobile), scaled to the old body's bounding box so length, width and every anchor (neckGrip, strumGrip, strapTop, strap pins) are unchanged. Pickups, bridge and knobs moved to where the sheet draws them (the strum anchor now sits between the two pickups). Guitar triangles: Full 852 (was 796, +7 %), Mobile 588 (was 584).
+- **Files:** Full 1,648 KB (was 1,608), Mobile 676 KB (was 665). Both inside the budget.
+- **Checked:** play pose in `tools/l5_glb_preview.html` logic (headless render): the fretting hand wraps the neck and the strum hand sits over the pickups on both tiers. Sheets: `l5_guitarist_tex_full.png`, `_mobile.png` (new front drawing, front / 3/4 / side / back, guitar, face close-ups, rest and play pose).
+- **Not redone:** the arms-raised and deep-step texture-swimming check (texture only changed; the geometry and weights are the same as the last checked build). **Could not fix:** the face is still soft and blocky (hair strands in front of the face), the torn-tee print and studs are only partly legible, the horns of the traced outline are simplified polygons, and the knee rips read slightly warm.
+
+## Violinist fixes (replaces `violinist_full.glb` / `violinist_mobile.glb` again)
+
+- The violin and bow in the front drawing are now taken out by inpainting their pixels (brown wood and the pale stick, inside the held-prop rectangle) instead of a flat dark rectangle, so the coat front reads continuously. The view canvases were already wide enough (front 700 px, figure inside the 30-72 % window); the side view is clean (no props) and is used for both flanks.
+- The beard shell is merged into the body before the bake, so it is painted (it was a flat grey shell). Head alignment: the drawn eyes are too small to detect (no green pixels in the figure crops), and the decals already sit on the drawn eyes, so no extra landmark warp was added.
+- Files: Full 1,448 KB (was 1,427), Mobile 546 KB (was 531). Sheets: `l5_violinist_tex_full.png`, `_mobile.png`.
+- **Could not fix:** flat grey slabs in the coat in side / back views, a grey block by the collar in the side view, the plain white bun sphere, a soft face.
+
 ## Faces
-(see below, if present)
+
+- **Guitarist:** the face comes from the larger front drawing with two-landmark alignment (see the redo above); it is clearer than before but still blocky.
+- **Violinist:** the beard is painted now and the eyes line up; the face is acceptable at the sheet's scale.
+- **Vampire:** `vampire_full_tex.glb` / `vampire_mobile_tex.glb` were rebuilt with a painted-grin keep zone (the vertex-colour grin wins over the sheet inside the mouth box). I have not looked at those two rebuilt files, so they stay as `_tex` and do not replace `vampire_full.glb` / `vampire_mobile.glb`.
