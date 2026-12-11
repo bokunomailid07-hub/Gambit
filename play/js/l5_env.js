@@ -23,7 +23,7 @@
   function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   const dirOf = a => new T.Vector3(Math.sin(a), 0, -Math.cos(a));           // sector azimuth (0 = north / the castle) -> horizontal direction
   const SECTORS = ['N (castle)', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], SEC_A = SECTORS.map((_, i) => i * TAU / 8);
-  const MOON = new T.Vector3(.3, .46, -.83).normalize();                    // the moon: high behind the castle spires, a little to the east of them
+  const MOON = new T.Vector3(-.5, .36, -.8).normalize();                    // the moon: high behind the castle spires, a little to the east of them
 
   /* ---------------------------------------------------------------- terrain: one height function used by the mesh, the forest and the props */
   function hgt(x, z) {
@@ -52,7 +52,7 @@
     const cobble = (x, y) => { const s = px(.17 + r() * .09), v = 30 + r() * 38; col.fillStyle = `rgb(${v | 0},${(v * 1.04) | 0},${(v * 1.2) | 0})`; col.beginPath(); col.ellipse(x, y, s, s * (.7 + r() * .3), r() * 3, 0, TAU); col.fill(); bum.fillStyle = '#c8c8c8'; bum.beginPath(); bum.ellipse(x, y, s * .8, s * .6, 0, 0, TAU); bum.fill(); rou.fillStyle = '#9a9a9a'; rou.beginPath(); rou.ellipse(x, y, s * .8, s * .6, 0, 0, TAU); rou.fill(); };
     ring(7.5, 9.6, cobble);                                                                          // the cobble ring path
     [0, 1, 2, 3].forEach(k => { const a = k * Math.PI / 2; for (let i = 0; i < 380; i++) { const d = 9.6 + r() * 9.4, off = (r() - .5) * 1.8, x = S / 2 + Math.cos(a) * px(d) - Math.sin(a) * px(off), y = S / 2 + Math.sin(a) * px(d) + Math.cos(a) * px(off); cobble(x, y); } });   // spokes
-    for (let i = 0; i < 70; i++) { const a = r() * TAU, d = 10 + r() * 10, x = S / 2 + Math.cos(a) * px(d), y = S / 2 + Math.sin(a) * px(d), s = px(.5 + r() * 1.3); [[rou, '#2c2c2c'], [col, 'rgba(14,22,34,.85)']].forEach(([ctx, c]) => { const g = ctx.createRadialGradient(x, y, 0, x, y, s); g.addColorStop(0, c); g.addColorStop(.8, c); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, s, 0, TAU); ctx.fill(); }); }   // puddles: dark, mirror-smooth
+    for (let i = 0; i < 70; i++) { const a = r() * TAU, d = 10 + r() * 10, x = S / 2 + Math.cos(a) * px(d), y = S / 2 + Math.sin(a) * px(d), s = px(.5 + r() * 1.3); [[rou, '#7a7a7a'], [col, 'rgba(14,22,34,.85)']].forEach(([ctx, c]) => { const g = ctx.createRadialGradient(x, y, 0, x, y, s); g.addColorStop(0, c); g.addColorStop(.8, c); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, s, 0, TAU); ctx.fill(); }); }   // puddles: dark, mirror-smooth
     for (let i = 0; i < 26; i++) { const a = r() * TAU, d = 5.6 + r() * 3.5; let x = S / 2 + Math.cos(a) * px(d), y = S / 2 + Math.sin(a) * px(d); bum.strokeStyle = '#303030'; bum.lineWidth = 1.5; col.strokeStyle = 'rgba(0,0,0,.6)'; col.lineWidth = 1.2; col.beginPath(); bum.beginPath(); col.moveTo(x, y); bum.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (r() - .5) * 26; y += (r() - .5) * 26; col.lineTo(x, y); bum.lineTo(x, y); } col.stroke(); bum.stroke(); }   // cracks
     const mk = (c, srgb) => { const t = new T.CanvasTexture(c); if (srgb) t.encoding = T.sRGBEncoding; t.anisotropy = 4; return t; };
     return { map: mk(cc, true), rough: mk(rc), bump: mk(bc) };
@@ -123,7 +123,7 @@
     tower(-23, 2, 2.4, 17, 11); tower(23, 2, 2.4, 19, 12); tower(-14, 7.8, 1.7, 12, 8); tower(14, 7.8, 1.7, 12, 8); tower(-4.6, 6, 1.5, 11, 7, 6); tower(4.6, 6, 1.5, 11, 7, 6); tower(-12, -3, 2, 22, 13); tower(12, -3, 2, 24, 14);
     [[-3, -3.5, 1.1, 18], [3.2, -4, 1, 21], [-6.5, -1, .9, 15], [6.5, -2, .9, 16], [-19, -2, 1.1, 14], [19.5, -2, 1.1, 15]].forEach(([x, z, rad, h]) => tower(x, z, rad, h, 5 + r() * 4, 6));
     for (let i = 0; i < 14; i++) L.push(cone(.35 + r() * .3, 3 + r() * 5, 5, ROOF, (r() - .5) * 38, 9 + r() * 6, (r() - .5) * 8));                     // pinnacles and finials
-    const geo = merge(L), mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: .05, emissive: new T.Color('#9ab8ff'), emissiveIntensity: 0 }), mesh = new T.Mesh(geo, mat); mesh.userData.noMerge = true;
+    const cmap = stoneTex(10, '#5a6575'); cmap.wrapS = cmap.wrapT = T.RepeatWrapping; cmap.repeat.set(3, 5); const geo = merge(L), mat = new T.MeshStandardMaterial({ vertexColors: true, map: cmap, roughness: .88, metalness: .02, emissive: new T.Color('#9ab8ff'), emissiveIntensity: 0 }), mesh = new T.Mesh(geo, mat); mesh.userData.noMerge = true;
     // amber windows (instanced pointed-arch quads), facing the board
     [[-5, 8.5, 4.55], [-1.7, 8.5, 4.55], [1.7, 8.5, 4.55], [5, 8.5, 4.55], [-2.2, 15.5, 4.75], [0, 15.5, 4.75], [2.2, 15.5, 4.75], [-1, 22, 1.75], [1, 22, 1.75], [0, 30, 1.75], [0, 34.5, 1.75]].forEach(a => WIN.push(a));   // the hall, upper hall and keep (explicit front-face positions)
     for (let i = -14; i <= 14; i += 2.8) { WIN.push([i, 1.6, 8.07]); WIN.push([i, 4, 8.07]); }
@@ -139,7 +139,12 @@
     for (let i = 0; i <= n; i++) { const z = z0 - i * span; L.push(box(5, 20, 1.7, S0, x0, deck - 20.5, z)); L.push(box(5.4, .9, 2.1, S1, x0, deck - 1.4, z)); }
     for (let i = 0; i < n; i++) { const zc = z0 - (i + .5) * span; [-2.35, 2.35].forEach(s => L.push(part(new T.TorusGeometry(span / 2 - .9, .55, 8, 22, Math.PI), S1, M(x0 + s, deck - 1.6, zc, Math.PI / 2)))); }
     L.push(box(4.8, 3.2, 3, S0, x0, GY - .6, z0 + 3.2)); L.push(box(4.4, 3, 3, S0, x0, GY - .4, z1 - 2));                                   // the abutments
-    const m = new T.Mesh(merge(L), new T.MeshStandardMaterial({ vertexColors: true, roughness: .8, metalness: .05 })); m.castShadow = false; m.userData.noMerge = true;
+    // a gatehouse at the near end (two round towers, pitched roofs, a pointed arch between them) and crenellated parapets
+    [-2.7, 2.7].forEach(sx => { L.push(cyl(1.15, 1.25, 8, 9, S0, x0 + sx, deck - .2, z0 + .6)); L.push(cyl(1.4, 1.2, .8, 9, S1, x0 + sx, deck + 7, z0 + .6)); L.push(cone(1.55, 4.6, 9, '#0a0e16', x0 + sx, deck + 7.8, z0 + .6)); });
+    L.push(box(4.2, 1.2, 1.6, S1, x0, deck + 4.6, z0 + .6)); L.push(part(new T.TorusGeometry(1.5, .32, 6, 16, Math.PI), S1, M(x0, deck + 1.1, z0 + 1.45, 0)));
+    for (let i = 0; i < 17; i++) { const z = z0 - 2 - i * ((z0 - z1 - 4) / 16); [-2.2, 2.2].forEach(sx => L.push(box(.5, .55, .5, S0, x0 + sx, deck + .95, z))); }
+    const bmap = stoneTex(9, '#5a6575'); bmap.wrapS = bmap.wrapT = T.RepeatWrapping; bmap.repeat.set(3, 3);
+    const m = new T.Mesh(merge(L), new T.MeshStandardMaterial({ vertexColors: true, map: bmap, roughness: .86, metalness: .02, envMapIntensity: .3 })); m.castShadow = false; m.userData.noMerge = true;
     const torches = []; for (let i = 0; i <= 8; i++) { [-2.2, 2.2].forEach((s, k) => { if ((i + k) % 2) return; torches.push(new T.Vector3(x0 + s, deck + 1.5, z0 - i * (z0 - z1) / 8)); }); }
     return { mesh: m, torches };
   }
@@ -179,13 +184,13 @@
   }
   /* graveyard furniture: slabs, crosses, obelisks, broken pillars, iron fence panels, a mausoleum */
   function gravestones() {
-    const out = [], lowT = lowTier(), r = rng(33), stone = new T.MeshStandardMaterial({ map: stoneTex(4, '#4d5766'), roughness: .72, metalness: 0, color: '#9aa6b8' }), iron = new T.MeshStandardMaterial({ color: '#10141a', roughness: .42, metalness: .75 });
+    const out = [], lowT = lowTier(), r = rng(33), stone = new T.MeshStandardMaterial({ map: stoneTex(4, '#2e353f'), roughness: .86, metalness: 0, color: '#aab4c4', envMapIntensity: .3 }), iron = new T.MeshStandardMaterial({ color: '#10141a', roughness: .42, metalness: .75 });
     const slabShape = (() => { const s = new T.Shape(); s.moveTo(-.4, 0); s.lineTo(.4, 0); s.lineTo(.4, .8); s.absarc(0, .8, .4, 0, Math.PI, false); s.lineTo(-.4, 0); return s; })();
     const types = [
       { geo: new T.ExtrudeGeometry(slabShape, { depth: .16, bevelEnabled: false }), n: lowT ? 22 : 42, s: [.8, 1.3] },
-      { geo: merge([box(.18, 1.5, .16, '#4d5766', 0, 0, 0), box(.8, .18, .16, '#4d5766', 0, .85, 0), box(.5, .2, .5, '#4d5766', 0, -.1, 0)].map(g => g)), n: lowT ? 10 : 20, s: [.8, 1.3], col: true },
-      { geo: merge([cyl(.34, .26, 1.9, 4, '#4d5766', 0, 0, 0), cone(.27, .5, 4, '#4d5766', 0, 1.9, 0), box(.8, .22, .8, '#4d5766', 0, -.05, 0)]), n: lowT ? 4 : 8, s: [.8, 1.2], col: true },
-      { geo: merge([cyl(.36, .34, 1.1, 8, '#4d5766', 0, 0, 0), cone(.34, .5, 5, '#4d5766', .1, 1.0, 0)]), n: lowT ? 3 : 6, s: [.8, 1.4], col: true }];
+      { geo: merge([box(.18, 1.5, .16, '#3a434f', 0, 0, 0), box(.8, .18, .16, '#343c47', 0, .85, 0), box(.5, .2, .5, '#2f3640', 0, -.1, 0), part(new T.TorusGeometry(.27, .05, 5, 12), '#3a434f', M(0, .9, 0)), box(.2, .06, .2, '#2d4a2c', .1, .02, .1)]), n: lowT ? 10 : 20, s: [.8, 1.3], col: true },
+      { geo: merge([cyl(.34, .26, 1.9, 4, '#39424e', 0, 0, 0), cone(.27, .5, 4, '#2f3742', 0, 1.9, 0), box(.8, .22, .8, '#2f3640', 0, -.05, 0), box(.5, .12, .5, '#2d4a2c', 0, .2, 0)]), n: lowT ? 4 : 8, s: [.8, 1.2], col: true },
+      { geo: merge([cyl(.36, .34, 1.1, 8, '#3a434f', 0, 0, 0), cone(.34, .5, 5, '#2d3540', .1, 1.0, 0), cyl(.38, .38, .12, 8, '#2d4a2c', 0, .5, 0)]), n: lowT ? 3 : 6, s: [.8, 1.4], col: true }];
     types.forEach((tp, ti) => {
       const mat = tp.col ? new T.MeshStandardMaterial({ vertexColors: true, roughness: .75, map: null }) : stone, im = new T.InstancedMesh(tp.geo, mat, tp.n), m4 = new T.Matrix4(); let k = 0;
       for (let i = 0; i < tp.n * 8 && k < tp.n; i++) { const a = r() * TAU, d = 10.6 + r() * 9, x = Math.sin(a) * d, z = -Math.cos(a) * d; if (Math.abs(x + 1.5) < 3.4 && z < -8) continue; if (E.placed.some(q => Math.hypot(q[0] - x, q[1] - z) < 1.5)) continue; E.placed.push([x, z]); const s = tp.s[0] + r() * (tp.s[1] - tp.s[0]); m4.compose(new T.Vector3(x, GY - .05 - r() * .15, z), new T.Quaternion().setFromEuler(new T.Euler((r() - .5) * .22, a + Math.PI + (r() - .5) * .6, (r() - .5) * .2)), new T.Vector3(s, s, s)); im.setMatrixAt(k++, m4); }
@@ -197,8 +202,14 @@
     for (let a = .3; a < TAU && fk < 60; a += 1.3 / 20.5) { const ang = a, near = Math.abs(Math.sin(ang * 3.1) + Math.cos(ang * 1.7)) > .9; if (near) continue; const x = Math.sin(ang) * 20.5, z = -Math.cos(ang) * 20.5; if (Math.abs(x + 1.5) < 4 && z < 0) continue; m4.compose(new T.Vector3(x, GY, z), new T.Quaternion().setFromEuler(new T.Euler(0, -ang, (r() - .5) * .04)), new T.Vector3(1, 1, 1)); fim.setMatrixAt(fk++, m4); }
     fim.count = fk; fim.instanceMatrix.needsUpdate = true; fim.userData.noMerge = true; out.push(fim);
     // the mausoleum and its broken pillars (east side, outside every sightline)
-    const ML = [box(4.2, 3.2, 3.6, '#3c4655', 0, 0, 0), box(4.8, .35, 4.2, '#2e3744', 0, 3.2, 0), part(new T.CylinderGeometry(.01, 2.7, 1.5, 3), '#2e3744', M(0, 4.3, 0, Math.PI / 2, 1, 1, 1.1, 0, 0)), box(1.2, 2.2, .3, '#0a0d12', 0, 0, 1.75)];
-    [-1.7, 1.7].forEach(x => ML.push(cyl(.26, .22, 3.2, 8, '#46515f', x, 0, 2.05))); const mg = new T.Mesh(merge(ML), new T.MeshStandardMaterial({ vertexColors: true, roughness: .8 })); mg.position.set(18.2, GY, 3.6); mg.rotation.y = -Math.PI / 2 - .25; mg.userData.noMerge = true; out.push(mg);
+    const gable = (() => { const sh = new T.Shape(); sh.moveTo(-2.7, 0); sh.lineTo(2.7, 0); sh.lineTo(0, 2.1); sh.closePath(); return new T.ExtrudeGeometry(sh, { depth: 4.5, bevelEnabled: false }); })();
+    const arch = (() => { const sh = new T.Shape(); sh.moveTo(-.62, 0); sh.lineTo(.62, 0); sh.lineTo(.62, 1.5); sh.quadraticCurveTo(.5, 2.35, 0, 2.7); sh.quadraticCurveTo(-.5, 2.35, -.62, 1.5); sh.closePath(); return new T.ExtrudeGeometry(sh, { depth: .2, bevelEnabled: false }); })();
+    const ML = [box(4.2, 3.2, 3.6, '#46505e', 0, 0, 0), box(4.8, .3, 4.2, '#363f4c', 0, 3.2, 0), part(gable, '#1f2630', M(0, 3.45, 2.25, Math.PI)), part(arch, '#06080c', M(0, 0, 1.72)),
+      box(1.7, .12, .9, '#3a4350', 0, 0, 2.2), box(2.1, .12, .5, '#343c48', 0, -.1, 2.55), box(.4, 3.6, .5, '#3a4350', -2.05, 0, 1.75), box(.4, 3.6, .5, '#3a4350', 2.05, 0, 1.75),
+      box(.2, 1.3, .16, '#46505e', 0, 5.3, 0), box(.7, .18, .16, '#46505e', 0, 5.0, 0), box(.5, .4, .3, '#2d4a2c', -1.6, 3.5, 1.9), box(.6, .3, .3, '#2d4a2c', 1.4, 3.5, -1.9)];
+    [-1.75, 1.75].forEach(x => ML.push(cyl(.24, .2, 3.0, 8, '#4d5867', x, 0, 2.1)));
+    const stoneM = new T.MeshStandardMaterial({ vertexColors: true, roughness: .88, metalness: 0, map: (() => { const t = stoneTex(6, '#6b7686'); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(2, 2); return t; })(), envMapIntensity: .3 });
+    const mg = new T.Mesh(merge(ML), stoneM); mg.position.set(18.2, GY, 3.6); mg.rotation.y = -Math.PI / 2 - .25; mg.userData.noMerge = true; out.push(mg);
     const bp = []; [[15.2, 11.5], [-16.5, 9], [-13.5, -12.5], [13.5, -14], [-4, 18.6]].forEach(([x, z], i) => { const h = 1.4 + r() * 1.8; bp.push(part(new T.CylinderGeometry(.34, .4, h, 8), '#46515f', M(x, GY + h / 2, z, 0, 1, 1, 1, (r() - .5) * .12, (r() - .5) * .12))); bp.push(part(new T.ConeGeometry(.4, .5, 5), '#3a4452', M(x, GY + h + .1, z, r() * 3, 1, .6, 1))); bp.push(part(new T.BoxGeometry(.9, .3, .9), '#3a4452', M(x, GY + .1, z))); });
     const bpm = new T.Mesh(merge(bp), new T.MeshStandardMaterial({ vertexColors: true, roughness: .8 })); bpm.userData.noMerge = true; out.push(bpm);
     return out;
@@ -209,9 +220,9 @@
     L.push(cyl(.46, .6, .5, 10, '#16191f', 0, 1.0, 0)); [0, 1, 2].forEach(i => { const a = i / 3 * TAU; L.push(part(new T.CylinderGeometry(.04, .05, 1.1, 5), '#16191f', M(Math.cos(a) * .32, .55, Math.sin(a) * .32, 0, 1, 1, 1, Math.sin(a) * .12, -Math.cos(a) * .12))); });
     const geo = merge(L), mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .5, metalness: .7 }), flames = [], lights = [];
     for (let i = 0; i < n; i++) { const a = (i + .5) / n * TAU + .3, x = Math.sin(a) * 10.4, z = -Math.cos(a) * 10.4, g = new T.Group(); g.position.set(x, GY, z); g.add(new T.Mesh(geo, mat));
-      const fm = new T.MeshBasicMaterial({ map: flameTex(), color: hdr('#ff9a3a', 1.6), transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false }), f = new T.Mesh(flame, fm); f.position.y = 1.9; f.userData.noMerge = true; g.add(f); flames.push({ f, ph: i * 1.7, g });
-      const gl = new T.Sprite(new T.SpriteMaterial({ map: ENV.glowTex(), color: hdr('#ff8a2a', .9), transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })); gl.scale.set(3.2, 3.2, 1); gl.position.y = 1.9; g.add(gl); flames[i].gl = gl;
-      if (i < (lowTier() ? 2 : 4)) { const pl = new T.PointLight('#ff8f3a', 6, 11, 2); pl.position.y = 2.3; g.add(pl); lights.push(pl); flames[i].pl = pl; } out.push(g); }
+      const fm = new T.MeshBasicMaterial({ map: flameTex(), color: hdr('#ff9a3a', .85), transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false }), f = new T.Mesh(flame, fm); f.position.y = 1.9; f.userData.noMerge = true; g.add(f); flames.push({ f, ph: i * 1.7, g });
+      const gl = new T.Sprite(new T.SpriteMaterial({ map: ENV.glowTex(), color: hdr('#ff8a2a', .4), transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })); gl.scale.set(2.4, 2.4, 1); gl.position.y = 1.9; g.add(gl); flames[i].gl = gl;
+      out.push(g); }   // no PointLights: the warm glow is the additive sprite alone (every light costs every lit fragment)
     return { groups: out, flames };
   }
   let _ft = null; const flameTex = () => _ft || (_ft = canvasTex(64, (x, S) => { const g = x.createRadialGradient(S / 2, S * .62, 1, S / 2, S * .6, S * .5); g.addColorStop(0, 'rgba(255,240,200,1)'); g.addColorStop(.3, 'rgba(255,150,40,.85)'); g.addColorStop(1, 'rgba(255,60,0,0)'); x.fillStyle = g; x.save(); x.translate(S / 2, S / 2); x.scale(.55, 1); x.translate(-S / 2, -S / 2); x.fillRect(0, 0, S, S); x.restore(); }, { srgb: true }));
@@ -250,7 +261,7 @@
   }
   function tileTex(kind, seed) {              // 256 px per slab: limestone (plain / filigree) or basalt (plain / cracked)
     return canvasTex(256, (x, S) => {
-      const r = rng(seed), lite = kind[0] === 'l', base = lite ? '#8b95a5' : '#1b1f27'; x.fillStyle = base; x.fillRect(0, 0, S, S);
+      const r = rng(seed), lite = kind[0] === 'l', base = lite ? '#7a828e' : '#181b22'; x.fillStyle = base; x.fillRect(0, 0, S, S);
       for (let i = 0; i < 2400; i++) { const v = (r() - .5) * (lite ? 46 : 22), s = 1 + r() * 4; x.fillStyle = v > 0 ? `rgba(255,255,255,${v / 255})` : `rgba(0,0,0,${-v / 255})`; x.fillRect(r() * S, r() * S, s, s); }   // stone grain
       if (lite) { for (let i = 0; i < 14; i++) { const cx = r() * S, cy = r() * S, rr = 16 + r() * 34; const g = x.createRadialGradient(cx, cy, 0, cx, cy, rr); g.addColorStop(0, 'rgba(70,82,98,.30)'); g.addColorStop(1, 'rgba(70,82,98,0)'); x.fillStyle = g; x.fillRect(cx - rr, cy - rr, rr * 2, rr * 2); }   // mottled damp patches
         for (let i = 0; i < 26; i++) { const e = r() * 4 | 0, t = r() * S, d = r() * 14, px = e === 0 ? t : e === 1 ? S - d : e === 2 ? t : d, py = e === 0 ? d : e === 1 ? t : e === 2 ? S - d : t, rr = 6 + r() * 16; const g = x.createRadialGradient(px, py, 0, px, py, rr); g.addColorStop(0, 'rgba(62,86,52,.55)'); g.addColorStop(1, 'rgba(62,86,52,0)'); x.fillStyle = g; x.fillRect(px - rr, py - rr, rr * 2, rr * 2); } }   // moss creeping in from the edges
@@ -290,13 +301,13 @@
   }
   function board(env) {
     const g = new T.Group(), r = rng(19), low = lowTier(), wet = [];
-    const mk = (map, o = {}) => { const m = new T.MeshStandardMaterial(Object.assign({ map, roughness: .33, metalness: .06, envMapIntensity: .7 }, o)); wet.push(m); return m; };
+    const mk = (map, o = {}) => { const m = new T.MeshStandardMaterial(Object.assign({ map, bumpMap: map, bumpScale: 1.6, roughness: .74, metalness: 0, envMapIntensity: .22 }, o)); wet.push(m); return m; };
     // 1. the 64 slabs, bevelled so every edge catches the moon and the lightning
-    const tg = projectUV(bevelGeo(.97, .12, .97, .02), 1 / .97, .485, .485); tg.translate(0, .004, 0); const kindsX = null, kinds = { l1: mk(tileTex('l1', 11), { color: '#ffffff' }), l2: mk(tileTex('l2', 12), { color: '#ffffff' }), d1: mk(tileTex('d1', 13), { roughness: .3, envMapIntensity: .9 }), d2: mk(tileTex('d2', 14), { roughness: .3, envMapIntensity: .9 }) };
+    const tg = projectUV(bevelGeo(.97, .12, .97, .02), 1 / .97, .485, .485); tg.translate(0, .004, 0); const kindsX = null, kinds = { l1: mk(tileTex('l1', 11), { color: '#ffffff' }), l2: mk(tileTex('l2', 12), { color: '#ffffff' }), d1: mk(tileTex('d1', 13), { roughness: .7 }), d2: mk(tileTex('d2', 14), { roughness: .68 }) };
     const slots = { l1: [], l2: [], d1: [], d2: [] };
     for (let rr = 0; rr < 8; rr++) for (let c = 0; c < 8; c++) { const lite = (c + rr) % 2 === 1, k = (lite ? 'l' : 'd') + (r() < (lite ? .3 : .34) ? 2 : 1); slots[k].push([c - 3.5, 3.5 - rr]); }
     Object.keys(slots).forEach(k => { const im = new T.InstancedMesh(tg, kinds[k], Math.max(1, slots[k].length)), m4 = new T.Matrix4(), col = new T.Color(); im.count = slots[k].length;
-      slots[k].forEach(([x, z], i) => { m4.makeTranslation(x, 0, z); im.setMatrixAt(i, m4); const v = .88 + r() * .2; col.setRGB(v, v, v * (.98 + r() * .04)); im.setColorAt(i, col); });
+      slots[k].forEach(([x, z], i) => { m4.makeTranslation(x, 0, z); im.setMatrixAt(i, m4); const v = .86 + r() * .18; col.setRGB(v, v, v * (.98 + r() * .04)); im.setColorAt(i, col); });
       im.receiveShadow = true; im.userData.noMerge = true; g.add(im); });
     // 2. sunken mortar with moss in the seams
     const gm = new T.MeshStandardMaterial({ map: canvasTex(1024, (x, S) => { const q = rng(23); x.fillStyle = '#06080b'; x.fillRect(0, 0, S, S);
@@ -321,25 +332,20 @@
     // 4. the stepped plinth: three chamfered tiers, stone worn and cracked, moss at the foot
     const stone = (seed, base, rep) => { const t = stoneTex(seed, base); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rep, rep); return new T.MeshStandardMaterial({ map: t, roughness: .7, metalness: .04, color: '#9aa6b8', envMapIntensity: .55 }); };
     [[10.2, .5, -.3, 14, '#323a47'], [11.4, .5, -.8, 15, '#2c333f'], [12.8, .62, -1.3, 16, '#262d38']].forEach(([w, h, y, seed, base], i) => { const geo = projectUV(bevelGeo(w, h, w, .05), 1 / 3), p = new T.Mesh(geo, stone(seed, base, 1)); p.position.y = y + h / 2 - .02 + (i === 2 ? .0 : 0); p.receiveShadow = true; p.castShadow = i === 0; p.userData.noMerge = true; g.add(p); });
-    // 5. wrought-iron rail on the first tier, spear finials every metre
-    const iron = [], rl = 5.0, ys = -.07; for (let s = 0; s < 4; s++) { const along = s % 2 === 0, sg = s < 2 ? -1 : 1;
-      for (let i = -9; i <= 9; i++) { const t = i * .52; if (Math.abs(t) > 4.6) continue; const x = along ? t : sg * rl, z = along ? sg * rl : t;
-        iron.push(part(new T.BoxGeometry(.035, .52, .035), '#12161c', M(x, ys + .26, z))); iron.push(part(new T.ConeGeometry(.04, .13, 4), '#1a1f27', M(x, ys + .58, z))); }
-      iron.push(part(new T.BoxGeometry(along ? 9.7 : .03, .03, along ? .03 : 9.7), '#12161c', M(along ? 0 : sg * rl, ys + .18, along ? sg * rl : 0))); iron.push(part(new T.BoxGeometry(along ? 9.7 : .03, .03, along ? .03 : 9.7), '#12161c', M(along ? 0 : sg * rl, ys + .46, along ? sg * rl : 0))); }
-    const im = new T.Mesh(merge(iron), new T.MeshStandardMaterial({ vertexColors: true, roughness: .4, metalness: .85, envMapIntensity: 1.1 })); im.castShadow = false; im.userData.noMerge = true; g.add(im);
-    // 6. four low corner obelisks, each topped by an iron fire-bowl (ember flame, glow, flicker); the gargoyles crouch on the second tier below
-    const ob = [], fl = [], gl = gargoyle(), BY = -.07; g.userData.flames = fl;
-    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz], ci) => { const x = sx * 4.78, z = sz * 4.78;
-      ob.push(part(new T.BoxGeometry(.5, .14, .5), '#2a313c', M(x, BY + .07, z))); ob.push(part(new T.CylinderGeometry(.12, .19, .6, 6), '#323b48', M(x, BY + .44, z))); ob.push(part(new T.BoxGeometry(.3, .07, .3), '#2a313c', M(x, BY + .775, z)));
-      ob.push(part(new T.CylinderGeometry(.19, .1, .13, 8), '#14181e', M(x, BY + .87, z)));                        // the bowl
-      [0, 1, 2, 3].forEach(i => { const a = i * Math.PI / 2 + .4; ob.push(part(new T.BoxGeometry(.025, .16, .025), '#14181e', M(x + Math.cos(a) * .17, BY + .95, z + Math.sin(a) * .17))); });   // rim prongs
-      const fg = new T.Group(); fg.position.set(x, BY + 1.0, z); const fm = new T.MeshBasicMaterial({ map: flameTex(), color: hdr('#ff7b29', 1.5), transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false }), f = new T.Mesh(new T.PlaneGeometry(.34, .56), fm); f.userData.noMerge = true; fg.add(f);
-      const gs = new T.Sprite(new T.SpriteMaterial({ map: ENV.glowTex(), color: hdr('#b81d24', .7), transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })); gs.scale.set(1.05, 1.05, 1); fg.add(gs);
-      const o = { f, gl: gs, ph: ci * 1.9 + .6, g: fg }; if (!low && ci % 2 === 0) { const pl = new T.PointLight('#ff7b29', 1, 5.5, 2); pl.position.y = .15; fg.add(pl); o.pl = pl; o.plk = .17; }   // ~1 to 1.4 at the flame: warm edge light, no hot spot on the slabs fl.push(o); g.add(fg);
-      const y2 = -.57, x2 = sx * 5.5, z2 = sz * 5.5, ry = Math.atan2(sx, sz); gl.forEach(p => { const q = p.clone(); q.applyMatrix4(new T.Matrix4().compose(new T.Vector3(x2, y2, z2), new T.Quaternion().setFromEuler(new T.Euler(0, ry, 0)), new T.Vector3(1.15, 1.15, 1.15))); ob.push(q); }); });
-    const om = new T.Mesh(merge(ob), new T.MeshStandardMaterial({ vertexColors: true, roughness: .62, metalness: .06, envMapIntensity: .6 })); om.castShadow = true; om.userData.noMerge = true; g.add(om);
-    const EN = low ? 8 : 16, ep = new Float32Array(4 * EN * 3), eg = new T.BufferGeometry(); eg.setAttribute('position', new T.BufferAttribute(ep, 3));
-    const em = new T.Points(eg, new T.PointsMaterial({ color: hdr('#ff7b29', 1.6), size: .05, transparent: true, opacity: .9, depthWrite: false, blending: T.AdditiveBlending, fog: false, sizeAttenuation: true })); em.frustumCulled = false; em.userData.noMerge = true; g.add(em); g.userData.em = { geo: eg, n: EN };
+    // (no rail: the rim of the board is completely open; the iron fence stands out in the graveyard)
+    // 6. four low corner plinths on the second tier, below ankle height and outside the first tier: a stone block with a small iron ember-bowl; the gargoyles crouch on the third tier
+    const ob = [], fl = [], gl = gargoyle(), BY = -.57, BR = 5.45; g.userData.flames = fl;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz], ci) => { const x = sx * BR, z = sz * BR;
+      ob.push(part(new T.BoxGeometry(.5, .2, .5), '#2a313c', M(x, BY + .1, z))); ob.push(part(new T.BoxGeometry(.36, .16, .36), '#323b48', M(x, BY + .28, z)));
+      ob.push(part(new T.CylinderGeometry(.17, .09, .1, 8), '#14181e', M(x, BY + .4, z)));                         // the bowl
+      [0, 1, 2, 3].forEach(i => { const a = i * Math.PI / 2 + .4; ob.push(part(new T.BoxGeometry(.02, .1, .02), '#14181e', M(x + Math.cos(a) * .15, BY + .46, z + Math.sin(a) * .15))); });
+      const fg = new T.Group(); fg.position.set(x, BY + .55, z); const fm = new T.MeshBasicMaterial({ map: flameTex(), color: hdr('#ff7b29', .62), transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false }), f = new T.Mesh(new T.PlaneGeometry(.2, .32), fm); f.userData.noMerge = true; fg.add(f);
+      const gs = new T.Sprite(new T.SpriteMaterial({ map: ENV.glowTex(), color: hdr('#b81d24', .26), transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })); gs.scale.set(.85, .85, 1); fg.add(gs);
+      fl.push({ f, gl: gs, ph: ci * 1.9 + .6, g: fg }); g.add(fg);
+      const x3 = sx * 6.15, z3 = sz * 6.15, y3 = -1.01, ry = Math.atan2(sx, sz); gl.forEach(p => { const q = p.clone(); q.applyMatrix4(new T.Matrix4().compose(new T.Vector3(x3, y3, z3), new T.Quaternion().setFromEuler(new T.Euler(0, ry, 0)), new T.Vector3(1.15, 1.15, 1.15))); ob.push(q); }); });
+    const om = new T.Mesh(merge(ob), new T.MeshStandardMaterial({ vertexColors: true, roughness: .78, metalness: .06, envMapIntensity: .35 })); om.castShadow = false; om.userData.noMerge = true; g.add(om);
+    const EN = low ? 6 : 10, ep = new Float32Array(4 * EN * 3), eg = new T.BufferGeometry(); eg.setAttribute('position', new T.BufferAttribute(ep, 3));
+    const em = new T.Points(eg, new T.PointsMaterial({ color: hdr('#ff7b29', 1.0), size: .035, transparent: true, opacity: .7, depthWrite: false, blending: T.AdditiveBlending, fog: false, sizeAttenuation: true })); em.frustumCulled = false; em.userData.noMerge = true; g.add(em); g.userData.em = { geo: eg, n: EN };
     // 7. moss mounds along the tiers and the foot, tilted sunken slabs and a mossy ring on the ground
     const ms = [], mr = rng(61); for (let i = 0; i < (low ? 40 : 90); i++) { const a = mr() * TAU, tier = mr() < .5 ? 0 : 1, hw = [5.1, 5.7][tier] - .05 - mr() * .3, d = (mr() - .5) * 2 * hw, side = mr() * 4 | 0, x = side < 2 ? d : (side === 2 ? -hw : hw), z = side < 2 ? (side === 0 ? -hw : hw) : d, y = [-.06, -.56][tier];
       ms.push(part(new T.SphereGeometry(.07 + mr() * .12, 6, 4), mr() < .5 ? '#2d4a2c' : '#3a5a34', M(x, y, z, 0, 1.3, .35, 1))); }
@@ -350,13 +356,20 @@
     g.userData.wet = wet; return g;
   }
   /* rain: slanted streaks in one LineSegments (animated in the vertex shader), ripples on the puddles in one Points draw */
-  function rain(n) {
-    const pos = new Float32Array(n * 6), w = new Float32Array(n * 2), r = rng(77); for (let i = 0; i < n; i++) { const a = r() * TAU, d = Math.sqrt(r()) * 24, x = Math.cos(a) * d, z = Math.sin(a) * d, y = r() * 20, k = .6 + r() * .6; pos.set([x, y, z, x, y, z], i * 6); w[i * 2] = 0; w[i * 2 + 1] = k; }
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('aW', new T.BufferAttribute(w, 1));
-    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { uT: { value: 0 }, uWind: { value: new T.Vector2(.5, .2) }, uFlash: { value: 0 }, uA: { value: lowTier() ? .5 : .38 } },
-      vertexShader: 'attribute float aW; uniform float uT; uniform vec2 uWind; varying float vA; void main(){ vec3 p = position; float sp = 17. + aW * 7.; p.y = mod(p.y - uT * sp, 20.); p.xz += uWind * (20. - p.y) * .09; float len = .55 + aW * .55; vec3 e = vec3(-uWind.x * .09 * 1., 1., -uWind.y * .09 * 1.) * len * step(.5, mod(float(gl_VertexID), 2.)); p += e; vec4 mv = modelViewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mv; vA = (.35 + .65 * (1. - smoothstep(10., 34., -mv.z))) * smoothstep(0., 2., p.y); }',
-      fragmentShader: 'uniform float uA, uFlash; varying float vA; void main(){ gl_FragColor = vec4(vec3(.62, .74, .95) * (1. + uFlash * 3.), vA * uA * (1. + uFlash)); }' });
-    const ls = new T.LineSegments(g, m); ls.frustumCulled = false; ls.renderOrder = 8; ls.userData.noMerge = true; return ls;
+  function rain(n) {   // thin slanted storm streaks: one camera-facing quad per drop (width ~1.5 mm, never under a pixel), slant 15 degrees from the vertical, fast fall, silver-blue at ~28 % alpha
+    const pos = new Float32Array(n * 12), corner = new Float32Array(n * 8), w = new Float32Array(n * 4), idx = new Uint32Array(n * 6), r = rng(77);
+    for (let i = 0; i < n; i++) { const a = r() * TAU, d = Math.sqrt(r()) * 24, x = Math.cos(a) * d, z = Math.sin(a) * d, y = r() * 20, k = r();
+      for (let v = 0; v < 4; v++) { pos.set([x, y, z], (i * 4 + v) * 3); w[i * 4 + v] = k; }
+      corner.set([0, -1, 0, 1, 1, -1, 1, 1], i * 8); idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2], i * 6); }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('aC', new T.BufferAttribute(corner, 2)); g.setAttribute('aW', new T.BufferAttribute(w, 1)); g.setIndex(new T.BufferAttribute(idx, 1));
+    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { uT: { value: 0 }, uWind: { value: new T.Vector2(.5, .2) }, uFlash: { value: 0 }, uA: { value: .28 }, uPx: { value: .00062 } },
+      vertexShader: ['attribute vec2 aC; attribute float aW; uniform float uT, uPx; uniform vec2 uWind; varying float vA;',
+        'void main(){ vec3 p = position; float sp = 26. + aW * 12.; p.y = mod(p.y - uT * sp, 20.); vec2 w2 = normalize(uWind + vec2(.0001)); float sl = .268 * clamp(length(uWind) * 1.2, .85, 1.25); p.xz += w2 * (20. - p.y) * sl;',
+        ' float len = .32 + aW * .5; vec3 e = vec3(w2.x * sl, 1., w2.y * sl) * len; vec4 a0 = modelViewMatrix * vec4(p, 1.), a1 = modelViewMatrix * vec4(p + e, 1.);',
+        ' vec4 mv = mix(a0, a1, aC.x); vec3 side = normalize(cross(a1.xyz - a0.xyz, mv.xyz)); float wd = max(.0015, uPx * -mv.z); mv.xyz += side * wd * aC.y;',
+        ' vA = 1. - aC.x * .75; gl_Position = projectionMatrix * mv; }'].join('\n'),
+      fragmentShader: 'uniform float uA, uFlash; varying float vA; void main(){ gl_FragColor = vec4(vec3(.765, .843, .941) * (1. + uFlash * 2.5), vA * uA * (1. + uFlash * .8)); }' });
+    const ls = new T.Mesh(g, m); ls.frustumCulled = false; ls.renderOrder = 8; ls.userData.noMerge = true; return ls;
   }
   function ripples(n, onBoard) {
     const pos = new Float32Array(n * 3), ph = new Float32Array(n), r = rng(onBoard ? 8 : 5); for (let i = 0; i < n; i++) { if (onBoard) pos.set([(r() - .5) * 7.8, .015, (r() - .5) * 7.8], i * 3); else { const a = r() * TAU, d = 7 + r() * 12; pos.set([Math.cos(a) * d, GY + .03, Math.sin(a) * d], i * 3); } ph[i] = r(); }
@@ -414,7 +427,7 @@
     E.bats = batMesh(low ? 14 : 30); G.add(E.bats); E.batState = [];
     // lights: the moon (the one shadow caster, low behind the castle so pieces are rim-lit and cast long shadows toward the camera), a cold front key, a sky fill, the lightning flash
     E.moon = new T.DirectionalLight('#a9c0ff', 1.2); E.moon.position.copy(MOON.clone().multiplyScalar(60)); E.moon.target.position.set(0, 0, 0);
-    if (RT) RT.configureSun(E.moon, { enabled: !!(VG.theme && VG.theme.shadows), size: RT.profile.shadowSize, extent: 9, near: 1, far: 90 }); G.add(E.moon, E.moon.target);
+    if (RT) RT.configureSun(E.moon, { enabled: !!(VG.theme && VG.theme.shadows), size: lowTier() ? 512 : 1024, extent: 9, near: 1, far: 90 }); G.add(E.moon, E.moon.target);
     if (E.moon.shadow) { E.moon.shadow.bias = -.0016; E.moon.shadow.normalBias = .09; }   // the bevelled slabs showed striped shadow acne at the far rank
     E.key = new T.DirectionalLight('#7c98d0', .95); E.key.position.set(6, 9, 13); G.add(E.key);
     E.hemi = new T.HemisphereLight('#3a4d70', '#10151b', .5); G.add(E.hemi);
@@ -450,7 +463,7 @@
   function lightningStep(dt) {
     const u = E.sky.material.uniforms; E.sf = (E.sf || 0) + dt; if (E.hold) { E.sf = .05; E.strokes = [{ t0: 0, t1: 9, k: 1 }]; } let k = 0; if (E.strokes.length) { E.strokes.forEach(s => { if (E.sf >= s.t0 && E.sf < s.t1) k = Math.max(k, s.k * (.75 + .25 * Math.random())); else if (E.sf >= s.t1 && E.sf < s.t1 + .18) k = Math.max(k, s.k * .3 * (1 - (E.sf - s.t1) / .18)); }); if (E.sf > .9) { E.strokes = []; k = 0; } }
     E.flash += (k - E.flash) * Math.min(1, dt * 40); const f = E.flash; u.uFlash.value = f; E.bolt.material.uniforms.uA.value = f > .05 ? Math.min(1, f * 1.2) : 0; E.bolt.visible = f > .05;
-    E.fl.intensity = f * 3.4; E.hemi.intensity = .5 + f * .8; E.castle.userData.mat.emissiveIntensity = f * .55 * (E.castleK || 0); E.rain.material.uniforms.uFlash.value = f * .6; E.rip.material.uniforms.uFlash.value = f; E.rip2.material.uniforms.uFlash.value = f; if (E.board.userData.wet) E.board.userData.wet.forEach(m => { m.envMapIntensity = (m.userData.e0 || (m.userData.e0 = m.envMapIntensity)) + f * 1.5; }); E.runes.forEach(m => { m.emissiveIntensity = .35 + f * .9 + .08 * Math.sin(E.t * 1.7); }); E.river.material.uniforms.uFlash.value = f; E.mists.forEach(m => { m.material.uniforms.uFlash.value = f * .5; });
+    E.fl.intensity = f * 3.4; E.hemi.intensity = .5 + f * .8; E.castle.userData.mat.emissiveIntensity = f * .55 * (E.castleK || 0); E.rain.material.uniforms.uFlash.value = f * .6; E.rip.material.uniforms.uFlash.value = f; E.rip2.material.uniforms.uFlash.value = f; if (E.board.userData.wet) E.board.userData.wet.forEach(m => { m.envMapIntensity = (m.userData.e0 || (m.userData.e0 = m.envMapIntensity)) + f * .9; }); E.runes.forEach(m => { m.emissiveIntensity = .35 + f * .9 + .08 * Math.sin(E.t * 1.7); }); E.river.material.uniforms.uFlash.value = f; E.mists.forEach(m => { m.material.uniforms.uFlash.value = f * .5; });
     E.next -= dt; if (E.next <= 0 && !E.manual) { strike(); E.next = 8 + Math.random() * 10; }
   }
 
@@ -472,10 +485,10 @@
   const WIND = () => VG.WIND;
   /* gothic highlights: moonlit silver-blue runic rings for White, crimson blood glyphs for Black and for every capture, hugging the slab edges */
   let hlOrig = null, hlTex = null;
-  const glyphRing = () => hlTex || (hlTex = canvasTex(256, (x, S) => { x.clearRect(0, 0, S, S); x.strokeStyle = '#fff'; x.lineCap = 'round'; x.lineWidth = 9;
+  const glyphRing = () => hlTex || (hlTex = canvasTex(256, (x, S) => { x.clearRect(0, 0, S, S); x.strokeStyle = '#fff'; x.lineCap = 'round'; x.lineWidth = 4;
     [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([a, b]) => { x.beginPath(); x.moveTo(S / 2 + a * 112, S / 2 + b * 68); x.lineTo(S / 2 + a * 112, S / 2 + b * 112); x.lineTo(S / 2 + a * 68, S / 2 + b * 112); x.stroke(); });   // corner brackets on the bevel
-    x.lineWidth = 5; x.beginPath(); x.arc(S / 2, S / 2, 78, 0, TAU); x.stroke(); x.lineWidth = 3; x.beginPath(); x.arc(S / 2, S / 2, 64, 0, TAU); x.stroke();
-    for (let i = 0; i < 12; i++) { const a = i * TAU / 12; x.save(); x.translate(S / 2 + Math.cos(a) * 90, S / 2 + Math.sin(a) * 90); x.rotate(a + Math.PI / 2); x.lineWidth = 4; RUNES[(i * 5 + 2) % 6].forEach(([p0, p1, p2, p3]) => { x.beginPath(); x.moveTo((p0 - .5) * 13, (p1 - .5) * 17); x.lineTo((p2 - .5) * 13, (p3 - .5) * 17); x.stroke(); }); x.restore(); }
+    x.lineWidth = 2.4; x.beginPath(); x.arc(S / 2, S / 2, 78, 0, TAU); x.stroke(); x.lineWidth = 1.6; x.beginPath(); x.arc(S / 2, S / 2, 64, 0, TAU); x.stroke();
+    for (let i = 0; i < 12; i++) { const a = i * TAU / 12; x.save(); x.translate(S / 2 + Math.cos(a) * 90, S / 2 + Math.sin(a) * 90); x.rotate(a + Math.PI / 2); x.lineWidth = 2.4; RUNES[(i * 5 + 2) % 6].forEach(([p0, p1, p2, p3]) => { x.beginPath(); x.moveTo((p0 - .5) * 13, (p1 - .5) * 17); x.lineTo((p2 - .5) * 13, (p3 - .5) * 17); x.stroke(); }); x.restore(); }
   }, { srgb: true }));
   function hlGothic(hl, list) {
     const sel = list.find(h => h.kind === 'select'); let black = false;
@@ -484,14 +497,14 @@
     ENV.hlCols = { colors: { capture: cr, select: mv, check: '#ff2a3a', last: black ? '#7a2630' : '#4d7fae', move: mv }, k: { capture: 2.3, select: 1.3, check: 2.6, last: .8, move: 1.6 } };
     hlOrig(hl, list);
     hl.children.forEach(g => { const u = g.userData; u.bars.slice(0, 4).forEach(b => { b.visible = false; });
-      const ring = new T.Mesh(new T.PlaneGeometry(.95, .95), new T.MeshBasicMaterial({ map: glyphRing(), color: u.base.clone(), transparent: true, blending: T.AdditiveBlending, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = .004; ring.renderOrder = 6; g.add(ring); u.bars.push(ring); u.gl.material.opacity *= .6; });
+      const ring = new T.Mesh(new T.PlaneGeometry(.95, .95), new T.MeshBasicMaterial({ map: glyphRing(), color: u.base.clone(), transparent: true, opacity: .55, blending: T.AdditiveBlending, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = .004; ring.renderOrder = 6; g.add(ring); u.bars.push(ring); u.glk = .3; });
   }
   function enter(ctx) {
     if (!G) build(ctx); else if (!G.parent) ctx.scene.add(G); if (!E.env) E.env = envMap(ctx.renderer); const sc = ctx.scene;
-    const ob = VG.S3 && VG.S3.orb; if (ob) { ob.elMin = .03; if (ob.elT > .5) ob.elT = .34; }   // the backdrop only shows near the horizon: let the orbit go low and start there
+    const ob = VG.S3 && VG.S3.orb; if (ob) { ob.elMin = .03; if (ob.elT > .4) { ob.elT = .28; ob.rT = Math.max(ob.rT, 15.5); } const cam = VG.S3.camera; if (cam && !E.fov0) { E.fov0 = cam.fov; cam.fov = 44; cam.updateProjectionMatrix(); } }   // the backdrop only shows near the horizon: let the orbit go low and start there
     if (!ENV.base) ENV.base = { fog: sc.fog, env: sc.environment, bg: ctx.bgScene.background, exp: ctx.S.grade.exposure.value, bloom: [ctx.S.grade.bloom.strength, ctx.S.grade.bloom.radius, ctx.S.grade.bloom.threshold], hl: ENV.hlCols };
     saved = ENV.base; ctx.stoneObjs.forEach(o => { o.visible = false; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = false; E0.dust.visible = false; }
-    G.visible = true; sc.fog = new T.FogExp2(FOGC, .0078); sc.environment = E.env; ctx.bgScene.background = new T.Color(SKYC);
+    G.visible = true; sc.fog = new T.FogExp2(FOGC, .0031); sc.environment = E.env; ctx.bgScene.background = new T.Color(SKYC);
     ctx.S.grade.exposure.value = 1.08; ctx.S.grade.bloom.strength = .6; ctx.S.grade.bloom.radius = .6; ctx.S.grade.bloom.threshold = 1.0;
     ENV.hlCols = { colors: { capture: '#ff3a5c', select: '#cfe6ff', check: '#ff2a2a', last: '#8ec4ff', move: '#5fe0ff' }, k: { capture: 2.3, select: 1.3, check: 2.6, last: .9, move: 1.7 } };
     if (!hlOrig && ENV.setHighlights !== hlGothic) { hlOrig = ENV.setHighlights; ENV.setHighlights = hlGothic; }
@@ -499,7 +512,7 @@
     E.next = 5 + Math.random() * 5;
   }
   function leave(ctx) {
-    const ob = VG.S3 && VG.S3.orb; if (ob) { ob.elMin = null; ob.lookUp = 0; }
+    const ob = VG.S3 && VG.S3.orb; if (ob) { ob.elMin = null; ob.lookUp = 0; } if (E && E.fov0) { const cam = VG.S3.camera; if (cam) { cam.fov = E.fov0; cam.updateProjectionMatrix(); } E.fov0 = 0; }
     if (hlOrig) { ENV.setHighlights = hlOrig; hlOrig = null; }
     if (!G || !saved) return; const sc = ctx.scene; G.visible = false; const w = WIND(); if (w) w.on = 0; const RTc = VG.ThemeRuntime; if (RTc && RTc.current && RTc.current !== RTc.get('level5') && RTc.current.id !== 'stone') return;
     ENV.base = null; ctx.stoneObjs.forEach(o => { o.visible = true; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = true; E0.dust.visible = true; }
@@ -508,17 +521,17 @@
   function update(S, dt, t, camera) {
     if (!G || !G.visible) return; E.t += dt; const tt = E.t;
     E.sky.position.copy(camera.position); E.sky.material.uniforms.uT.value = tt;
-    { const ob = VG.S3.orb, lo = Math.max(0, Math.min(1, (.34 - ob.el) / .3)); ob.lookUp += (lo * 5.2 - (ob.lookUp || 0)) * Math.min(1, dt * 3); }   // the lower the camera, the higher it looks, so the castle and moon come into frame
+    { const ob = VG.S3.orb, lo = Math.max(0, Math.min(1, (.46 - ob.el) / .34)); ob.lookUp += (lo * 6.2 - (ob.lookUp || 0)) * Math.min(1, dt * 3); }   // the lower the camera, the higher it looks, so the castle and moon come into frame
     // storm wind: slow gust waves; the rain, mist and cloth all lean with it
     const g = clamp(.5 + .5 * Math.sin(tt * .37) * Math.sin(tt * .13 + 1.1) + (ENV.vn(tt * .3, 2, 7) - .5) * .5, 0, 1), w = WIND(); if (w) { w.gust = g * g * (3 - 2 * g); w.k = .22 + .38 * w.gust; }
     E.rain.material.uniforms.uT.value = tt; E.rain.material.uniforms.uWind.value.set(.45 + g * .5, .15 + g * .2); E.rip.material.uniforms.uT.value = tt; E.rip2.material.uniforms.uT.value = tt; E.river.material.uniforms.uT.value = tt; E.mists.forEach(m => { m.material.uniforms.uT.value = tt; });
     lightningStep(dt); batsStep(dt, tt); if (VG.L5AUDIO) VG.L5AUDIO.tick(dt);
     // flames, torches and windows flicker
-    { const em = E.board.userData.em; if (em) { const pa = em.geo.attributes.position.array, n = em.n; [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz], ci) => { for (let i = 0; i < n; i++) { const k = ci * n + i, ph = (tt * .45 + i / n + ci * .31) % 1; pa[k * 3] = sx * 4.78 + Math.sin(tt * 1.3 + i * 2.1 + ci) * .06 * ph + .03 * Math.sin(i * 7.3); pa[k * 3 + 1] = .93 + ph * 1.1; pa[k * 3 + 2] = sz * 4.78 + Math.cos(tt * 1.1 + i * 1.7 + ci) * .06 * ph; } }); em.geo.attributes.position.needsUpdate = true; } }
+    { const em = E.board.userData.em; if (em) { const pa = em.geo.attributes.position.array, n = em.n; [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz], ci) => { for (let i = 0; i < n; i++) { const k = ci * n + i, ph = (tt * .45 + i / n + ci * .31) % 1; pa[k * 3] = sx * 5.45 + Math.sin(tt * 1.3 + i * 2.1 + ci) * .05 * ph + .02 * Math.sin(i * 7.3); pa[k * 3 + 1] = -.1 + ph * .55; pa[k * 3 + 2] = sz * 5.45 + Math.cos(tt * 1.1 + i * 1.7 + ci) * .05 * ph; } }); em.geo.attributes.position.needsUpdate = true; } }
     E.flames.forEach(f => { const k = .8 + .22 * Math.sin(tt * 9 + f.ph) + (ENV.vn(tt * 8 + f.ph, 1, 4) - .5) * .4; f.f.scale.set(.9 + k * .15, .75 + k * .5, 1); f.f.lookAt(camera.position.x, f.f.getWorldPosition(_p).y, camera.position.z); f.gl.material.opacity = .55 + k * .35; if (f.pl) f.pl.intensity = (5 + k * 3) * (f.plk || 1); });
     E.torches.forEach(o => { const k = .75 + .3 * Math.sin(tt * 7 + o.ph) + (ENV.vn(tt * 7 + o.ph, 3, 2) - .5) * .35; o.s.material.opacity = clamp(k, .3, 1.1); });
     E.fr = (E.fr || 0) + 1; if (E.fr % 3 === 0) { const wi = E.castle.userData.wi, rows = E.castle.userData.rows, c = _c; rows.forEach((rw, i) => { const k = rw.k * (.85 + .2 * Math.sin(tt * rw.sp + rw.ph)); c.copy(E.castle.userData.base).multiplyScalar(1.2 * k); wi.setColorAt(i, c); }); wi.instanceColor.needsUpdate = true; }
-    if (S.hlGroup) S.hlGroup.children.forEach(gg => { const u = gg.userData, f = (.78 + .22 * Math.sin(tt * 8 + u.ph) + (ENV.vn(tt * 9 + u.ph, 1, 4) - .5) * .35) * u.a * 1.2; u.gl.material.opacity = .42 * f; u.bars.forEach(b => b.material.color.copy(u.base).multiplyScalar(.55 + .6 * f)); });
+    if (S.hlGroup) S.hlGroup.children.forEach(gg => { const u = gg.userData, f = (.78 + .22 * Math.sin(tt * 8 + u.ph) + (ENV.vn(tt * 9 + u.ph, 1, 4) - .5) * .35) * u.a * 1.2; u.gl.material.opacity = .42 * f * (u.glk || 1); u.bars.forEach(b => b.material.color.copy(u.base).multiplyScalar(.55 + .6 * f)); });
   }
   const _c = new T.Color();
   VG.L5ENV = { enter, leave, update, strike, SECTORS, get group() { return G; }, get ready() { return !!G; },
