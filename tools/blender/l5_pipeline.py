@@ -1245,12 +1245,14 @@ def make_devil_guitar(q):
 # ------------------------------------------------------------------------------------------------ baked colour texture (projected from the turnaround sheets)
 INPUTS = os.path.join(ROOT, 'tools', 'raw_glb', 'inputs', 'level5'); TEXSRC = os.path.join(RAW, 'tex')
 TEXON = True; TEXSUF = ''; TEXWARP = {}; TEXDBG = None                                                         # TEXSUF = '_tex' writes <id>_<tier>_tex.glb next to the old files
-def cut_sheet(src, box, out, width=560, pad=14):
+def cut_sheet(src, box, out, width=560, pad=14, fill=None):
     """one view of a multi-view turnaround sheet -> its own file in level5_raw/tex/ (the figure centred in a canvas of the paper colour: load_sheet wants the figure between 30 % and 72 % of the width). box = (x0, y0, x1, y1) in sheet pixels, y down."""
     os.makedirs(TEXSRC, exist_ok=True); dst = os.path.join(TEXSRC, out)
     if os.path.exists(dst): return dst
     img = bpy.data.images.load(os.path.join(INPUTS, src), check_existing=False); W, H = img.size; im = np.array(img.pixels[:], np.float32).reshape(H, W, 4)[::-1, :, :3].copy(); bpy.data.images.remove(img)
-    bg = np.median(im[2:14, 2:14].reshape(-1, 3), 0); x0, y0, x1, y1 = box; c = im[y0:y1, x0:x1]; h, w = c.shape[:2]
+    bg = np.median(im[2:14, 2:14].reshape(-1, 3), 0)
+    for fx0, fy0, fx1, fy1, fc in (fill or []): im[fy0:fy1, fx0:fx1] = fc                                      # paint a prop held in front of the figure over with the coat colour
+    x0, y0, x1, y1 = box; c = im[y0:y1, x0:x1]; h, w = c.shape[:2]
     cv = np.tile(bg, (h + 2 * pad, max(width, w + 2 * pad), 1)).astype(np.float32); ox = (cv.shape[1] - w) // 2; cv[pad:pad + h, ox:ox + w] = c
     o = bpy.data.images.new('cut', cv.shape[1], cv.shape[0], alpha=False); o.colorspace_settings.name = 'sRGB'; o.pixels.foreach_set(np.concatenate([cv[::-1], np.ones(cv.shape[:2] + (1,), np.float32)], 2).ravel()); o.filepath_raw = dst; o.file_format = 'PNG'; o.save(); bpy.data.images.remove(o); return dst
 
@@ -1260,11 +1262,15 @@ def pull_shoulders(co, drop=.010):
     w = smooth_step((np.abs(co[:, 0]) - .14) / .05) * smooth_step((co[:, 2] - 1.18) / .05) * smooth_step((1.45 - co[:, 2]) / .05); co = co.copy(); co[:, 0] -= np.sign(co[:, 0]) * drop * w; return co
 
 
+def cut_violinist_views():
+    cut_sheet('violinist_turnaround.png', (64, 38, 322, 584), 'violinist_front.png', width=700, fill=[(168, 282, 324, 448, (.115, .115, .12))]); cut_sheet('violinist_turnaround.png', (366, 46, 506, 584), 'violinist_side.png'); cut_sheet('violinist_turnaround.png', (330, 606, 538, 1128), 'violinist_back.png')
+
+
 def cut_guitarist_views():
     cut_sheet('guitarist_turnaround.png', (78, 586, 312, 1126), 'guitarist_front.png'); cut_sheet('guitarist_turnaround.png', (328, 586, 552, 1126), 'guitarist_back.png'); cut_sheet('guitarist_turnaround.png', (406, 30, 548, 568), 'guitarist_side.png')
 
 
-TEX = {'guitarist': dict(views=dict(front='guitarist_front.png', side='guitarist_side.png', back='guitarist_back.png'), side_front='left', head=.24, share=.38), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10))}
+TEX = {'violinist': dict(views=dict(front='violinist_front.png', side='violinist_side.png', back='violinist_back.png'), side_front='left', head=.24, share=.38), 'guitarist': dict(views=dict(front='guitarist_front.png', side='guitarist_side.png', back='guitarist_back.png'), side_front='left', head=.24, share=.38), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10))}
 
 
 def _dil(a, k):   # grey dilation / erosion by 3x3 rolls (k = +1 max, -1 min)
@@ -1409,8 +1415,8 @@ def bake_prop(p, q, view, S):
     for poly in me.polygons:
         for v in poly.vertices: vc[v] += mc[poly.material_index] if poly.material_index < len(mc) else .1; cn[v] += 1
     vc /= np.maximum(cn, 1)[:, None]
-    if 'Col' in me.color_attributes: me.color_attributes.remove(me.color_attributes['Col'])
-    ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT'); ca.data.foreach_set('color', np.concatenate([vc, np.ones((len(vc), 1))], 1).ravel())
+    had = 'Col' in me.color_attributes                                                                    # a generated prop (the violin) keeps its own vertex colours as the base
+    if not had: ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT'); ca.data.foreach_set('color', np.concatenate([vc, np.ones((len(vc), 1))], 1).ravel())
     pos, nrm, vcol, mask = raster(p, S); idx = np.nonzero(mask); P = pos[idx].astype(np.float64); N = nrm[idx].astype(np.float64); base = vcol[idx]
     co0 = np.array([v.co for v in me.vertices]); lo, hi = co0.min(0), co0.max(0); sh = load_sheet(view, head_frac=.0); sc = (hi[2] - lo[2]) / (sh['y1'] - sh['y0'])
     px = sh['xc'] + P[:, 0] / sc; py = sh['y0'] + (1 - (P[:, 2] - lo[2]) / (hi[2] - lo[2])) * (sh['y1'] - sh['y0']); cosv = -N[:, 1]; w = np.clip((cosv - .35) / .65, 0, 1) ** 1.2
@@ -1425,7 +1431,7 @@ def bake_prop(p, q, view, S):
     mat = bpy.data.materials.new('%s_tex' % p.name); mat.use_nodes = True; nt = mat.node_tree; bs = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'); tx = nt.nodes.new('ShaderNodeTexImage'); tx.image = img; nt.links.new(tx.outputs['Color'], bs.inputs['Base Color']); bs.inputs['Roughness'].default_value = .6; bs.inputs['Metallic'].default_value = 0.0
     me.materials.clear(); me.materials.append(mat)
     for poly in me.polygons: poly.material_index = 0
-    me.color_attributes.remove(me.color_attributes['Col']); log('prop bake', p.name, S, 'texels', int(mask.sum())); return img
+    (None if had else me.color_attributes.remove(me.color_attributes['Col'])); log('prop bake', p.name, S, 'texels', int(mask.sum())); return img
 
 
 def guitarist_warp(view, P, px, py, sc, sh):
@@ -1440,7 +1446,7 @@ def vampire_warp(view, P, px, py, sc, sh):
 
 
 TEXWARP['vampire'] = vampire_warp; TEXWARP['guitarist'] = guitarist_warp
-CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, tris=TRIS_VI, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)]),
+CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, tris=TRIS_VI, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)], tex=True),
        'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), tris=TRIS_GI, props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')], tex=True),
        'vampire': dict(raw='vampire', crop='vampire_front.png', arm_clamp=True, leg_ramp=None, props=[], fingers=True, tris=TRIS_V, feat_rows=.125, tex=True)}
 # anchor tables = play/js/l5_rigs.js (three x, y, z) -> Blender (x, -z, y)
@@ -1520,11 +1526,13 @@ def run(who, sizes=('full', 'mobile')):
             p = make_devil_guitar(q) if pname == 'guitar' else (make_bow(length) if raw is None else prop_from_raw(raw, pname, length, bottom)); p.name = pname + '_' + q
             if raw is not None and pname != 'guitar': decimate(p, t['prop']); smooth_shade(p); project_colours(p, crop, lift=(.85, 1.12))
             if pname == 'violin': violin_recolour(p)
+            if cfg.get('tex') and TEXON and pname == 'violin': cut_sheet('violinist_turnaround.png', (503, 44, 604, 296), 'violinist_violin.png'); bake_prop(p, q, 'violinist_violin.png', 512 if q == 'full' else 256)
             if cfg.get('tex') and TEXON and pname == 'guitar': cut_sheet('guitarist_turnaround.png', (536, 34, 710, 542), 'guitarist_guitar.png'); bake_prop(p, q, 'guitarist_guitar.png', 512 if q == 'full' else 256)
             for an, loc in ANCH[pname].items(): exp.append(empty(pname + '_' + an, loc, p))                        # '_' not '.': three.js strips dots from node names on load
             p.location = (0, 0, 0); exp.append(p)
         if cfg.get('tex') and TEXON:
             if who == 'guitarist': cut_guitarist_views()
+            if who == 'violinist': cut_violinist_views()
             bake_tex(who, q, body, 2048 if q == 'full' else 1024, extra_warp=TEXWARP.get(who))
         export(exp, os.path.join(OUT, who + '_' + q + TEXSUF + '.glb'), tex=bool(cfg.get('tex') and TEXON)); res[q] = n
         for e in exp: objs().remove(e, do_unlink=True)
