@@ -32,8 +32,11 @@
   function fxDispose(fx) { fx.group.parent && fx.group.parent.remove(fx.group); fx.group.traverse(o => { o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }); }
 
   /* tint / fade by root (same keys as L5V.tint / L5V.fade, so the two can share a piece) */
-  function tint(root, hex, k) { const c = new T.Color(hex); root.traverse(o => { if (!o.isMesh || o.userData.ink) return; if (!o.userData.tm) { o.material = o.material.clone(); o.userData.tm = o.material.color.clone(); } o.material.color.copy(o.userData.tm).lerp(c, k); }); }
-  function fade(root, a) { root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material) { o.material.transparent = a < 1; o.material.depthWrite = a >= 1; o.material.opacity = a; o.visible = a > .01; } }); }
+  /* (a piece may carry one material or an array of them: Theme 2 bodies use both) */
+  const mats = o => (Array.isArray(o.material) ? o.material : [o.material]);
+  function tint(root, hex, k) { const c = new T.Color(hex); root.traverse(o => { if (!o.isMesh || o.userData.ink || !o.material) return; if (!o.userData.tm) { o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); o.userData.tm = mats(o).map(m => (m.color ? m.color.clone() : null)); }
+    mats(o).forEach((m, i) => { const c0 = o.userData.tm[i]; if (m.color && c0) m.color.copy(c0).lerp(c, k); }); }); }
+  function fade(root, a) { root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material) { mats(o).forEach(m => { m.transparent = a < 1; m.depthWrite = a >= 1; m.opacity = a; }); o.visible = a > .01; } }); }
 
   function burst(pts, n, t, t0, life, c, h, spd, up, grav, spread) {   // deterministic particle burst from c; t0 = start time
     const b = pts.geometry.attributes.position; const age = t - t0; pts.visible = age > 0 && age < life + 1.5;
