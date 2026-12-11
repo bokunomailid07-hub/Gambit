@@ -660,12 +660,12 @@ def strap_anchors(body, ao):
 
 def fangs(body, ao, zc):
     """two small white fangs on the upper lip, skinned to the head (separate meshes `fang_L` / `fang_R`): a 5-sided cone, base on the lip, point down. They sit just below the shades' eye line, on the face surface, so they show in the grin."""
-    mat = flat_mat('fang_white', '#f4f1e8', .3); out = []
+    mat = flat_mat('fang_white', '#fffdf6', .22); out = []
     for sd, nm in ((1, 'fang_L'), (-1, 'fang_R')):
         loc, nrm = surface_hit(body, (sd * .016, -.5, zc - .0605))
         if loc is None: continue
-        bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=5, radius1=0.0, radius2=.0036, depth=.0135)
-        for v in bm.verts: v.co.z -= .00675                                                 # the base (radius2) at the origin, the point down
+        bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=5, radius1=0.0, radius2=.0044, depth=.0165)
+        for v in bm.verts: v.co.z -= .00825                                                 # the base (radius2) at the origin, the point down
         me = bpy.data.meshes.new(nm); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new(nm, me); bpy.context.scene.collection.objects.link(o); me.materials.append(mat)
         o.location = Vector(loc) + Vector((0, -.004, -.002)); bind_to_head(o, ao); out.append(o)
     return out
@@ -748,10 +748,11 @@ def face_detail(co, F, col, att, zc, mobile):
     def box(c, x, zlo, zhi, ylim): return (np.abs(c[:, 0]) < x) & (c[:, 2] > zlo) & (c[:, 2] < zhi) & (c[:, 1] < ylim)
     cen = co[F].mean(1); sel = box(cen, .095, zc - .115, zc + .06, -.085)
     co, F, col, att = refine(co, F, col, att, sel)
-    cen = co[F].mean(1); co, F, col, att = refine(co, F, col, att, box(cen, .052 if not mobile else .044, zm - (.030 if not mobile else .020), zm + (.026 if not mobile else .018), -.085))                 # the mouth gets a second pass (a narrower one on Mobile)
+    cen = co[F].mean(1); co, F, col, att = refine(co, F, col, att, box(cen, .052 if not mobile else .044, zm - (.030 if not mobile else .020), zm + (.026 if not mobile else .018), -.085))
+    if not mobile: cen = co[F].mean(1); co, F, col, att = refine(co, F, col, att, box(cen, .042, zm - .016, zm + .016, -.085))                          # Full: a third pass over the grin itself                 # the mouth gets a second pass (a narrower one on Mobile)
     pc0 = col[:, :3] ** (1 / 2.2); red0 = (pc0[:, 0] > pc0[:, 1] + .12) & (pc0[:, 0] > pc0[:, 2] + .12)                                      # the red collar rises beside the jaw: it keeps its colour
-    fx = (np.abs(co[:, 0]) < .125) & (co[:, 2] > zc - .118) & (co[:, 2] < zc + .075) & (co[:, 1] < -.06) & ~(red0 & (co[:, 2] < zc - .085))
-    soft = smooth_step((.125 - np.abs(co[:, 0])) / .03) * smooth_step((co[:, 2] - (zc - .125)) / .02) * smooth_step(((zc + .075) - co[:, 2]) / .02) * fx
+    fx = (np.abs(co[:, 0]) < .125) & (co[:, 2] > zc - .128) & (co[:, 2] < zc + .075) & (co[:, 1] < -.06) & ~(red0 & (co[:, 2] < zc - .112))
+    soft = smooth_step((.125 - np.abs(co[:, 0])) / .03) * smooth_step((co[:, 2] - (zc - .135)) / .02) * smooth_step(((zc + .075) - co[:, 2]) / .02) * fx
     co = laplace(co, F, soft, 12 if not mobile else 6, .5)                                                                     # the sculpt's face is lumpy: round it off
     x, z = co[:, 0], co[:, 2]; skin = hexlin('#e8d3cc'); c = col[:, :3].copy()
     sk_w = soft * smooth_step(((zc + .042) - z) / .016)                                                                       # skin below the fringe; hair above it keeps its own colour
@@ -766,13 +767,13 @@ def face_detail(co, F, col, att, zc, mobile):
     dz = z - cz; inw = 1 - smooth_step((np.abs(x) - half) / .004); sdz = np.abs(dz)
     def paint(wt, hexc):
         nonlocal c; w = np.clip(wt * inw * soft, 0, 1)[:, None]; c = c * (1 - w) + hexlin(hexc)[None, :] * w
-    paint(1 - smooth_step((np.abs(dz - (hh + .0036)) - .0020) / .0028), '#b0555e')                                              # upper lip
-    paint(1 - smooth_step((np.abs(dz + (hh + .0046)) - .0028) / .0028), '#a24c56')                                              # lower lip, a little fuller
-    paint(np.exp(-((sdz - hh) / .0013) ** 2) * .9, '#34141a')                                                                   # the mouth line around the teeth
-    paint(1 - smooth_step((sdz - (hh - .0010)) / .0016), '#f4efe6')                                                              # teeth
+    paint(1 - smooth_step((np.abs(dz - (hh + .0036)) - .0018) / .0022), '#b8444f')                                              # upper lip
+    paint(1 - smooth_step((np.abs(dz + (hh + .0046)) - .0026) / .0022), '#a83c4a')                                              # lower lip, a little fuller
+    paint(np.exp(-((sdz - hh) / .0011) ** 2) * 1.0, '#2a0e14')                                                                   # the mouth line around the teeth
+    paint(1 - smooth_step((sdz - (hh - .0008)) / .0011), '#fbf7ee')                                                              # teeth
     paint(np.exp(-(((np.abs(x) - half) / .0022) ** 2 + ((dz - .0015) / .0035) ** 2)) * .9, '#34141a')                           # corners of the mouth
     Ef = uedges(F)
-    for _ in range(1):                                                                                                         # soften the jaggies the vertex spacing leaves on the grin
+    for _ in range(0):                                                                                                         # (no colour blur: it washed the grin out)
         sm_ = np.zeros_like(c); cn_ = np.zeros(len(c)); np.add.at(sm_, Ef[:, 0], c[Ef[:, 1]]); np.add.at(sm_, Ef[:, 1], c[Ef[:, 0]]); np.add.at(cn_, Ef[:, 0], 1); np.add.at(cn_, Ef[:, 1], 1)
         c = c + (sm_ / np.maximum(cn_, 1)[:, None] - c) * (.25 * soft)[:, None]
     col2 = col.copy(); col2[:, :3] = np.clip(c, 0, 1)
@@ -791,7 +792,8 @@ def coat_detail(co, F, col, att, hands=(), hem_z=.245):
     for a_, b_ in hands: hand_zone |= seg_dist(co, np.array(a_), np.array(b_)) < .068                                           # the gloves hang beside the coat: keep their own colours
     back_coat = (co[:, 1] > .03) & (z > .20) & (z < 1.42) & (np.abs(co[:, 0]) < .34) & ~blackish & ~boots & ~hand_zone                   # the whole back is coat, whatever colour the projection left on it
     side_coat = (np.abs(co[:, 0]) > .175) & (z > .20) & (z < 1.0) & ~blackish & ~hand_zone
-    red = (red & ~hand_zone) | back_coat | side_coat
+    dark_red = (pc[:, 0] > pc[:, 1] + .025) & (pc[:, 0] > pc[:, 2] + .012) & (z > .20) & (z < .85) & ~boots & ~hand_zone & ~blackish        # the dark reddish blotches on the lower skirt (the black trousers are neutral grey)
+    red = (red & ~hand_zone) | back_coat | side_coat | dark_red
     m0 = float(np.median(lum[red])) if red.sum() else .3; L = np.clip(lum / m0, .55, 1.35); L[~red] = 1.0; E = uedges(F)
     for it in range(8):                                                                                   # smooth the brightness over the surface (more on the back, where the projection left dark patches)
         s = np.zeros_like(L); cn = np.zeros(len(L)); np.add.at(s, E[:, 0], L[E[:, 1]]); np.add.at(s, E[:, 1], L[E[:, 0]]); np.add.at(cn, E[:, 0], 1); np.add.at(cn, E[:, 1], 1)
@@ -810,7 +812,7 @@ def coat_detail(co, F, col, att, hands=(), hem_z=.245):
     for a_, b_ in hands:                                                                                  # the sculpt's sleeve flare hangs over the back of the hand: below the wrist it is glove
         gw = (seg_dist(co, np.array(a_), np.array(b_)) < .058) & (np.abs(co[:, 0]) > .185) & (np.abs(co[:, 0]) < .30); gw = gw * smooth_step(((a_[2] - .035) - co[:, 2]) / .014); c2[:, :3] = c2[:, :3] * (1 - gw)[:, None] + hexlin('#15131a')[None, :] * gw[:, None]
     c2[:, :3] = np.clip(c2[:, :3], 0, 1)
-    hem = (red | (att['_SKIRT'] > .5)) & (co[:, 2] < hem_z) & ((np.abs(co[:, 0]) > .175) | (co[:, 1] > .09) | (co[:, 1] < -.115)); co2 = co.copy(); co2[hem, 2] = hem_z; log('coat: %d hem vertices lifted to z %.3f, %d lining vertices' % (int(hem.sum()), hem_z, int((lw > .3).sum())))
+    hem = (red | (att['_SKIRT'] > .5)) & (co[:, 2] < hem_z) & ((np.abs(co[:, 0]) > .175) | (co[:, 1] > .09) | (co[:, 1] < -.115)); co2 = co.copy(); co2[hem, 2] = hem_z; band = ((red | (att['_SKIRT'] > .3)) & (co[:, 2] < hem_z + .08) & ((np.abs(co[:, 0]) > .175) | (co[:, 1] > .09) | (co[:, 1] < -.115))).astype(float); co2 = laplace(co2, F, band, 3, .5); co2[hem, 2] = np.maximum(co2[hem, 2], hem_z); log('coat: %d hem vertices lifted to z %.3f, %d lining vertices' % (int(hem.sum()), hem_z, int((lw > .3).sum())))
     return co2, c2
 
 
@@ -824,9 +826,10 @@ class Parts:
         Q = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]; T = []
         for q in Q: T += [(q[0], q[1], q[2]), (q[0], q[2], q[3])]
         s.add(V, T, mat, bone)
-    def strip(s, pts, nrm, width, thick, mat, bone, axis):               # a leather strip along a polyline, `width` across (along `axis`), raised by `thick` along nrm (double sided material)
+    def strip(s, pts, nrm, width, thick, mat, bone, axis):                # width: a number, or one width per point (a taper)               # a leather strip along a polyline, `width` across (along `axis`), raised by `thick` along nrm (double sided material)
         V, T = [], []
-        for p, n in zip(pts, nrm): n = np.array(n, float) / (np.linalg.norm(n) + 1e-9); q = np.array(p, float) + n * thick; V += [q - axis * width / 2, q + axis * width / 2]
+        W_ = list(width) if hasattr(width, '__len__') else [width] * len(pts)
+        for p, n, w_ in zip(pts, nrm, W_): n = np.array(n, float) / (np.linalg.norm(n) + 1e-9); q = np.array(p, float) + n * thick; V += [q - axis * w_ / 2, q + axis * w_ / 2]
         for i in range(len(pts) - 1): a = 2 * i; T += [(a, a + 1, a + 3), (a, a + 3, a + 2)]
         s.add(V, T, mat, bone)
     def ring(s, c, axis, radii, hh, mat, bone, seg, off=.0035):          # a band around a limb: centre on the axis, radii[i] per direction
@@ -865,7 +868,7 @@ def make_hardware(body, ao, J, q):
         eb, wr, sh = A(*J['fA' + s_]), A(*J['hand' + s_]), A(*J['uA' + s_]); ua = eb - sh; ua /= np.linalg.norm(ua); fa = wr - eb; fa /= np.linalg.norm(fa)
         for (a0, a1, tfrac, bone, hh) in ((sh, eb, .52, 'uA' + s_, .036), (eb, wr, .70, 'fA' + s_, .026), (eb, wr, .88, 'fA' + s_, .026)):
             ax = (a1 - a0) / np.linalg.norm(a1 - a0); c = a0 + (a1 - a0) * tfrac; c, R = limb_ring(body, c, ax, seg)
-            u, w = P.ring(c, ax, R, hh, LEA, bone, seg)
+            u, w = P.ring(c, ax, R, hh, MET, bone, seg)                                          # the arm / cuff straps are silver
             d = A(sd * .55, -.85, 0); d /= np.linalg.norm(d); loc, nrm = ray(body, c, d, .3)
             if loc is not None:
                 nrm = nrm / (np.linalg.norm(nrm) + 1e-9); t = np.cross(ax, nrm); t /= np.linalg.norm(t) + 1e-9; buckle(loc + nrm * .0065, t, ax, nrm, bone, .020, hh * .72)
@@ -888,8 +891,8 @@ def make_hardware(body, ao, J, q):
             loc, nrm = ray(body, (sd * .075, .6, z), (0, -1, 0), 1.0)
             if loc is not None: pts.append(loc); nr.append(nrm / (np.linalg.norm(nrm) + 1e-9))
         if len(pts) > 2:
-            P.strip(pts, nr, .020, .0035, LEA, 'chest', A(1, 0, 0))
-            i = len(pts) * 2 // 3; buckle(pts[i] + nr[i] * .0065, A(1, 0, 0), A(0, 0, 1), nr[i], 'chest', .022, .020)
+            P.strip(pts, nr, list(np.linspace(.018, .010, len(pts))), .0035, LEA, 'chest', A(1, 0, 0))                          # tapered: wide at the collar, narrow at the buckle end
+            i = len(pts) * 2 // 3; buckle(pts[i] + nr[i] * .0065, A(1, 0, 0), A(0, 0, 1), nr[i], 'chest', .016, .016)
     for front in ((True, False) if full else (True,)):                                          # waist belt: a strip across the front opening and across the back, buckle at the front centre
         pts, nr = [], []
         for x in np.linspace(-.115, .115, 9 if full else 5):
@@ -905,7 +908,7 @@ def make_hardware(body, ao, J, q):
         if loc is not None:
             nrm = nrm / (np.linalg.norm(nrm) + 1e-9); t = np.cross(ax, nrm); t /= np.linalg.norm(t) + 1e-9; buckle(loc + nrm * .0065, t, ax, nrm, bone, .018, .017)
     me = bpy.data.meshes.new('vampire_hw_' + q); me.from_pydata([tuple(v) for v in P.V], [], P.T); me.update(); o = bpy.data.objects.new('vampire_hw_' + q, me); bpy.context.scene.collection.objects.link(o)
-    met = flat_mat('metal_silver', '#c8ccd4', .30); lea = flat_mat('strap_leather', '#3b0d14', .62); met.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = 1.0; lea.use_backface_culling = False
+    met = flat_mat('metal_silver', '#cfd6df', .30, '#cfd6df', .35); lea = flat_mat('strap_leather', '#6f131b', .6); met.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = .8; met.use_backface_culling = False; lea.use_backface_culling = False       # a little emission so the metal never renders black without an environment map
     me.materials.append(met); me.materials.append(lea); me.polygons.foreach_set('material_index', P.M); me.polygons.foreach_set('use_smooth', [False] * len(P.T)); me.update()
     for b in sorted(set(P.G)): o.vertex_groups.new(name=b)
     for i, b in enumerate(P.G): o.vertex_groups[b].add([i], 1.0, 'REPLACE')

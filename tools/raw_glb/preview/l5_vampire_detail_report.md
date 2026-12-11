@@ -43,3 +43,12 @@ Mobile is about 9 % over the 5.5k target: the painted grin, the hands and the ha
 - **Hardware** is blocky (boxes and bands): buckles are boxes, not frames. The reference's silver studs on the lapels and shoulders are only partly there (shoulder rivets and cuff rivets on Full).
 - **Pose B' thumb** and the wrist notch were not inspected in close-up.
 - The long coat's lower sides still show grey-red mottled patches from the projected colours.
+
+## Cleanup pass (after the detail pass)
+
+- **Chin:** the skin paint now reaches down to the chin line (`zc - .128`), so the red smear on the jaw is gone on Full. A red band remains right under the mouth: that is the sculpt's own collar geometry, not paint.
+- **Hardware colour:** all straps and buckles on the arms are now the shared silver material (`#cfd6df`, metallic 0.8, roughness 0.3, a little emission so it never renders black without an environment map). The belt tabs stay silver, the leather parts a dark red.
+- **Back yoke:** the two thick stripes are now thin straps tapered from 1.8 cm to 1.0 cm with a smaller silver buckle each.
+- **Coat:** the dark reddish blotches on the lower skirt are now painted coat red (`dark_red` mask); the hem is smoothed (3 Laplacian passes on the hem band, never below the hem line). Grey blotches inside the open front remain: that is the black trousers and turtleneck showing through, not a stain.
+- **Grin and fangs:** done in the mesh paint, not in `l5_rigs.js`: a third refinement pass over the grin (Full), no colour blur, crisper lip and mouth lines, brighter teeth, fangs 22 % bigger and brighter. The grin edge is still jagged at the vertex spacing; Mobile is softer.
+- Triangles: Full body 15,124 + hardware 676 + claws 420 + shades/fangs, Mobile unchanged (5,992 total).
