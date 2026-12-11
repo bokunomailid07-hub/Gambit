@@ -1308,7 +1308,7 @@ def save_png(arr, dst):
     h, w = arr.shape[:2]; o = bpy.data.images.new('save', w, h, alpha=False); o.colorspace_settings.name = 'sRGB'; o.pixels.foreach_set(np.concatenate([arr[::-1], np.ones((h, w, 1), np.float32)], 2).ravel()); o.filepath_raw = dst; o.file_format = 'PNG'; o.save(); bpy.data.images.remove(o)
 
 
-def prep_view(src, out, lines=(), polys=()):
+def prep_view(src, out, lines=(), polys=(), bright=()):
     """a full-size drawing from the inputs folder with straps (`lines` = (x0, y0, x1, y1, width)) and held props (`polys` = rectangles x0, y0, x1, y1) painted out, saved under a new name in level5_raw/tex/"""
     os.makedirs(TEXSRC, exist_ok=True); dst = os.path.join(TEXSRC, out)
     if os.path.exists(dst): return dst
@@ -1317,6 +1317,10 @@ def prep_view(src, out, lines=(), polys=()):
     for x0, y0, x1, y1, wd in lines:
         v = np.array([x1 - x0, y1 - y0], float); t = np.clip(((xx - x0) * v[0] + (yy - y0) * v[1]) / (v @ v), 0, 1); mask |= np.hypot(xx - (x0 + t * v[0]), yy - (y0 + t * v[1])) < wd / 2
     for x0, y0, x1, y1 in polys: mask[y0:y1, x0:x1] = True
+    for x0, y0, x1, y1 in bright:                                                                          # only the white / very light pixels in the box (a cigarette: the game has its own mesh), dilated a little
+        b = np.zeros((H, W), bool); sub = im[y0:y1, x0:x1]; b[y0:y1, x0:x1] = (sub.min(2) > .74) | ((sub[..., 0] > .85) & (sub[..., 1] < .65) & (sub[..., 2] < .45))
+        for _ in range(2): b = b | np.roll(b, 1, 0) | np.roll(b, -1, 0) | np.roll(b, 1, 1) | np.roll(b, -1, 1)
+        mask |= b
     if mask.any(): im = inpaint(im, mask)
     save_png(im, dst); return dst
 
@@ -1329,6 +1333,11 @@ def zone_new_front(P, N):
 def zone_vface(P, N):
     """the Violinist's larger front drawing: the face and the beard only (the body comes from the clean turnaround crops)"""
     return smooth_step((.105 - np.abs(P[:, 0])) / .02) * smooth_step((P[:, 2] - 1.385) / .02) * smooth_step((1.70 - P[:, 2]) / .03)
+
+
+def zone_gface(P, N):
+    """the Guitarist's larger front drawing: the face only (chin to hairline)"""
+    return smooth_step((.118 - np.abs(P[:, 0])) / .02) * smooth_step((P[:, 2] - 1.37) / .02) * smooth_step((1.70 - P[:, 2]) / .03)
 
 
 def zone_new_back(P, N):
@@ -1348,7 +1357,7 @@ def cut_violinist_views():
 
 
 def cut_guitarist_views():
-    prep_view('guitarist_front.png', 'guitarist_nf.png'); prep_view('guitarist_side.png', 'guitarist_ns.png')
+    prep_view('guitarist_front.png', 'guitarist_nf.png', bright=[(438, 190, 486, 232)]); prep_view('guitarist_side.png', 'guitarist_ns.png')
     prep_view('guitarist_back.png', 'guitarist_nb.png', lines=[(350, 246, 594, 604, 36)])                                   # the strap across the back: the game builds its own
     cut_sheet('guitarist_turnaround.png', (78, 586, 312, 1126), 'guitarist_front.png'); cut_sheet('guitarist_turnaround.png', (328, 586, 552, 1126), 'guitarist_back.png'); cut_sheet('guitarist_turnaround.png', (406, 30, 548, 568), 'guitarist_side.png')
 
@@ -1356,6 +1365,7 @@ def cut_guitarist_views():
 TEX = {'violinist': dict(views=dict(front='violinist_front.png', side='violinist_side.png', back='violinist_back.png'), side_front='left', head=.24, share=.38, layers=[dict(file='violinist_front.png', kind='front'), dict(file='violinist_back.png', kind='back'), dict(file='violinist_side.png', kind='side'),
         dict(file='violinist_nf.png', kind='front', cols=(0, 1), y0=42, y1=1117, xc=435.0, gain=2.2, zone=zone_vface, noforce=True, lm=dict(px=(430.0, 131.0, 45.0), x=.038, z=1.54))]), 'guitarist': dict(views=dict(front='guitarist_front.png', side='guitarist_side.png', back='guitarist_back.png'), side_front='left', head=.24, share=.38, layers=[dict(file='guitarist_front.png', kind='front', lm=dict(color='red', rows=(40, 105), cols=(200, 340), x=.0319, z=1.4981)), dict(file='guitarist_back.png', kind='back'), dict(file='guitarist_side.png', kind='side', mir=.6),
         dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=1.5, zone=zone_new_front, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981), noforce=True),
+        dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=3.2, force=.8, zone=zone_gface, noforce=True, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981)),
         dict(file='guitarist_nb.png', kind='back', cols=(0, 1), y0=67, y1=1116, xc=434.5, gain=1.5, zone=zone_new_back),
         dict(file='guitarist_ns.png', kind='side', cols=(0, 1), y0=69, y1=1115, xc=404.0, yc=-.105, gain=1.5, zone=zone_new_side, mir=.6, lm=dict(color='red', rows=(120, 200), cols=(380, 440), x=.0319, z=1.4981))]), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10), keep=(1.452, 1.705, .086, .12))}
 
@@ -1485,7 +1495,9 @@ def bake_tex(who, q, body, S, extra_warp=None):
         elif extra_warp and view in ('front', 'back', 'side') and not L.get('nowarp'): px, py = extra_warp(view, P, px, py, sc, sh)
         cosv = (N * d).sum(1); thr = np.where(P[:, 2] > hi[2] - .30, .25, .5)                              # faces beyond 60 degrees are dropped on the body; the head (which turns away faster) accepts 75 degrees so the sculpt's face is not left to the painted vertex colours
         w = np.clip((cosv - thr) / (1 - thr), 0, 1) ** 1.2
-        if L.get('zone'): w = w * L['zone'](P, N)                                                         # where the drawing is usable (a guitar held in front of the body, a bent arm: not usable for the straight-armed mesh)
+        if L.get('zone'):
+            zv = L['zone'](P, N); w = w * zv
+            if L.get('force'): w = np.maximum(w, L['force'] * zv * (cosv > -.3))                              # a face zone where the drawing wins even on surfaces that tilt away from the camera (the top of the head, the fringe)                                                         # where the drawing is usable (a guitar held in front of the body, a bent arm: not usable for the straight-armed mesh)
         if view == 'side' and L.get('mir') is not None: w = w * np.where(N[:, 0] * (1.0 if cfg['side_front'] == 'left' else -1.0) > 0, 1.0, L['mir'])      # the drawing shows one flank: the other one gets it mirrored, at a lower weight
         w = w * L.get('gain', 1.0)
         if view == 'front' and cfg.get('force') and not L.get('noforce'):                                  # the under-chin / neck zone faces down: the drawn neck colour is taken whatever the angle (the sculpt's collar rises higher than the drawn one)
