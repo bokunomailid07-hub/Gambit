@@ -23,7 +23,7 @@
   function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   const dirOf = a => new T.Vector3(Math.sin(a), 0, -Math.cos(a));           // sector azimuth (0 = north / the castle) -> horizontal direction
   const SECTORS = ['N (castle)', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], SEC_A = SECTORS.map((_, i) => i * TAU / 8);
-  const MOON = new T.Vector3(-.3, .46, -.84).normalize();                    // the moon: high behind the castle spires, a little to the east of them
+  const MOON = new T.Vector3(-.256, .375, -.891).normalize();                    // the moon: high behind the castle spires, a little to the east of them
 
   /* ---------------------------------------------------------------- terrain: one height function used by the mesh, the forest and the props */
   function hgt(x, z) {
@@ -521,7 +521,7 @@
   function update(S, dt, t, camera) {
     if (!G || !G.visible) return; E.t += dt; const tt = E.t;
     E.sky.position.copy(camera.position); E.sky.material.uniforms.uT.value = tt;
-    { const ob = VG.S3.orb, lo = Math.max(0, Math.min(1, (.46 - ob.el) / .34)); ob.lookUp += (lo * 6.2 - (ob.lookUp || 0)) * Math.min(1, dt * 3); }   // the lower the camera, the higher it looks, so the castle and moon come into frame
+    { const ob = VG.S3.orb, lo = Math.max(0, Math.min(1, (.46 - ob.el) / .34)); ob.lookUp = (ob.lookUp || 0) + (lo * 6.2 - (ob.lookUp || 0)) * Math.min(1, dt * 3); }   // the lower the camera, the higher it looks, so the castle and moon come into frame
     // storm wind: slow gust waves; the rain, mist and cloth all lean with it
     const g = clamp(.5 + .5 * Math.sin(tt * .37) * Math.sin(tt * .13 + 1.1) + (ENV.vn(tt * .3, 2, 7) - .5) * .5, 0, 1), w = WIND(); if (w) { w.gust = g * g * (3 - 2 * g); w.k = .22 + .38 * w.gust; }
     E.rain.material.uniforms.uT.value = tt; E.rain.material.uniforms.uWind.value.set(.45 + g * .5, .15 + g * .2); E.rip.material.uniforms.uT.value = tt; E.rip2.material.uniforms.uT.value = tt; E.river.material.uniforms.uT.value = tt; E.mists.forEach(m => { m.material.uniforms.uT.value = tt; });
