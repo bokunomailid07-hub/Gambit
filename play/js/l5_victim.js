@@ -33,7 +33,7 @@
 
   /* tint / fade by root (same keys as L5V.tint / L5V.fade, so the two can share a piece) */
   function tint(root, hex, k) { const c = new T.Color(hex); root.traverse(o => { if (!o.isMesh || o.userData.ink) return; if (!o.userData.tm) { o.material = o.material.clone(); o.userData.tm = o.material.color.clone(); } o.material.color.copy(o.userData.tm).lerp(c, k); }); }
-  function fade(root, a) { root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material) { o.material.transparent = a < 1; o.material.opacity = a; o.visible = a > .01; } }); }
+  function fade(root, a) { root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material) { o.material.transparent = a < 1; o.material.depthWrite = a >= 1; o.material.opacity = a; o.visible = a > .01; } }); }
 
   function burst(pts, n, t, t0, life, c, h, spd, up, grav, spread) {   // deterministic particle burst from c; t0 = start time
     const b = pts.geometry.attributes.position; const age = t - t0; pts.visible = age > 0 && age < life + 1.5;
@@ -58,7 +58,7 @@
       const bt = t - K.bang0, bu = bt / K.bangP, k = Math.floor(bu), ph = bu - k;
       if (bt >= 0 && k < K.bangs) { const down = Math.sin(PI * ph); pitch += .95 * down * down; drop += .04 * h * down; info.bang = k + 1; if (ph > .46 && ph < .56) info.thud = true;
         const ringT = (ph - .5 + (ph < .5 ? 1 : 0)) * K.bangP; if (ringT < .4 && (ph >= .5 || k > 0)) { fx.ring.visible = true; fx.ring.position.set(base.pos.x, .01, base.pos.z + .25); fx.ring.scale.setScalar(.4 + ringT * 3.5); fx.ring.material.opacity = .5 * (1 - ringT / .4); fx.ring.material.color.set(col.ash); } }
-      else if (bt >= K.bangs * K.bangP) pitch += .6 * (1 - sm(seg(bt, K.bangs * K.bangP, K.bangs * K.bangP + .4))) * .0 + .22;
+      else if (bt >= K.bangs * K.bangP) { pitch += .85; drop += .03 * h; }   // stays slumped forward on its knees until it dissolves
       pulse = .42 * kneel * (1 - seg(t, K.dissolve[0], K.dissolve[1]) * .3); info.phase = t < K.kneel[1] ? 'buckle' : t < K.dissolve[0] ? 'bang' : 'dissolve';
       const dp = sm(seg(t, K.dissolve[0], K.dissolve[1])); alpha = 1 - dp; if (dp > 0) tint(root, '#ffd9b0', Math.max(pulse, dp)); else tint(root, col.tint, pulse);
       burst(fx.shards, fx.nS, t, K.tear[0], 1.1, centre, h, 1.6, .5, 3.2, .18);                                    // torn cloth strips
@@ -75,7 +75,9 @@
       burst(fx.shards, fx.nS, t, K.shatter, .9, centre, h, 2.3, .2, 2.4, .12); fx.shards.material.color.set(col.strip); fx.shards.material.size = .08;
       burst(fx.ash, fx.nA, t, K.dissolve[0], 1.0, centre, h, .5, .6, -.3, .3); fx.ash.material.color.set(col.ash); if (t < K.dissolve[0]) fx.ash.visible = false;
     }
-    root.position.y -= drop; root.rotation.x = pitch; fade(root, alpha);
+    /* the bow pivots about the hips (kneeling height), not the feet: keep that point fixed, then yaw the offset into world space */
+    const pv = Math.max(.1, .5 * h - drop), c = Math.cos(pitch), sn = Math.sin(pitch), oy = pv - pv * c, oz = -pv * sn, cy = Math.cos(base.rotY), sy = Math.sin(base.rotY);
+    root.position.x += oz * sy; root.position.z += oz * cy; root.position.y += oy - drop; root.rotation.x = pitch; fade(root, alpha);
     return info;
   }
   function reset(V) { tint(V.root, '#ffffff', 0); fade(V.root, 1); V.root.scale.set(1, 1, 1); }
