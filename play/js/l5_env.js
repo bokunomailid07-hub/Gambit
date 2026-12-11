@@ -23,7 +23,7 @@
   function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   const dirOf = a => new T.Vector3(Math.sin(a), 0, -Math.cos(a));           // sector azimuth (0 = north / the castle) -> horizontal direction
   const SECTORS = ['N (castle)', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], SEC_A = SECTORS.map((_, i) => i * TAU / 8);
-  const MOON = new T.Vector3(-.5, .36, -.8).normalize();                    // the moon: high behind the castle spires, a little to the east of them
+  const MOON = new T.Vector3(-.3, .46, -.84).normalize();                    // the moon: high behind the castle spires, a little to the east of them
 
   /* ---------------------------------------------------------------- terrain: one height function used by the mesh, the forest and the props */
   function hgt(x, z) {
@@ -52,7 +52,7 @@
     const cobble = (x, y) => { const s = px(.17 + r() * .09), v = 30 + r() * 38; col.fillStyle = `rgb(${v | 0},${(v * 1.04) | 0},${(v * 1.2) | 0})`; col.beginPath(); col.ellipse(x, y, s, s * (.7 + r() * .3), r() * 3, 0, TAU); col.fill(); bum.fillStyle = '#c8c8c8'; bum.beginPath(); bum.ellipse(x, y, s * .8, s * .6, 0, 0, TAU); bum.fill(); rou.fillStyle = '#9a9a9a'; rou.beginPath(); rou.ellipse(x, y, s * .8, s * .6, 0, 0, TAU); rou.fill(); };
     ring(7.5, 9.6, cobble);                                                                          // the cobble ring path
     [0, 1, 2, 3].forEach(k => { const a = k * Math.PI / 2; for (let i = 0; i < 380; i++) { const d = 9.6 + r() * 9.4, off = (r() - .5) * 1.8, x = S / 2 + Math.cos(a) * px(d) - Math.sin(a) * px(off), y = S / 2 + Math.sin(a) * px(d) + Math.cos(a) * px(off); cobble(x, y); } });   // spokes
-    for (let i = 0; i < 70; i++) { const a = r() * TAU, d = 10 + r() * 10, x = S / 2 + Math.cos(a) * px(d), y = S / 2 + Math.sin(a) * px(d), s = px(.5 + r() * 1.3); [[rou, '#5a5a5a'], [col, 'rgba(10,16,26,.9)']].forEach(([ctx, c]) => { const g = ctx.createRadialGradient(x, y, 0, x, y, s); g.addColorStop(0, c); g.addColorStop(.8, c); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, s, 0, TAU); ctx.fill(); }); }   // puddles: dark, mirror-smooth
+    for (let i = 0; i < 70; i++) { const a = r() * TAU, d = 10 + r() * 10, x = S / 2 + Math.cos(a) * px(d), y = S / 2 + Math.sin(a) * px(d), s = px(.5 + r() * 1.3); [[rou, '#c4c4c4'], [col, 'rgba(10,16,26,.9)']].forEach(([ctx, c]) => { const g = ctx.createRadialGradient(x, y, 0, x, y, s); g.addColorStop(0, c); g.addColorStop(.8, c); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, s, 0, TAU); ctx.fill(); }); }   // puddles: dark, mirror-smooth
     for (let i = 0; i < 26; i++) { const a = r() * TAU, d = 5.6 + r() * 3.5; let x = S / 2 + Math.cos(a) * px(d), y = S / 2 + Math.sin(a) * px(d); bum.strokeStyle = '#303030'; bum.lineWidth = 1.5; col.strokeStyle = 'rgba(0,0,0,.6)'; col.lineWidth = 1.2; col.beginPath(); bum.beginPath(); col.moveTo(x, y); bum.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (r() - .5) * 26; y += (r() - .5) * 26; col.lineTo(x, y); bum.lineTo(x, y); } col.stroke(); bum.stroke(); }   // cracks
     const mk = (c, srgb) => { const t = new T.CanvasTexture(c); if (srgb) t.encoding = T.sRGBEncoding; t.anisotropy = 4; return t; };
     return { map: mk(cc, true), rough: mk(rc), bump: mk(bc) };
