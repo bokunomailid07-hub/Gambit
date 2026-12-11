@@ -37,7 +37,17 @@
   /* the colour is multiplied by the vertex colours / texture of a body, so a dark part of a piece only goes a little blue: the tint is also added as light (emissive), which colours every part alike */
   function tint(root, hex, k) { const c = new T.Color(hex); root.traverse(o => { if (!o.isMesh || o.userData.ink || !o.material) return; if (!o.userData.tm) { o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); o.userData.tm = mats(o).map(m => (m.color ? m.color.clone() : null)); o.userData.te = mats(o).map(m => (m.emissive ? m.emissive.clone() : null)); }
     mats(o).forEach((m, i) => { const c0 = o.userData.tm[i], e0 = o.userData.te[i]; if (m.color && c0) m.color.copy(c0).lerp(c, k); if (m.emissive && e0) m.emissive.copy(e0).lerp(c, k * .55); }); }); }
-  function fade(root, a) { root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material) { mats(o).forEach(m => { m.transparent = a < 1; m.depthWrite = a >= 1; m.opacity = a; }); o.visible = a > .01; } }); }
+  function fade(root, a) {
+    root.traverse(o => {
+      if (!o.isMesh || o.userData.ink || !o.material) return;
+      mats(o).forEach(m => { m.transparent = a < 1; m.depthWrite = a >= 1; m.opacity = a; });
+      /* a faded mesh still casts a full-strength shadow (the shadow pass ignores opacity), which
+         showed as a black silhouette on the floor and on the attacker's coat. Cast only while solid. */
+      if (o.userData.cs === undefined) o.userData.cs = o.castShadow;
+      o.castShadow = o.userData.cs && a >= .98;
+      o.visible = a > .01;
+    });
+  }
 
   function burst(pts, n, t, t0, life, c, h, spd, up, grav, spread) {   // deterministic particle burst from c; t0 = start time
     const b = pts.geometry.attributes.position; const age = t - t0; pts.visible = age > 0 && age < life + 1.5;
