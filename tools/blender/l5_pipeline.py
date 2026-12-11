@@ -693,11 +693,11 @@ def vampire_anchors(body, ao, finfo, zc):
     ex.append(empty('head_biteL', loc, ao, 'head', True)); return ex
 
 
-def export(objects, path):
+def export(objects, path, tex=False):
     for x in bpy.context.view_layer.objects: x.select_set(False)
     for x in objects: x.select_set(True)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=False, export_skins=True, export_yup=True, export_attributes=True, export_vertex_color='ACTIVE', export_animations=False, export_texcoords=False)
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=False, export_skins=True, export_yup=True, export_attributes=True, export_vertex_color='ACTIVE', export_animations=False, export_texcoords=bool(tex), export_image_format='JPEG', export_jpeg_quality=85)
     log('exported', path, round(os.path.getsize(path) / 1024), 'KB')
 
 
@@ -1242,9 +1242,152 @@ def make_devil_guitar(q):
 
 
 
+# ------------------------------------------------------------------------------------------------ baked colour texture (projected from the turnaround sheets)
+INPUTS = os.path.join(ROOT, 'tools', 'raw_glb', 'inputs', 'level5'); TEXSRC = os.path.join(RAW, 'tex')
+TEXON = True; TEXSUF = ''; TEXWARP = {}; TEXDBG = None                                                         # TEXSUF = '_tex' writes <id>_<tier>_tex.glb next to the old files
+TEX = {'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10))}
+
+
+def _dil(a, k):   # grey dilation / erosion by 3x3 rolls (k = +1 max, -1 min)
+    f = np.maximum if k > 0 else np.minimum; o = a
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1): o = f(o, np.roll(a, (dy, dx), (0, 1)))
+    return o
+
+
+def load_sheet(name, head_frac=.16):
+    """a turnaround view -> dict(im = colours with the figure grown outward over the paper, bbox, xc, sc-free fig mask). Thin dark line art is closed away (the game draws its own ink line); the head keeps most of it (brows, grin)."""
+    os.makedirs(TEXSRC, exist_ok=True); dst = os.path.join(TEXSRC, name)
+    if not os.path.exists(dst):
+        import shutil; shutil.copyfile(os.path.join(INPUTS, name), dst)
+    img = bpy.data.images.load(dst, check_existing=False); W, H = img.size; im = np.array(img.pixels[:], np.float32).reshape(H, W, 4)[::-1, :, :3].copy(); bpy.data.images.remove(img)
+    bg = np.median(im[2:14, 2:14].reshape(-1, 3), 0); fig = np.abs(im - bg).max(2) > .12; fig[:, :int(W * .30)] = False; fig[:, int(W * .72):] = False
+    fo = fig.copy()
+    for k in range(1, 4): fo &= np.roll(fig, k, 0) & np.roll(fig, -k, 0)                                      # a vertical opening removes the sheet's thin horizontal guide lines
+    ys, xs = np.where(fo); y0, y1 = int(ys.min()), int(ys.max()); x0, x1 = int(xs.min()), int(xs.max())
+    closed = _dil(_dil(im, 1), -1); wgt = np.full((H, 1, 1), .78, np.float32); wgt[:y0 + int((y1 - y0) * head_frac)] = .30; im = im * (1 - wgt) + closed * wgt
+    fm = fig.copy()
+    for _ in range(3): fm = fm & np.roll(fm, 1, 0) & np.roll(fm, -1, 0) & np.roll(fm, 1, 1) & np.roll(fm, -1, 1)
+    for _ in range(40):                                                                                    # grow the figure's colours outwards so the paper never bleeds in at the silhouette
+        acc = np.zeros_like(im); cnt = np.zeros(fm.shape, np.float32)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)): acc += np.roll(im, (dy, dx), (0, 1)) * np.roll(fm, (dy, dx), (0, 1))[..., None]; cnt += np.roll(fm, (dy, dx), (0, 1))
+        g = (~fm) & (cnt > 0); im[g] = acc[g] / cnt[g][:, None]; fm |= g
+    band = fo[y0 + int((y1 - y0) * .28):y0 + int((y1 - y0) * .48)]; xc = float(np.median(np.where(band)[1]))
+    return dict(im=im, W=W, H=H, y0=y0, y1=y1, xc=xc, name=name)
+
+
+def sample(sh, px, py):
+    """bilinear sample of a sheet at float pixel coordinates"""
+    px = np.clip(px, 0, sh['W'] - 1.001); py = np.clip(py, 0, sh['H'] - 1.001); x0 = px.astype(int); y0 = py.astype(int); fx = (px - x0)[:, None]; fy = (py - y0)[:, None]; im = sh['im']
+    return (im[y0, x0] * (1 - fx) * (1 - fy) + im[y0, x0 + 1] * fx * (1 - fy) + im[y0 + 1, x0] * (1 - fx) * fy + im[y0 + 1, x0 + 1] * fx * fy)
+
+
+def uv_unwrap(body, head_z, share, margin):
+    """Smart-UV the head (z above head_z) and the rest separately, scale the head's islands so they hold `share` of the used UV area, then pack everything into one 0..1 atlas"""
+    sel_only(body); bpy.ops.object.mode_set(mode='EDIT'); me = body.data; ts = bpy.context.scene.tool_settings; ts.use_uv_select_sync = True
+    bm = bmesh.from_edit_mesh(me); bm.faces.ensure_lookup_table()
+    if not bm.loops.layers.uv: bm.loops.layers.uv.new('UVMap')
+    uvl = bm.loops.layers.uv.active; isHead = np.array([f.calc_center_median().z > head_z for f in bm.faces])
+    def select(mask):
+        bpy.ops.mesh.select_all(action='DESELECT'); bm_ = bmesh.from_edit_mesh(me); bm_.faces.ensure_lookup_table()
+        for f, m in zip(bm_.faces, mask): f.select_set(bool(m))
+        bm_.select_flush(True); bmesh.update_edit_mesh(me)
+    for m in (isHead, ~isHead): select(m); bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=.004, area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
+    bm = bmesh.from_edit_mesh(me); bm.faces.ensure_lookup_table(); uvl = bm.loops.layers.uv.active
+    def area(faces):
+        a = 0.0
+        for f in faces:
+            u = [l[uvl].uv for l in f.loops]; a += abs((u[1].x - u[0].x) * (u[2].y - u[0].y) - (u[2].x - u[0].x) * (u[1].y - u[0].y)) / 2 if len(u) == 3 else 0
+        return a
+    hf = [f for f, m in zip(bm.faces, isHead) if m]; rf = [f for f, m in zip(bm.faces, isHead) if not m]; ah, ar = area(hf), area(rf); k = math.sqrt(share / (1 - share) * ar / max(ah, 1e-9))
+    cu = np.mean([[l[uvl].uv.x, l[uvl].uv.y] for f in hf for l in f.loops], 0)
+    for f in hf:
+        for l in f.loops: l[uvl].uv.x = cu[0] + (l[uvl].uv.x - cu[0]) * k; l[uvl].uv.y = cu[1] + (l[uvl].uv.y - cu[1]) * k
+    bmesh.update_edit_mesh(me); select(np.ones(len(isHead), bool)); bpy.ops.uv.pack_islands(rotate=False, margin=margin, scale=True)
+    bpy.ops.object.mode_set(mode='OBJECT'); uv = me.uv_layers.active; log('uv: head area x', round(k * k, 1), 'head share target', share, 'faces', len(me.polygons), 'uv layer', uv.name)
+    return isHead
+
+
+def raster(body, S):
+    """per-texel 3D position, normal and vertex colour (sRGB) of the atlas: the mesh's triangles rasterised in UV space"""
+    me = body.data; me.calc_loop_triangles(); uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
+    co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3).astype(np.float64)
+    lt = me.loop_triangles; nt = len(lt); tv = np.empty(nt * 3, np.int64); lt.foreach_get('vertices', tv); tv = tv.reshape(-1, 3); tl = np.empty(nt * 3, np.int64); lt.foreach_get('loops', tl); tl = tl.reshape(-1, 3)
+    vn = vnormals(co, tv); cl = np.empty(len(me.vertices) * 4, np.float32); me.color_attributes['Col'].data.foreach_get('color', cl); cl = np.clip(cl.reshape(-1, 4)[:, :3], 0, 1) ** (1 / 2.2)
+    pos = np.zeros((S, S, 3), np.float32); nrm = np.zeros((S, S, 3), np.float32); col = np.zeros((S, S, 3), np.float32); mask = np.zeros((S, S), bool); tid = np.full((S, S), -1, np.int32)
+    for t in range(nt):
+        p = uv[tl[t]] * S; x0, x1 = int(max(0, math.floor(p[:, 0].min() - .5))), int(min(S - 1, math.ceil(p[:, 0].max() - .5))); y0, y1 = int(max(0, math.floor(p[:, 1].min() - .5))), int(min(S - 1, math.ceil(p[:, 1].max() - .5)))
+        if x1 < x0 or y1 < y0: continue
+        gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + .5, np.arange(y0, y1 + 1) + .5); d = (p[1, 1] - p[2, 1]) * (p[0, 0] - p[2, 0]) + (p[2, 0] - p[1, 0]) * (p[0, 1] - p[2, 1])
+        if abs(d) < 1e-12: continue
+        l0 = ((p[1, 1] - p[2, 1]) * (gx - p[2, 0]) + (p[2, 0] - p[1, 0]) * (gy - p[2, 1])) / d; l1 = ((p[2, 1] - p[0, 1]) * (gx - p[2, 0]) + (p[0, 0] - p[2, 0]) * (gy - p[2, 1])) / d; l2 = 1 - l0 - l1
+        ins = (l0 >= -.02) & (l1 >= -.02) & (l2 >= -.02)
+        if not ins.any(): continue
+        a, b, c = tv[t]; W3 = np.stack([l0[ins], l1[ins], l2[ins]], 1); ys_, xs_ = np.nonzero(ins); ys_ = ys_ + y0; xs_ = xs_ + x0
+        pos[ys_, xs_] = W3 @ co[[a, b, c]]; nrm[ys_, xs_] = W3 @ vn[[a, b, c]]; col[ys_, xs_] = W3 @ cl[[a, b, c]]; mask[ys_, xs_] = True; tid[ys_, xs_] = t
+    nrm /= np.maximum(np.linalg.norm(nrm, axis=2, keepdims=True), 1e-9)
+    return pos, nrm, col, mask
+
+
+def lower_collar(co, col, zc, drop=.022):
+    """small mesh edit (Vampire): the sculpt's coat collar rises to the chin and reads as a red band under the mouth. The coat-red vertices of the collar's front ring are lowered by `drop`, fading in over the chin's height, so the jaw is clean."""
+    pc = col[:, :3] ** (1 / 2.2); red = pc[:, 0] > pc[:, 1] * 1.8 + .05
+    w = smooth_step((co[:, 2] - (zc - .20)) / .05) * smooth_step(((zc - .090) - co[:, 2]) / .012) * smooth_step((.115 - np.abs(co[:, 0])) / .03) * (co[:, 1] < -.015) * red       # below the chin only: the red lips and teeth painted on the face are not collar
+    co = co.copy(); co[:, 2] -= drop * w; log('collar: lowered', int((w > .05).sum()), 'vertices by up to', drop); return co
+
+
+def bake_tex(who, q, body, S, extra_warp=None):
+    """Project the sheet views onto the unwrapped body (front / side / back, weighted by how squarely a texel faces each camera, occlusion-tested with a BVH), blend over the vertex-colour rasterisation (what no view sees keeps its painted colour),
+    pad the islands, and attach the result to the body as a plain Principled BSDF image material. Returns the image."""
+    from mathutils.bvhtree import BVHTree
+    cfg = TEX[who]; margin = (8 if q == 'full' else 4) / S; co0 = np.array([v.co for v in body.data.vertices]); lo, hi = co0.min(0), co0.max(0)
+    uv_unwrap(body, hi[2] - cfg['head'], cfg['share'], margin); pos, nrm, vcol, mask = raster(body, S)
+    idx = np.nonzero(mask); P = pos[idx].astype(np.float64); N = nrm[idx].astype(np.float64); base = vcol[idx]; log('bake: texels', len(P), 'of', S * S, round(100 * len(P) / S / S), '%')
+    dg = bpy.context.evaluated_depsgraph_get(); bvh = BVHTree.FromObject(body, dg); layers = []; torso = (np.abs(co0[:, 0]) < .15) & (co0[:, 2] > lo[2] + .60 * (hi[2] - lo[2])) & (co0[:, 2] < lo[2] + .80 * (hi[2] - lo[2])); yc = float(np.median(co0[torso, 1]))
+    for view, dirv in (('front', None), ('back', None), ('side', None)):
+        sh = load_sheet(cfg['views'][view]); sc = (hi[2] - lo[2]) / (sh['y1'] - sh['y0'])
+        if view == 'front': d = np.tile((0, -1.0, 0), (len(P), 1)); px = sh['xc'] + P[:, 0] / sc
+        elif view == 'back': d = np.tile((0, 1.0, 0), (len(P), 1)); px = sh['xc'] - P[:, 0] / sc
+        else: d = np.zeros((len(P), 3)); d[:, 0] = np.where(N[:, 0] >= 0, 1.0, -1.0); px = sh['xc'] + (-1.0 if cfg['side_front'] == 'right' else 1.0) * (P[:, 1] - yc) / sc
+        py = sh['y0'] + (1 - (P[:, 2] - lo[2]) / (hi[2] - lo[2])) * (sh['y1'] - sh['y0'])
+        if extra_warp: px, py = extra_warp(view, P, px, py, sc, sh)
+        cosv = (N * d).sum(1); thr = np.where(P[:, 2] > hi[2] - .30, .25, .5)                              # faces beyond 60 degrees are dropped on the body; the head (which turns away faster) accepts 75 degrees so the sculpt's face is not left to the painted vertex colours
+        w = np.clip((cosv - thr) / (1 - thr), 0, 1) ** 1.2
+        if view == 'front' and cfg.get('force'):                                                           # the under-chin / neck zone faces down: the drawn neck colour is taken whatever the angle (the sculpt's collar rises higher than the drawn one)
+            a_, b_, xm_ = cfg['force']; zone = ((np.abs(P[:, 0]) < xm_) & (cosv > -.45)).astype(float) * smooth_step((P[:, 2] - (hi[2] - a_)) / .01) * smooth_step(((hi[2] - b_) - P[:, 2]) / .02); w = np.maximum(w, .9 * zone)
+        head = P[:, 2] > hi[2] - .30; cand = np.nonzero((w > .01) & ~head)[0]; vis = np.zeros(len(P), bool); vis[head] = True                    # no occlusion test on the head: the sculpt's hair strands hang in front of the face and would hand it to the side views
+        for i in cand:
+            h = bvh.ray_cast(Vector(P[i] + N[i] * .003), Vector(d[i]), 6.0); vis[i] = h[0] is None
+        w = np.where(vis, w, 0.0); layers.append((w, sample(sh, px, py))); log('bake', view, 'texels used', int((w > .01).sum()), 'of', len(cand), 'body candidates')
+    wt = np.max([l[0] for l in layers], 0); sw = [l[0] ** 3 for l in layers]; tot = np.maximum(np.sum(sw, 0), 1e-9)      # the best-facing view dominates (cubed weights), so two misaligned views never ghost each other
+    proj = sum(c * (x / tot)[:, None] for x, (_, c) in zip(sw, layers)); al = np.clip(wt * 3.0, 0, 1)[:, None]; out = base * (1 - al) + proj * al
+    # lighten the sheet's drawn shadows a little (the game applies its own toon shading)
+    out = np.clip(out ** .92 * 1.02 + .012, 0, 1)
+    atlas = np.zeros((S, S, 3), np.float32); atlas[idx] = out; m = mask.copy()
+    for _ in range(int(margin * S) + 6):                                                                  # pad every island so bilinear filtering and mips never pull in empty texels
+        acc2 = np.zeros_like(atlas); cnt = np.zeros(m.shape, np.float32)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)): acc2 += np.roll(atlas, (dy, dx), (0, 1)) * np.roll(m, (dy, dx), (0, 1))[..., None]; cnt += np.roll(m, (dy, dx), (0, 1))
+        g = (~m) & (cnt > 0); atlas[g] = acc2[g] / cnt[g][:, None]; m |= g
+    atlas[~m] = atlas[m].mean(0) if m.any() else .5
+    log('bake: out mean', round(float(out.mean()), 3), 'base mean', round(float(base.mean()), 3), 'proj mean', round(float(proj.mean()), 3), 'atlas mean', round(float(atlas.mean()), 3), 'nan', int(np.isnan(atlas).sum()))
+    img = bpy.data.images.new('l5_%s_%s_tex' % (who, q), S, S, alpha=False); img.colorspace_settings.name = 'sRGB'; img.pixels.foreach_set(np.concatenate([atlas, np.ones((S, S, 1), np.float32)], 2).ravel()); img.update()          # (setting the colour space AFTER the pixels wipes a generated image)
+    if TEXDBG:
+        img.filepath_raw = os.path.join(TEXDBG, '%s_%s_atlas.png' % (who, q)); img.file_format = 'PNG'; img.save()
+    mat = bpy.data.materials.new('%s_body_tex' % who); mat.use_nodes = True; nt = mat.node_tree; bs = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'); tx = nt.nodes.new('ShaderNodeTexImage'); tx.image = img; nt.links.new(tx.outputs['Color'], bs.inputs['Base Color'])
+    bs.inputs['Roughness'].default_value = .8; bs.inputs['Metallic'].default_value = 0.0
+    body.data.materials.clear(); body.data.materials.append(mat); return img
+
+
+def vampire_warp(view, P, px, py, sc, sh):
+    """local warp of the sheet sampling around the Vampire's head: measured on the front view, the drawn red lenses land 1.8 cm above the sculpt's lens decals under the straight height fit (the drawn hair cowlick stretches the figure), so the head samples 1.8 cm higher in the sheet,
+    fading out toward the neck and toward the top of the hair. (A full lattice would also fix the width; this is the vertical part, which is the one that put the drawn grin on the collar.)"""
+    z = P[:, 2]; dz = .018 * smooth_step((z - 1.44) / .06) * smooth_step((1.72 - z) / .14); return px, py - dz / sc
+
+
+TEXWARP['vampire'] = vampire_warp
 CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, tris=TRIS_VI, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)]),
        'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), tris=TRIS_GI, props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')]),
-       'vampire': dict(raw='vampire', crop='vampire_front.png', arm_clamp=True, leg_ramp=None, props=[], fingers=True, tris=TRIS_V, feat_rows=.125)}
+       'vampire': dict(raw='vampire', crop='vampire_front.png', arm_clamp=True, leg_ramp=None, props=[], fingers=True, tris=TRIS_V, feat_rows=.125, tex=True)}
 # anchor tables = play/js/l5_rigs.js (three x, y, z) -> Blender (x, -z, y)
 ANCH = {'violin': {'neckGrip': (0, 0, .30), 'chin': (-.07, .02, -.11), 'bridge': (0, -.05, -.02), 'scroll': (0, 0, .49), 'tail': (0, 0, -.17)},
         'bow': {'frogGrip': (0, 0, .05), 'contact': (0, -.012, .34), 'tip': (0, 0, .72)},
@@ -1281,7 +1424,7 @@ def run(who, sizes=('full', 'mobile')):
                 FJ, tips, FPAR, finfo = finger_joints(body, J, k, glove=gl); Jq = dict(J); Jq.update(FJ); parent = dict(PARENT); parent.update(FPAR)
                 co_, F_, col_, att_ = mesh_arrays(body); co_, F_, col_, att_, fixed = hand_surgery(co_, F_, col_, att_, FJ, tips, finfo, gl, q == 'mobile')
                 hseg = [(np.array([finfo[s_]['centre'][0], finfo[s_]['centre'][1], J['hand' + s_][2] + .03]), np.array([finfo[s_]['centre'][0], finfo[s_]['centre'][1], finfo[s_]['zmin'] - .02])) for s_ in 'LR']          # each glove's axis, from the wrist to below the fingertips (measured on the sculpt)
-                zc_, xs_ = eye_line(feat, float(co_[:, 2].max())); co_, F_, col_, att_ = face_detail(co_, F_, col_, att_, zc_, q == 'mobile'); co_, col_ = coat_detail(co_, F_, col_, att_, hands=hseg); set_mesh(body, co_, F_, col_, att_)
+                zc_, xs_ = eye_line(feat, float(co_[:, 2].max())); co_, F_, col_, att_ = face_detail(co_, F_, col_, att_, zc_, q == 'mobile'); co_, col_ = coat_detail(co_, F_, col_, att_, hands=hseg); co_ = lower_collar(co_, col_, zc_) if TEXON else co_; set_mesh(body, co_, F_, col_, att_)
                 pc = col_[:, :3] ** (1 / 2.2); armblk = (((pc[:, 0] > pc[:, 1] + .12) & (pc[:, 0] > pc[:, 2] + .12) | (pc[:, 0] > pc[:, 1] + .10) & (pc[:, 2] > pc[:, 1] + .06)) & (co_[:, 2] < .80) & (co_[:, 2] > .12)).astype(float); sk = att_['_SKIRT']
                 for a_, b_ in hseg: armblk[seg_dist(co_, a_, b_) < .07] = 0                                       # the glove itself is never blocked from its own arm bones
             ao = build_armature(Jq, 'L5rig_' + q, parent, tips)
@@ -1322,6 +1465,7 @@ def run(who, sizes=('full', 'mobile')):
             if pname == 'violin': violin_recolour(p)
             for an, loc in ANCH[pname].items(): exp.append(empty(pname + '_' + an, loc, p))                        # '_' not '.': three.js strips dots from node names on load
             p.location = (0, 0, 0); exp.append(p)
-        export(exp, os.path.join(OUT, who + '_' + q + '.glb')); res[q] = n
+        if cfg.get('tex') and TEXON: bake_tex(who, q, body, 2048 if q == 'full' else 1024, extra_warp=TEXWARP.get(who))
+        export(exp, os.path.join(OUT, who + '_' + q + TEXSUF + '.glb'), tex=bool(cfg.get('tex') and TEXON)); res[q] = n
         for e in exp: objs().remove(e, do_unlink=True)
     return res
