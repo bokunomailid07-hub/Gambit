@@ -1,6 +1,6 @@
 # Level 5 baked colour textures
 
-Status: **Vampire and Guitarist** done; the Violinist is next.
+Status: **Vampire** (saved as `_tex`, not replaced), **Guitarist** and **Violinist** (replaced). Face pass: see the last section.
 The textured Vampire is saved NEXT TO the old files (`vampire_full_tex.glb`, `vampire_mobile_tex.glb`); `vampire_full.glb` and `vampire_mobile.glb` are NOT replaced (see "Why not replaced").
 
 ## Vampire
@@ -67,5 +67,26 @@ Renders: `l5_guitarist_tex_full.png`, `l5_guitarist_tex_mobile.png` (sheet front
 
 Could not fix: face softness (the sheet's separate face insert is not used yet), the hair is flat silver with smears at the back, the torn-tee print is only a dark smudge, no chain or stud painting beyond the hardware meshes, the guitar's horns follow the procedural silhouette rather than the sheet's (the back of the guitar is flat dark), I did not render the fretting / picking play pose (the arms in the renders are my own angles).
 
-## Violinist
-Not started.
+## Violinist (replaces `violinist_full.glb` / `violinist_mobile.glb`)
+
+Reproduce: `run('violinist')` (`TEXSUF=''`). `cut_violinist_views()` cuts the views out of the single sheet: front = top-left figure (it holds the violin and bow in front of its coat, so that region is painted over with the coat colour before the crop), side = top profile facing left, back = bottom-middle, violin = the upright violin on the top row.
+
+| | Full | Mobile |
+|---|---|---|
+| Body atlas | 2048 JPEG q85 | 1024 JPEG q85 |
+| Violin texture | 512 | 256 |
+| File size | 1,427 KB (old 669 KB, +758 KB; budget +1.2 MB) | 531 KB (old 234 KB, +297 KB; budget +450 KB) |
+| Triangles | unchanged | unchanged |
+
+The violin keeps its own vertex colours as the base and gets a UV set; the sheet's violin front is projected onto it (f-holes, bridge, strings, varnish). The bow keeps its flat materials (a stick this thin has no room for a texture).
+Beard, bun, eyes, button / cuff / epaulette hardware keep their flat materials.
+
+Renders: `l5_violinist_tex_full.png`, `l5_violinist_tex_mobile.png`.
+- Coat, vest, scarf area, gloves and trousers read as the sheet (worn leather, buttons, back seam and belt); the back and side show no seam lines.
+- Face: the sheet's brow, eyes and cheeks show; the beard is the flat grey shell mesh from the earlier pass (not painted), so it reads as a mask over the painted lower face.
+- Arms forward / overhead with a deep step: the old untextured file shows the same floating cuff strap and a lone raised arm in my overhead test, so that is the pose helper (it raised one arm) and the existing hardware weights, not the texture.
+
+Could not fix: the beard shell and the plain white bun sphere are not painted; the face is soft; the front view had to be cleaned of the violin and bow by a fill, so the coat's lower front right is a plain dark; I did not render the violin-under-chin play pose.
+
+## Faces
+(see below, if present)
