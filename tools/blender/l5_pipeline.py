@@ -363,7 +363,7 @@ def tube(rings, apex, seg, base):
     return V, Wt, T
 
 
-def hand_surgery(co, F, col, att, FJ, tips, finfo, glove, mobile):
+def hand_surgery(co, F, col, att, FJ, tips, finfo, glove, mobile, radii=None):
     """Replaces each sculpt mitten's finger half with real fingers. The faces of the glove below the knuckle line are deleted, the palm's cut loop is closed with a fan, and four finger tubes + a thumb (rings at every joint, a pointed claw cone at the tip, glove colour) are added, each ring weighted
     explicitly to its own two bones (`fixed`): the palm keeps the hand bone. Returns the new arrays and the fixed weight rows."""
     n0 = len(co); gc = np.median(col[glove][:, :3], 0) if glove.sum() else np.array([.01, .01, .012]); tri = co[F]; delete = np.zeros(len(F), bool)
@@ -397,9 +397,9 @@ def hand_surgery(co, F, col, att, FJ, tips, finfo, glove, mobile):
     for s in 'LR':
         for i in range(4):
             heads = [FJ['fg%s%d_%s' % (s, i, n)] for n in 'abc']; bn = ['fg%s%d_%s' % (s, i, n) for n in 'abc']
-            vs, ws, ts = digit(heads, bn, tips['fg%s%d_c' % (s, i)], 'hand' + s, .0056, .0040, np.array([0, 0, -1.0])); add(vs, ws, ts, None)
+            vs, ws, ts = digit(heads, bn, tips['fg%s%d_c' % (s, i)], 'hand' + s, *(radii['f'] if radii else (.0056, .0040)), np.array([0, 0, -1.0])); add(vs, ws, ts, None)
         ha, hb = np.array(FJ['thumb%s_a' % s]), np.array(FJ['thumb%s_b' % s]); dr = (hb - ha) / np.linalg.norm(hb - ha)
-        vs, ws, ts = digit([ha, hb], ['thumb%s_a' % s, 'thumb%s_b' % s], tips['thumb%s_b' % s], 'hand' + s, .0072, .0048, dr); add(vs, ws, ts, None)
+        vs, ws, ts = digit([ha, hb], ['thumb%s_a' % s, 'thumb%s_b' % s], tips['thumb%s_b' % s], 'hand' + s, *(radii['t'] if radii else (.0072, .0048)), dr); add(vs, ws, ts, None)
     nv = len(V); co2 = np.concatenate([co2, np.array(V)]) if nv else co2; ccol = np.tile(np.append(gc, 1.0), (nv, 1)); col2 = np.concatenate([col2, ccol])
     for k_ in att2: att2[k_] = np.concatenate([att2[k_], np.zeros(nv, np.float32)])
     F2 = np.concatenate([F2, np.array(T, np.int64)]); start = len(co2) - nv; fixed = {start + q: w for q, w in enumerate(Wt) if w}
@@ -1115,7 +1115,7 @@ def guitarist_detail(co, F, col, att, zc, mobile):
     hm = hairm & (soft < .3); strand = .93 + .09 * np.sin(x * 210 + z * 60 + np.sin(z * 120) * 2) + .05 * np.sin(x * 520 - z * 150)
     kh = np.clip(.97 + .55 * (lum0 - np.median(lum0[hm])) / max(float(lum0[hm].std()), 1e-3) * .08, .82, 1.15); c[hm] = hexlin(G_SILVER)[None, :] * (kh * strand)[hm][:, None]      # silver, the pale blotch on top and the front-projection bleed on the back are replaced by one hair colour
     # clothes (by position and the sculpt's own hue classes)
-    blue = pc[:, 2] > pc[:, 0] + .022; boots = (z < .30) & (np.abs(x) < .24); hands = (np.abs(x) > .20) & (z < .93) & (lum0 > .50) & (pc[:, 0] >= pc[:, 2]) & ~hm
+    blue = pc[:, 2] > pc[:, 0] + .022; boots = (z < .30) & (np.abs(x) < .24); hands = (np.abs(x) > .20) & (z > .60) & (z < .88) & (lum0 > .355) & ~hm                    # the sculpt's hands are neutral pale grey (lum .37 to .44) between the black sleeve cuff and the thigh
     jeans = (z < .83) & ~boots & ~hands & ~hm; tee = (np.abs(x) < .09) & (y < -.045) & (z > .86) & (z < 1.31) & ~blue & ~hm; jacket = ~(hm | (soft > .05) | boots | hands | jeans | tee) & (z < 1.55) & (z > .70)
     k = np.clip(lum0 / max(float(np.median(lum0[jacket])), 1e-3), .55, 1.7); c[jacket] = (hexlin('#17181b')[None, :] * (k ** 1.3)[:, None])[jacket]
     kj = np.clip(lum0 / max(float(np.median(lum0[jeans])), 1e-3), .5, 1.6); den = hexlin('#232a3b')[None, :] * (kj ** 1.1)[:, None]; c[jeans] = den[jeans]
@@ -1128,7 +1128,7 @@ def guitarist_detail(co, F, col, att, zc, mobile):
     gx = np.exp(-((x / .045) ** 2 + ((z - 1.07) / .12) ** 2)); gp = (np.sin(np.arctan2(z - 1.07, x) * 7 + np.hypot(x, z - 1.07) * 90) > .55).astype(float) * gx      # a faint distressed graphic on the tee
     c[tee] = (hexlin('#1d1a1d')[None, :] * (1 - gp)[:, None] + hexlin('#4a3f40')[None, :] * gp[:, None])[tee]
     col2 = col.copy(); col2[:, :3] = np.clip(c, 0, 1)
-    return co, F, col2, att, dict(zc=zc)
+    return co, F, col2, att, dict(zc=zc, hands=hands & (np.abs(x) > .19))
 
 
 def make_hw_guitarist(body, ao, J, q):
@@ -1273,6 +1273,9 @@ def run(who, sizes=('full', 'mobile')):
                 if who == 'violinist': co_, F_, col_, att_, extra = violinist_detail(co_, F_, col_, att_, eye_line_g(feat, float(co_[:, 2].max())), q == 'mobile')
                 else: co_, F_, col_, att_, extra = guitarist_detail(co_, F_, col_, att_, eye_line(feat, float(co_[:, 2].max()))[0], q == 'mobile')
                 set_mesh(body, co_, F_, col_, att_); sk = att_['_SKIRT']
+            if who == 'guitarist':                                                              # bare hands: the sculpt's mittens (skin coloured) get four real fingers and a thumb, no claws
+                FJ, tips, FPAR, finfo = finger_joints(body, J, k, glove=extra['hands'], ext=.045); Jq = dict(J); Jq.update(FJ); parent = dict(PARENT); parent.update(FPAR)
+                co_, F_, col_, att_ = mesh_arrays(body); co_, F_, col_, att_, fixed = hand_surgery(co_, F_, col_, att_, FJ, tips, finfo, extra['hands'], q == 'mobile', radii=dict(f=(.0086, .0064), t=(.0108, .0074))); set_mesh(body, co_, F_, col_, att_); sk = att_['_SKIRT']
             if cfg.get('fingers'):                                                              # measured on this size's own mesh and colours (the glove = the black vertices outboard of the torso)
                 gl = (col.max(1) < (.07)) & (np.abs(np.array([v.co.x for v in body.data.vertices])) > .19)
                 FJ, tips, FPAR, finfo = finger_joints(body, J, k, glove=gl); Jq = dict(J); Jq.update(FJ); parent = dict(PARENT); parent.update(FPAR)
@@ -1295,14 +1298,14 @@ def run(who, sizes=('full', 'mobile')):
             elif who in ('violinist', 'guitarist'):                                           # the sleeves are fused to the coat flank in the sculpt: the same seam split as the Vampire (a sleeve class and a coat class, separate weights)
                 co_, F_, col_, att_ = mesh_arrays(body); zz = co_[:, 2]; near = np.full(len(co_), 9.0); legd = np.full(len(co_), 9.0)
                 for s_ in 'LR':
-                    hd = np.array(J['hand' + s_]); near = np.minimum(near, np.minimum(seg_dist(co_, np.array(J['fA' + s_]), hd), seg_dist(co_, hd, hd + (0, 0, -.10))))
+                    hd = np.array(J['hand' + s_]); near = np.minimum(near, np.minimum(seg_dist(co_, np.array(J['fA' + s_]), hd), seg_dist(co_, hd, hd + (0, 0, -.10 if who == 'violinist' else -.24))))
                     legd = np.minimum(legd, np.minimum(seg_dist(co_, np.array(J['th' + s_]), np.array(J['sh' + s_])), seg_dist(co_, np.array(J['sh' + s_]), np.array(J['ft' + s_]))))
                 armblk = smooth_step((.90 - zz) / .04) * (near > .085)                              # below the cuffs only the hand and the sleeve's own end follow the arm bones: the coat flank beside a raised arm does not
                 skw = smooth_step((legd - .095) / .03) * smooth_step((.93 - zz) / .40) * smooth_step((zz - .22) / .08) if who == 'violinist' else sk      # the coat skirt = what stands off the legs (the trousers inside the coat are not skirt), so the hem follows the hips and both legs, not one leg
-                M_, names_ = skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=None, skirt=skw, skirt_leg=.12, skirt_keep2=.12, arm_block=armblk, arm_radius=.070, write=False, foot_cap=True)
+                M_, names_ = skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=finfo if who == 'guitarist' else None, skirt=skw, skirt_leg=.12, skirt_keep2=.12, arm_block=armblk, arm_radius=.070, write=False, foot_cap=True, fixed=fixed)
                 cuff = np.zeros(len(co_), bool)
                 for s_, sd_ in (('L', 1), ('R', -1)):
-                    e_, w_ = np.array(J['fA' + s_]), np.array(J['hand' + s_]); a_ = e_ + .7 * (w_ - e_); b_ = w_ + np.array([0, 0, -.13]); cuff |= (seg_dist(co_, a_, b_) < .052) & (co_[:, 0] * sd_ > .19)          # the cuff AND the whole mitten (it hangs beside the coat skirt and must leave with the arm)
+                    e_, w_ = np.array(J['fA' + s_]), np.array(J['hand' + s_]); a_ = e_ + .7 * (w_ - e_); b_ = w_ + np.array([0, 0, -.13 if who == 'violinist' else -.26]); cuff |= (seg_dist(co_, a_, b_) < .052) & (co_[:, 0] * sd_ > .19)          # the cuff AND the whole mitten (it hangs beside the coat skirt and must leave with the arm)
                 co_, F_, col_, att_, M_, flat = split_seam(co_, F_, col_, att_, M_, names_, seeds=cuff); set_mesh(body, co_, F_, col_, att_, flat); write_skin(body, ao, names_, M_); break
             else:
                 skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=finfo, skirt=None, arm_block=armblk); break

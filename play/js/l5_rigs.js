@@ -163,7 +163,8 @@
   }
   function buildGuitarist() {
     const J = skeleton(), hairC = toon('#dfe2e9'), jack = toon('#1f1f24'), jackD = toon('#0c0c0e'), tee = toon('#3a2a2c'), jean = toon('#2d3544'), skinHex = '#e7c6ad', boot = toon('#2f2a25'), metal = toon('#aab0ba');
-    const HL = hand(J, 'L', 1, skinHex, '#171518', true), HR = hand(J, 'R', -1, skinHex, '#171518', true); const rig = { id: 'guitarist', J, fingers: { L: HL.fingers, R: HR.fingers }, thumbs: { L: HL.thumb, R: HR.thumb }, props: {}, parts: {} };
+    /* palm-in hands like the sculpt (handV, no claws): the .glb's finger bones curl about Z; twistY turns the hand frame a quarter turn about the finger axis, so the palm keeps the orientation the pose tables were authored for */
+    const HL = handV(J, 'L', 1, skinHex, '#171518', false), HR = handV(J, 'R', -1, skinHex, '#171518', false); const rig = { id: 'guitarist', curlZ: true, twistY: true, J, fingers: { L: HL.fingers, R: HR.fingers }, thumbs: { L: HL.thumb, R: HR.thumb }, props: {}, parts: {} };
     rig.anchors = face(J, { skin: skinHex, eye: '#222', hair: '#cfd3dc', browTilt: -.1, lip: '#b07a70' });
     // torso: short spiked leather jacket over a torn tee
     put(J.hips, cyl(.15, .16, .15, 18), jean, { p: [0, .04, 0], s: [1, 1, .7] }); put(J.spine, cyl(.135, .148, .16, 18), tee, { p: [0, .06, 0], s: [1, 1, .7] }); put(J.chest, loft(TORSO), jack, { s: [1, 1, .74], name: 'jacketChest' });
@@ -199,13 +200,14 @@
   /* ---------- Black Pawn Set 1: the Vampire (1.75 m, 7.8 heads: taller and slimmer than the others) ----------
      Palm-in hands: at q = [0,0,0] the gloves hang with the palms facing the thighs, like the sculpt, and the fingers curl medially about Z (solve(): rig.curlZ). Finger index 0 = little finger (behind) .. 3 = index (in front),
      thumb in front; the .glb carries bones with the same names (fgL0_a / _b / _c, thumbL_a / _b), so the retarget is one to one. Long pointed claws. No prop. */
-  function handV(J, s, sd, skin, glove) {
+  function handV(J, s, sd, skin, glove, claws) {
+    claws = claws !== false;
     const h = J['hand' + s], F = [], gm = toon(glove); put(h, box(.034, .092, .082), gm, { p: [0, -.047, 0], name: 'palm' + s }); put(h, sph(.036, 10, 8), gm, { p: [0, 0, 0] });
     [[-.030, .046, .040], [-.010, .052, .044], [.010, .050, .043], [.030, .042, .036]].forEach((f, i) => {
       const fa = grp(h, 'fg' + s + i + '_a', 0, -.092, f[0]), fb = grp(fa, 'fg' + s + i + '_b', 0, -f[1], 0), fc = grp(fb, 'fg' + s + i + '_c', 0, -f[2], 0);
-      put(fa, cyl(.0115, .0105, f[1], 8), gm, { noInk: 1 }); put(fb, cyl(.0105, .0095, f[2], 8), gm, { noInk: 1 }); put(fc, cyl(.0095, .0075, .03, 8), gm, { noInk: 1 }); put(fc, cone(.0075, .042), toon('#07070a'), { p: [0, -.047, 0], r: [PI, 0, 0], noInk: 1, name: 'claw' }); F.push([fa, fb, fc]);
+      put(fa, cyl(.0115, .0105, f[1], 8), gm, { noInk: 1 }); put(fb, cyl(.0105, .0095, f[2], 8), gm, { noInk: 1 }); put(fc, cyl(.0095, .0075, .03, 8), gm, { noInk: 1 }); if (claws) put(fc, cone(.0075, .042), toon('#07070a'), { p: [0, -.047, 0], r: [PI, 0, 0], noInk: 1, name: 'claw' }); F.push([fa, fb, fc]);
     });
-    const ta = grp(h, 'thumb' + s + '_a', -sd * .012, -.022, .042), tb = grp(ta, 'thumb' + s + '_b', 0, -.044, 0); ta.rotation.set(-.35, 0, -sd * .1); put(ta, cyl(.0135, .0115, .044, 8), gm, { noInk: 1 }); put(tb, cyl(.0115, .009, .04, 8), gm, { noInk: 1 }); put(tb, cone(.0075, .036), toon('#07070a'), { p: [0, -.04, 0], r: [PI, 0, 0], noInk: 1, name: 'claw' });
+    const ta = grp(h, 'thumb' + s + '_a', -sd * .012, -.022, .042), tb = grp(ta, 'thumb' + s + '_b', 0, -.044, 0); ta.rotation.set(-.35, 0, -sd * .1); put(ta, cyl(.0135, .0115, .044, 8), gm, { noInk: 1 }); put(tb, cyl(.0115, .009, .04, 8), gm, { noInk: 1 }); if (claws) put(tb, cone(.0075, .036), toon('#07070a'), { p: [0, -.04, 0], r: [PI, 0, 0], noInk: 1, name: 'claw' });
     return { fingers: F, thumb: [ta, tb] };
   }
   function buildVampire() {
@@ -247,7 +249,7 @@
   }
 
   /* ---------- props: snapping, attaching and the guitar strap ---------- */
-  const _q = new T.Quaternion(), _q2 = new T.Quaternion(), _v = v3(0, 0, 0), _m = new T.Matrix4(), _m2 = new T.Matrix4();
+  const _vy = new T.Vector3(0, 1, 0), _q = new T.Quaternion(), _q2 = new T.Quaternion(), _v = v3(0, 0, 0), _m = new T.Matrix4(), _m2 = new T.Matrix4();
   /* parent `prop.group` to `parent` so that its anchor sits at (pos, rotation) in the parent's frame; the group's own transform is overwritten, never accumulated */
   function snap(prop, anchor, parent, pos, rot) {
     parent.add(prop.group); const a = prop.anchors[anchor]; if (rot.isQuaternion) _q.copy(rot); else _q.setFromEuler(new T.Euler(rot[0], rot[1], rot[2]));
@@ -286,7 +288,7 @@
       if (h.follow) { const pr = rig.props[h.follow.prop], an = pr.anchors[h.follow.anchor]; pr.group.updateMatrixWorld(true); an.updateWorldMatrix(true, false); _tg.set(0, 0, 0); if (h.follow.off) _tg.set(h.follow.off[0], h.follow.off[1], h.follow.off[2]); _tg.applyMatrix4(an.matrixWorld).applyMatrix4(cinv); }
       else { const p = h.p || [sd * .22, -.5, .02]; _tg.set(p[0], p[1], p[2]); }
       const pl = h.pole || [sd * .7, -.45, -.25]; ik2(ua, fa, _tg, _t.set(pl[0], pl[1], pl[2]), D.upper, D.fore);
-      _q.copy(ua.quaternion).multiply(fa.quaternion).invert(); hd.quaternion.copy(_q).multiply(_q2.setFromEuler(E(h.q || [0, 0, 0])));
+      _q.copy(ua.quaternion).multiply(fa.quaternion).invert(); hd.quaternion.copy(_q).multiply(_q2.setFromEuler(E(h.q || [0, 0, 0]))); if (rig.twistY) hd.quaternion.multiply(_q2.setFromAxisAngle(_vy, sd * PI / 2));
       const c = P['curl' + s] == null ? .22 : P['curl' + s], tb = P['thumb' + s] == null ? .2 : P['thumb' + s];
       if (rig.curlZ) {   // palm-in hands (the Vampire): the fingers curl medially, about Z, toward the palm; the thumb tucks across the front of it
         rig.fingers[s].forEach((f, i) => { const k = c * (1 - i * .04), spread = (P['spread' + s] || 0) * (i - 1.5) * .12; f[0].rotation.set(0, 0, -sd * k * 1.25); f[0].rotation.x = spread; f[1].rotation.set(0, 0, -sd * k * 1.5); f[2].rotation.set(0, 0, -sd * k * 1.0); });

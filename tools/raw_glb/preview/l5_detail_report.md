@@ -63,14 +63,14 @@ Sheets: `l5_guitarist_detail_full.png`, `l5_guitarist_detail_mobile.png` (Workbe
 
 | | Full | Mobile |
 |---|---|---|
-| body (skinned) | 12,529 | 3,771 |
+| body (skinned, incl. both hands) | 13,469 | 4,072 |
 | hardware (spikes, studs, chains, zips) | 467 | 238 |
 | guitar | 796 | 584 |
 | cigarette | 28 | 28 |
 | shades (rims, lenses, bridge) | 130 | 130 |
-| **file total** | **13,950** | **4,751** |
+| **file total** | **14,890** | **5,052** |
 
-Both are inside the budget (about 17k Full, 5.5k Mobile). Bone names, anchors (`guitar_*`, `cigarette_*`, `strap_*`), `_SKIRT` / `_HAIR` and the height are unchanged. The guitar is smaller than the previous generated one (3,000), which paid for the jacket detail.
+Both are inside the budget (about 17k Full, 5.5k Mobile); the first Guitarist build (before the hands) was 13,950 / 4,751. Bone names, anchors (`guitar_*`, `cigarette_*`, `strap_*`), `_SKIRT` / `_HAIR` and the height are unchanged. The guitar is smaller than the previous generated one (3,000), which paid for the jacket detail.
 
 ## What changed
 
@@ -81,12 +81,14 @@ Both are inside the budget (about 17k Full, 5.5k Mobile). Bone names, anchors (`
 - **Hardware** (one mesh, materials `metal_silver` `#cfd6df` metallic 0.8 and `leather_dark`; flat shading): six cone spikes on each shoulder on Full (four on Mobile), studs down the outer upper arms (Full), two draped chains across the chest panels, a chest-pocket zipper strip, a cuff zipper band with a pull on each wrist, and a wallet chain on the right hip, all skinned to chest, arm or hip bones.
 - **Devil guitar, rebuilt from scratch** in the prop frame of `l5_rigs.js`: a 5 cm thick batwing body with jagged horns and a bevelled edge (Full), a fretted neck (19 frets Full, 9 Mobile), a pointed headstock with six tuning pegs, a nut, bridge and tailpiece, two knobs, six thin strings, and two larger glowing red pickups (`#ff1e2d`, emissive 2.2). Strap pins sit at the strap anchors.
 - **Strap.** The procedural strap in `play/js/l5_rigs.js` is now 2.6 cm wide instead of 5.6 cm (`w = .013` half-width), which is the "thin dark leather strap" the brief asks for; it still runs through the `strap_*` anchors.
-- **Skinning.** The Guitarist uses the same sleeve / coat split as the Violinist and the Vampire, so the arms no longer drag the jacket flank. Edge stretch (rest to pose, worst edge, edges over 3x): Full arms forward 4.1x (3), play pose 4.3x (4), deep step with arms overhead 5.6x (34); Mobile 2.5x (0), 4.0x (2), 7.6x (5).
+- **Skinning.** The Guitarist uses the same sleeve / coat split as the Violinist and the Vampire, so the arms no longer drag the jacket flank. Edge stretch (rest to pose, worst edge, edges over 3x), with the fingers curled in the poses that use them: Full arms forward 4.1x (3), play pose 4.3x (4), deep step with arms overhead 5.6x (34); Mobile 2.5x (0), 4.0x (2), 7.6x (5).
+- **Hands (added in a follow-up).** The sculpt's grey mitten (it is neutral pale grey, not skin-toned) is replaced by a skin-coloured palm and four separate fingers plus a thumb per hand, built by the Vampire's `hand_surgery` with the Guitarist's radii (finger 1.7 to 1.3 cm thick, thumb 2.2 to 1.5 cm; fingers about 4.5 cm longer than the mitten), no claws. Bones `fgL0_a..fgL3_c`, `thumbL_a`, `thumbL_b` and the R side (28 finger bones, 45 bones in all) are parented to `handL` / `handR`; each finger's rings weight only to its own bones, the palm to the hand bone. About 570 triangles per hand on Full (1,188 added in total) and 170 per hand on Mobile (348 added). In my curl tests the fingers stay distinct (pitch 1.9 cm) and nothing pokes through the palm: pose A (both arms forward, fingers fully curled) and pose C (one hand open and flat, the other curled) are in the last row of each sheet.
+- **Rig side.** The Guitarist's invisible proxy hand in `play/js/l5_rigs.js` now uses the palm-in `handV` layout (no claws) with `curlZ`, so the file's finger bones curl the way the Vampire's do; a new `twistY` flag turns the hand frame a quarter turn about the finger axis so the palm orientation in every existing pose is the one the pose tables were authored for. The Violinist is unchanged.
 
 ## Could not fix / not done
 
-- **Hands are unchanged.** The sculpt's mitten hands are still there, painted skin colour; no separated fingers and no finger bones were added, so the fretting-hand wrap and the picking-hand pose are not possible from this file. This is the one brief item I skipped.
-- **The play pose is my own arm angles**, not the game's, and the guitar is not attached in the render (the game places it through the anchors), so I did not check that the fretting hand wraps the neck.
+- **Hands.** The fingers are plain straight tubes (no knuckle shaping, the palm is the sculpt's fist-like blob), and the thumb is a single short tube that is hard to see from the front. On Mobile each hand has only about 170 triangles. The in-engine retarget runs without errors in `l5_glb_preview.html`, but I did not check the fretting hand wrapping the neck in the game; the play-pose fingers use my own curl values.
+- **The play pose is my own arm angles** and curl values, not the game's, and the guitar is not attached in the render (the game places it through the anchors), so I did not check that the fretting hand wraps the neck.
 - **Face crispness is still weak.** Vertex colours on about 1,000 triangles: the brow, the stubble and the lip line are soft smudges, the skin reads orange in Workbench light. No 1024 face texture or relief meshes.
 - **Knee rips** still look warm orange-brown from a distance because the skin patch colour is a warm tone; I did not find a cooler value that still reads as skin.
 - **Chains and zippers are small and thin** (a few mm of silver); on Mobile they nearly disappear. The spikes are small cones, not the large studs on the sheet; the torn tee graphic is barely visible under the open jacket.
