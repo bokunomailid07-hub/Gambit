@@ -48,7 +48,7 @@
 
 
   /* ---------- the White Queen: a calm man who tears himself into the Werewolf (two rigs in one actor; effects live in world space through a holder that cancels the actor's transform) ---------- */
-  const _wp = new T.Vector3(), _nk = new T.Vector3(), _hd = new T.Vector3(), _dh = new T.Vector3(), _hp = new T.Vector3(), _up = new T.Vector3(), _dd = new T.Vector3(), _cb = new T.Vector3(), _tv = new T.Vector3();
+  const _root = { position: new T.Vector3() }, _wp = new T.Vector3(), _nk = new T.Vector3(), _hd = new T.Vector3(), _dh = new T.Vector3(), _hp = new T.Vector3(), _up = new T.Vector3(), _dd = new T.Vector3(), _cb = new T.Vector3(), _tv = new T.Vector3();
   function buildQueen(type, team) {
     const hum = L5.buildSync('white_queen_human', tier()), wol = L5.buildSync('white_queen_werewolf', tier()), g = new T.Group(), low = tier() === 'mobile', vh = new T.Group(), wh = new T.Group();
     wol.J.root.visible = false; wh.matrixAutoUpdate = false; g.add(hum.J.root, wol.J.root, vh, wh);
@@ -59,9 +59,9 @@
       update(a, dt) {
         const L = ch.l5; if (L.busy) return; L.t += dt;
         if (!L.wfx) { L.wfx = W5.makeFx(wh); W5.fxOff(L.wfx); }
-        a.group.updateWorldMatrix(true, false); wh.matrix.copy(a.group.matrixWorld).invert(); wh.matrixWorldNeedsUpdate = true;   // the effects are authored in world space
-        if (a.speed > .12) { W5.manWalk(hum, a.gait / (6.2 * W5.MAN_WALK_V)); W5.fxAura(L.wfx, a.group, L.t, .3); }
-        else { W5.manIdle(hum, L.t); W5.fxAura(L.wfx, a.group, L.t, .45); }
+        g.updateWorldMatrix(true, false); wh.matrix.copy(g.matrixWorld).invert(); wh.matrixWorldNeedsUpdate = true; _root.position.setFromMatrixPosition(g.matrixWorld);   // the effects are authored in world space
+        if (a.speed > .12) { W5.manWalk(hum, a.gait / (6.2 * W5.MAN_WALK_V)); W5.fxAura(L.wfx, _root, L.t, .3); }
+        else { W5.manIdle(hum, L.t); W5.fxAura(L.wfx, _root, L.t, .45); }
         if (L5.update) L5.update(hum, dt);
       }
     };
@@ -141,7 +141,7 @@
     face(A, V.pos); face(V, A.pos);
     const stand = adj(A, V.pos, W5.VICT.z + .1); await go(A, stand, .9 + .1 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos); L.busy = true;
     const fx = L.wfx || (L.wfx = W5.makeFx(wh)); W5.fxOff(fx);
-    const sync = () => { A.group.updateWorldMatrix(true, false); wh.matrix.copy(A.group.matrixWorld).invert(); wh.matrixWorldNeedsUpdate = true; };
+    const gq = A.ch.group, sync = () => { gq.updateWorldMatrix(true, false); wh.matrix.copy(gq.matrixWorld).invert(); wh.matrixWorldNeedsUpdate = true; };
     const proxy = L5.build('violinist'); proxy.J.root.traverse(o => { if (o.isMesh) o.visible = false; }); proxy.J.root.scale.setScalar(vs); A.group.add(proxy.J.root);   // an invisible stand-in for the victim (as the Vampire's): the kill drives it, the real piece copies it
     const vroot = V.ch.group, gore = GORE.makeFx(X.scene, low), cut = GORE.cutVictim(vroot), sn = Math.sin(A.yaw || 0), cs = Math.cos(A.yaw || 0), sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
     let howled = false, shirted = false, tPrev = 0, hBite = false, hRip = false, hThud = false, pHead = null, released = false, acc = { n: 0, w: 0 };
