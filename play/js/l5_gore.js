@@ -8,10 +8,10 @@
   'use strict';
   const VG = (window.VG = window.VG || {}), T = window.THREE, PI = Math.PI;
   const BLUE = '#1e90ff', GLOW = '#0a3d8f', SKIN = '#cfa688';
-  const _o = new T.Object3D(), _v = new T.Vector3();
+  const _o = new T.Object3D(), _v = new T.Vector3(), _q = new T.Quaternion(), _z = new T.Vector3(0, 0, 1);
   const rnd = (() => { let s = 7; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; })();
 
-  function bloodMat(extra) { return new T.MeshStandardMaterial(Object.assign({ color: BLUE, emissive: GLOW, emissiveIntensity: .45, roughness: .15, metalness: .3, transparent: true, opacity: .95 }, extra || {})); }
+  function bloodMat(extra) { return new T.MeshPhysicalMaterial(Object.assign({ color: BLUE, emissive: GLOW, emissiveIntensity: .5, roughness: .12, metalness: .25, clearcoat: 1, clearcoatRoughness: .05, specularColor: new T.Color('#7ce0ff'), transparent: true, opacity: .95 }, extra || {})); }
 
   function makeFx(parent, low) {
     const N = low ? 70 : 160, geo = new T.SphereGeometry(.026, 8, 6), mat = bloodMat();
@@ -58,7 +58,10 @@
       for (let i = 0; i < N; i++) {
         if (age[i] >= life[i]) continue; any = true; age[i] += dt; const j = i * 3; V[j + 1] -= 9.8 * dt; P[j] += V[j] * dt; P[j + 1] += V[j + 1] * dt; P[j + 2] += V[j + 2] * dt;
         if (P[j + 1] <= .02) { P[j + 1] = .02; V[j] = V[j + 1] = V[j + 2] = 0; age[i] = Math.max(age[i], life[i] - .35); }   // lands, lingers as a bead
-        const fadeK = Math.min(1, (life[i] - age[i]) / .35) * fx.alpha; _o.position.set(P[j], P[j + 1], P[j + 2]); _o.scale.setScalar(sz[i] * fadeK * (V[j + 1] === 0 ? 1.3 : 1)); _o.updateMatrix(); drops.setMatrixAt(i, _o.matrix);
+        const fadeK = Math.min(1, (life[i] - age[i]) / .35) * fx.alpha, sp = Math.sqrt(V[j] * V[j] + V[j + 1] * V[j + 1] + V[j + 2] * V[j + 2]); _o.position.set(P[j], P[j + 1], P[j + 2]);
+        if (sp > .05) { _v.set(V[j] / sp, V[j + 1] / sp, V[j + 2] / sp); _q.setFromUnitVectors(_z, _v); _o.quaternion.copy(_q); const k = sz[i] * fadeK; _o.scale.set(k * .8, k * .8, k * (1 + Math.min(5.5, sp * 1.15))); }   // a streak: stretched along its velocity
+        else { _o.quaternion.identity(); const k = sz[i] * fadeK * 1.5; _o.scale.set(k, k * .22, k); }   // landed: a flat glossy splat
+        _o.updateMatrix(); drops.setMatrixAt(i, _o.matrix);
       }
       if (any || fx._flush) { drops.instanceMatrix.needsUpdate = true; fx._flush = any; }
       pools.forEach(p => { if (!p.on) return; p.t += dt; const u = Math.min(1, p.t / 1.6); p.r = p.r1 * (1 - Math.pow(1 - u, 3)); p.m.scale.setScalar(Math.max(.001, p.r)); p.m.material.opacity = .92 * fx.alpha; });

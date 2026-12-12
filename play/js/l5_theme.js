@@ -167,8 +167,8 @@
         const bite = info.anchors.head_bite; _cb.set(bite[0], bite[1], bite[2]);
         if (info.headOff && !pHead) { pHead = gore.head(_hd.clone(), vs); pHead.follow = p => { p.copy(_cb); p.y -= .02; }; }
         if (pHead && !released && t >= K.back[0]) { released = true; gore.release(pHead, _tv.set(sn * .9, 1.1, cs * .9).clone()); }
-        if (info.headOff && !hBite) { hBite = true; hs(65); shake(.55); lens(A, V, .75, .5, .8); }
-        if (info.handsOff && !hRip) { hRip = true; hs(70); shake(.65); lens(A, V, .9, .6, 1);
+        if (info.headOff && !hBite) { hBite = true; S.hs = .08; shake(.55); lens(A, V, .75, .5, .8); }
+        if (info.handsOff && !hRip) { hRip = true; S.hs = .08; shake(.65); lens(A, V, .9, .6, 1);
           ['L', 'R'].forEach(sd => { proxy.J['hand' + sd].getWorldPosition(_hp); _tv.copy(_hp).sub(_wp).setY(0); if (_tv.lengthSq() < 1e-4) _tv.set(sd === 'L' ? 1 : -1, 0, 0); _tv.normalize().multiplyScalar(2.1).setY(2.5); gore.hand(_hp.clone(), _tv.clone(), vs); }); }
         if (info.headOff && t < K.biteT + 1.5) emit('n', 95 * (1 - Math.min(1, (t - K.biteT) / 1.5)), _nk, _dd.set(sn * .35, .9, cs * .35), 2.6, dt);
         if (info.handsOff && t < K.ripT + 1.1) ['L', 'R'].forEach((sd, i) => { proxy.J['hand' + sd].getWorldPosition(_hp); _tv.copy(_hp).sub(_wp).setY(0).normalize(); emit('w' + i, 70 * (1 - Math.min(1, (t - K.ripT) / 1.1)), _hp, _dd.set(_tv.x, .45, _tv.z), 2.2, dt); });
@@ -180,11 +180,11 @@
       // 4. the beast walks to the square and turns back into the man
       face(A, B); const p0 = A.pos.clone();
       await tween(.9, (p, raw) => { A.pos.x = lerp(p0.x, B.x, p); A.pos.z = lerp(p0.z, B.z, p); sync(); W5.beastWalk(Wf, raw * .9); if (L5.update) L5.update(Wf, .016); }, ease.io);
-      H.J.root.scale.setScalar(1); H.J.root.visible = true;
-      await tween(.8, (p, raw) => { sync(); W5.manIdle(H, 0); W5.fade(H, sm(raw)); W5.fade(Wf, 1 - sm(raw)); }, ease.lin);
+      H.J.root.visible = true; let rt = 0;
+      await tween(.45, (p, raw) => { sync(); rt = raw * .45; const k = sm(raw); H.J.root.scale.setScalar(.88 + .12 * k); Wf.J.root.scale.setScalar(1 - .2 * k); W5.manIdle(H, 0); W5.fade(H, k); W5.fade(Wf, 1 - k); _root.position.copy(A.pos); W5.fxAura(fx, _root, rt * 6, Math.sin(Math.PI * raw)); }, ease.lin);   // the beast shrinks and cools into a swirl of silver mist as the man emerges
     } finally {
       if (V.ch.l5) V.ch.l5.busy = false; cut.restore(); gore.dispose(); A.group.remove(proxy.J.root); vroot.rotation.set(0, 0, 0); V.zx = 0; V.group.visible = false; V.dead = true;
-      H.J.root.scale.setScalar(1); H.J.root.visible = true; W5.fade(H, 1); Wf.J.root.visible = false; W5.fade(Wf, 1); W5.fxOff(fx); W5.manIdle(H, 0); L.busy = false;
+      H.J.root.scale.setScalar(1); Wf.J.root.scale.setScalar(1); H.J.root.visible = true; W5.fade(H, 1); Wf.J.root.visible = false; W5.fade(Wf, 1); W5.fxOff(fx); W5.manIdle(H, 0); L.busy = false;
     }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.15);
   }
