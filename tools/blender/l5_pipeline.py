@@ -790,6 +790,21 @@ def ww_anchors(body, ao, info, J):
     return ex
 
 
+WW_SCALE = .85                                                                                    # the sculpt is built at 2.30 m; the files are WW_SCALE of that (1.955 m), feet at y = 0 (l5_rigs.js WW_K / l5_werewolf.js WS must match)
+
+
+def ww_rescale(ao, parts, ws):
+    """uniform scale about the origin (the feet) of the FINISHED rig, so every measured constant above stays in the 2.30 m frame: bones, skinned meshes (vertices) and the bone-parented empties (re-placed in world space)"""
+    emp = [(e, e.matrix_world.translation.copy()) for e in parts if e.type == 'EMPTY']; sel_only(ao); bpy.ops.object.mode_set(mode='EDIT')
+    for b in ao.data.edit_bones: b.head = b.head * ws; b.tail = b.tail * ws
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for o in parts:
+        if o.type == 'MESH': o.data.transform(Matrix.Scale(ws, 4)); o.data.update()
+    bpy.context.view_layer.update()
+    for e, p_ in emp: e.matrix_world = Matrix.Translation(p_ * ws)
+    bpy.context.view_layer.update(); log('rescaled by', ws, '->', round(max((o.matrix_world @ v.co).z for o in parts if o.type == 'MESH' and o.name.startswith('white_queen') for v in o.data.vertices), 3), 'm')
+
+
 def run_ww(sizes=('full', 'mobile')):
     who = 'white_queen_werewolf'; cfg = CFG[who]
     for o in list(objs()): objs().remove(o, do_unlink=True)
@@ -802,6 +817,7 @@ def run_ww(sizes=('full', 'mobile')):
         co_, F_, col_, att_ = mesh_arrays(body); co_, F_, col_, att_, M, flat = split_seam(co_, F_, col_, att_, M, names, z0=1.50, h=.10); set_mesh(body, co_, F_, col_, att_, flat); write_skin(body, ao, names, M)   # the hands rest against the thighs and the arms against the ribs: cut the arm class from the body class
         exp = [ao, body] + ww_eyes(body, ao) + ww_anchors(body, ao, info, J)
         if cfg.get('tex') and TEXON: cut_wqw_views(); bake_tex(who, q, body, 2048 if q == 'full' else 1024)
+        ww_rescale(ao, exp, WW_SCALE)
         export(exp, os.path.join(OUT, who + '_' + q + TEXSUF + '.glb'), tex=bool(cfg.get('tex') and TEXON)); res[q] = n
         for e in exp: objs().remove(e, do_unlink=True)
     return res
@@ -1483,7 +1499,7 @@ TEX = {'violinist': dict(views=dict(front='violinist_front.png', side='violinist
         dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=1.5, zone=zone_new_front, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981), noforce=True),
         dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=3.2, force=.8, zone=zone_gface, noforce=True, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981)),
         dict(file='guitarist_nb.png', kind='back', cols=(0, 1), y0=67, y1=1116, xc=434.5, gain=1.5, zone=zone_new_back),
-        dict(file='guitarist_ns.png', kind='side', cols=(0, 1), y0=69, y1=1115, xc=404.0, yc=-.105, gain=1.5, zone=zone_new_side, mir=.6, lm=dict(color='red', rows=(120, 200), cols=(380, 440), x=.0319, z=1.4981))]), 'white_queen_werewolf': dict(views=dict(front='wqw_front.png', side='wqw_side.png', back='wqw_back.png'), side_front='left', head=.50, share=.38, layers=[dict(file='wqw_front.png', kind='front', lm=dict(px=(274.5, 84.0, 45.0), x=.108, z=2.0)), dict(file='wqw_back.png', kind='back'), dict(file='wqw_side.png', kind='side', gain=.45)]), 'white_queen_human': dict(views=dict(front='wqh_front.png', side='wqh_side.png', back='wqh_back.png'), side_front='left', head=.24, share=.38, beard=(1.502, 1.590, .082, (.80, .79, .78), .7, (1.545, .005)), layers=[dict(file='wqh_front.png', kind='front', lm=dict(px=(281.1, 76.3, 24.2), x=.037, z=1.627)), dict(file='wqh_back.png', kind='back'), dict(file='wqh_side.png', kind='side')]), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10), keep=(1.452, 1.705, .086, .12))}
+        dict(file='guitarist_ns.png', kind='side', cols=(0, 1), y0=69, y1=1115, xc=404.0, yc=-.105, gain=1.5, zone=zone_new_side, mir=.6, lm=dict(color='red', rows=(120, 200), cols=(380, 440), x=.0319, z=1.4981))]), 'white_queen_werewolf': dict(views=dict(front='wqw_front.png', side='wqw_side.png', back='wqw_back.png'), side_front='left', head=.50, share=.38, fur=dict(mix=.8, contrast=1.10), layers=[dict(file='wqw_front.png', kind='front', lm=dict(px=(274.5, 84.0, 45.0), x=.108, z=2.0)), dict(file='wqw_back.png', kind='back'), dict(file='wqw_side.png', kind='side', gain=.45)]), 'white_queen_human': dict(views=dict(front='wqh_front.png', side='wqh_side.png', back='wqh_back.png'), side_front='left', head=.24, share=.38, beard=(1.502, 1.590, .082, (.80, .79, .78), .7, (1.545, .005)), layers=[dict(file='wqh_front.png', kind='front', lm=dict(px=(281.1, 76.3, 24.2), x=.037, z=1.627)), dict(file='wqh_back.png', kind='back'), dict(file='wqh_side.png', kind='side')]), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10), keep=(1.452, 1.705, .086, .12))}
 
 
 def _dil(a, k):   # grey dilation / erosion by 3x3 rolls (k = +1 max, -1 min)
@@ -1606,6 +1622,24 @@ def clean_mouth(P, N, out, sb):
     return out.astype(np.float32)
 
 
+def srgb(h): return np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+
+
+def fur_tone(P, N, out, fc):
+    """layered silver fur from the blotchy projection (all colours sRGB, texel-wise): the cream / beige and pink-grey patches of the drawing are re-toned along luminance from cool slate (#7c8594, the crevices) to frost silver (#eef3fa);
+    scars and the amber / gum hues (saturated) and the dark features (eyes, claws, mouth shadow) keep their own colour. Down-facing surfaces (under the mane, the ribcage, the belly) take slate ambient occlusion, up-facing upper back and
+    mane ridges lift toward frost, a little contrast; the mouth interior goes to a dark wet red-brown."""
+    slate, frost = srgb(fc.get('slate', '#7c8594')), srgb(fc.get('frost', '#eef3fa')); lum = out @ np.array([.30, .59, .11]); sat = out.max(1) - out.min(1)
+    t = smooth_step((lum - .42) / .45); cool = slate[None, :] * (1 - t)[:, None] + frost[None, :] * t[:, None]
+    k = fc.get('mix', .8) * (1 - np.clip((sat - .14) / .20, 0, 1)) * (1 - np.clip((.20 - lum) / .12, 0, 1)); out = out * (1 - k)[:, None] + cool * k[:, None]
+    up = N[:, 2]; z = P[:, 2]; occ = np.clip(-up * 1.2, 0, 1) * .42 + smooth_step((P[:, 1] - .05) / .25) * .0
+    mane = smooth_step((z - 1.40) / .10) * smooth_step((1.95 - z) / .10) * np.clip(-N[:, 1] * .8 - up * .3, 0, 1) * .30                       # under the mane / the chest-neck crease
+    hi = smooth_step((up - .25) / .5) * smooth_step((z - 1.30) / .30) * .42
+    out = out * (1 - (occ + mane))[:, None] + slate[None, :] * .78 * (occ + mane)[:, None]; out = out * (1 - hi)[:, None] + frost[None, :] * hi[:, None]; out = np.clip((out - .5) * fc.get('contrast', 1.10) + .5, 0, 1)
+    mc = np.array(fc.get('mouth', (0, -.31, 1.95))); d = np.linalg.norm(P - mc[None, :], axis=1); mz = smooth_step((.085 - d) / .03); out = out * (1 - .62 * mz)[:, None] + srgb('#3a1a20')[None, :] * (.62 * mz)[:, None]
+    log('fur tone: texels', len(P), 'mean lum', round(float(lum.mean()), 3), '->', round(float((out @ np.array([.30, .59, .11])).mean()), 3)); return out
+
+
 def bake_tex(who, q, body, S, extra_warp=None):
     """Project the sheet views onto the unwrapped body (front / side / back, weighted by how squarely a texel faces each camera, occlusion-tested with a BVH), blend over the vertex-colour rasterisation (what no view sees keeps its painted colour),
     pad the islands, and attach the result to the body as a plain Principled BSDF image material. Returns the image."""
@@ -1658,6 +1692,7 @@ def bake_tex(who, q, body, S, extra_warp=None):
         bz0, bz1, xm_, rgb_, k_, ml = cfg['beard']; fz = np.clip((-N[:, 1] - .05) / .3, 0, 1); zone = smooth_step((P[:, 2] - bz0) / .02) * smooth_step((bz1 - P[:, 2]) / .03) * smooth_step((xm_ - np.abs(P[:, 0])) / .012) * fz
         lum_ = np.clip(out.mean(1, keepdims=True), .25, .8); out = out * (1 - k_ * zone)[:, None] + np.array(rgb_)[None, :] * (.86 + .3 * (lum_ - .25)) * (k_ * zone)[:, None]
         lz_, lh_ = ml; line = smooth_step(1 - np.abs(P[:, 2] - lz_) / lh_) * smooth_step((.024 - np.abs(P[:, 0])) / .006) * fz; out = out * (1 - .75 * line)[:, None] + np.array([.40, .26, .24])[None, :] * (.75 * line)[:, None]
+    if cfg.get('fur'): out = fur_tone(P, N, out, cfg['fur'])
     # lighten the sheet's drawn shadows a little (the game applies its own toon shading)
     if cfg.get('stubble'):
         out = clean_mouth(P, N, out, cfg['stubble'])

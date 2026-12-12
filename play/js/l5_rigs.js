@@ -352,7 +352,7 @@
       const map = o.material && o.material.map;   // a baked colour texture (projected from the turnaround sheet) replaces the vertex colours; files without one keep working
       if (o.geometry.attributes.color || (map && o.geometry.attributes.uv)) { const sw = o.isSkinnedMesh && o.geometry.attributes._skirt; o.material = sw ? (map ? swayMaterial(U, map) : sway) : (map ? new T.MeshToonMaterial({ map, gradientMap: RAMP, side: T.DoubleSide }) : plain); if (sw) body = o; }
       else if (o.material && o.material.emissive) o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity, 1.4); });
-    if (body) body.add(inkSkinned(body));
+    if (body && !rig.noInk) body.add(inkSkinned(body));   // (the werewolf has no outline hull: where its sleeve / coat seam opens, the hull showed through as black cracks)
     const rq = new T.Quaternion().copy(J.root.getWorldQuaternion(new T.Quaternion())).invert(), restW = {}, parW = {};
     Object.keys(bones).forEach(n => { restW[n] = bones[n].getWorldQuaternion(new T.Quaternion()).premultiply(rq); parW[n] = bones[n].parent.getWorldQuaternion(new T.Quaternion()).premultiply(rq); });
     /* props: the proxy prop keeps its group; its anchors take the position / rotation of the file's empties (measured on the sculpt by the pipeline), expressed in the prop mesh's frame */
@@ -413,7 +413,7 @@
      the beast's own dimensions (DIM override: long arms, wide shoulders, a high hip), plus the extra joints the file carries and that solve() does not touch: jaw, tail_a..d, earL/R_a/b. The file's lean, its Z-shaped legs
      and its forward-hanging arms are REST pose (the retarget is a delta from rest), so the proxy only has to rotate. The file's `hock` bones are not driven (they follow the shin rigidly).
      Anchors (file empties, same names on the proxy): head_bite, drool, mouth_dir, hand_grabL/R, rip_L/R. */
-  const WW_DIM = { hips: 1.02, spine: .22, chest: .23, neck: .27, head: .16, shW: .50, shY: .09, upper: .54, fore: .37, hipW: .24, hipY: -.02, thigh: .47, shin: .50, ankle: .07 };
+  const WW_K = .85, WW_DIM = Object.fromEntries(Object.entries({ hips: 1.02, spine: .22, chest: .23, neck: .27, head: .16, shW: .50, shY: .09, upper: .54, fore: .37, hipW: .24, hipY: -.02, thigh: .47, shin: .50, ankle: .07 }).map(([n, v]) => [n, v * WW_K]));   // the sculpt was first built at 2.30 m; the files are now WW_K = .85 of that (1.955 m) and so are the proxy's dimensions (the pose tables in l5_werewolf.js are authored at the old size and scaled by rig.pscale)
   function buildWhiteQueenHuman() {
     const K = 1.80 / 1.66, J = skeleton(K), D = J.root.userData.D, skin = '#e6c2a6', hairC = toon('#d8dbe0'), flan = toon('#a8312d'), tee = toon('#2e2c2a'), jean = toon('#3a5578'), boot = toon('#5a3a26'), sk = toon(skin);
     const H = hand(J, 'L', 1, skin, null, false), H2 = hand(J, 'R', -1, skin, null, false); const rig = { id: 'white_queen_human', height: 1.80, J, fingers: { L: H.fingers, R: H2.fingers }, thumbs: { L: H.thumb, R: H2.thumb }, props: {}, parts: {} };
@@ -438,7 +438,7 @@
   }
   function buildWerewolf() {
     const J = skeleton(0, WW_DIM), D = J.root.userData.D, fur = toon('#dfe4ec'), furD = toon('#9aa3b3'), dark = toon('#1b1b22'), gum = toon('#a8707a'), fang = toon('#f6f2e6');
-    const HL = handW(J, 'L', 1), HR = handW(J, 'R', -1); const rig = { id: 'white_queen_werewolf', height: 2.3, J, fingers: { L: HL.fingers, R: HR.fingers }, thumbs: { L: HL.thumb, R: HR.thumb }, props: {}, parts: {}, anchors: {} };
+    const HL = handW(J, 'L', 1), HR = handW(J, 'R', -1); const rig = { id: 'white_queen_werewolf', height: 2.3 * WW_K, pscale: WW_K, noInk: true, J, fingers: { L: HL.fingers, R: HR.fingers }, thumbs: { L: HL.thumb, R: HR.thumb }, props: {}, parts: {}, anchors: {} };
     // torso: a heavy barrel chest, narrow waist, big pelvis, a mane around the neck and shoulders
     put(J.hips, cyl(.22, .2, .22, 16), furD, { p: [0, .06, 0], s: [1.1, 1, .8] }); put(J.spine, cyl(.2, .24, .26, 16), fur, { p: [0, .08, 0], s: [1.1, 1, .8] }); put(J.chest, loft(TORSO), fur, { s: [2.5, 1.3, 1.9], p: [0, .05, 0], name: 'chestBarrel' });
     const mane = grp(J.chest, 'mane', 0, .2, 0); put(mane, new T.SphereGeometry(.36, 14, 10), fur, { s: [1.1, .6, 1], noInk: 1, name: 'maneBall' }); put(J.neck, cyl(.17, .21, .3, 12), fur, { p: [0, .06, 0], noInk: 1 });

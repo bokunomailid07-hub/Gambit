@@ -15,12 +15,14 @@ const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 const sc = new T.Scene(), cam = new T.PerspectiveCamera(26, 1, .1, 60);
 sc.add(new T.HemisphereLight('#fff6e8', '#6b5f55', .62)); const key = new T.DirectionalLight('#fff0d8', .85); key.position.set(3, 5, 4); sc.add(key); const rim = new T.DirectionalLight('#ffc890', .5); rim.position.set(-4, 3, -4); sc.add(rim);
 const floor = new T.Mesh(new T.CircleGeometry(3.6, 48), new T.MeshBasicMaterial({ color: '#b3aa97' })); floor.rotation.x = -Math.PI / 2; floor.position.y = -.002; sc.add(floor);
-const fx = W5.makeFx(sc); let human, wolf, victim; const VH = +Q.get('vh') || 0;
+const fx = W5.makeFx(sc); let human, wolf, victim, adjacent; const VH = +Q.get('vh') || 0;
 async function init() {
   const mk = async id => (MODE === 'glb' ? await L5.loadGLB(id, TIER, '../play/assets/l5/') : L5.build(id));
   human = await mk('white_queen_human'); wolf = await mk('white_queen_werewolf');
   [human, wolf].forEach(g => { if (!g.J.root.parent) sc.add(g.J.root); });
-  victim = L5.build('violinist'); sc.add(victim.J.root); if (VH) victim.J.root.scale.setScalar(VH / 1.66);
+  wolf.J.root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material && o.material.color) o.material.color.setScalar(.7); });   // the same tone-down the game applies to the fur (l5_theme.js): the silver blows out under bright light
+  victim = L5.build('violinist'); sc.add(victim.J.root); adjacent = L5.build('violinist'); sc.add(adjacent.J.root); adjacent.J.root.visible = false; if (VH) victim.J.root.scale.setScalar(VH / 1.66);
+  if (/noink=1/.test(location.search)) [human, wolf].forEach(g => g.J.root.traverse(o => { if (o.userData.ink) o.visible = false; }));   // ?noink=1: drop the inverted-hull outline (to tell a seam gap from the hull)
   window.L5W_RIGS = { human, wolf, victim };
 }
 function reset() { [human, wolf].forEach(g => { g.J.root.position.set(0, 0, 0); g.J.root.rotation.set(0, 0, 0); g.J.root.scale.setScalar(1); W5.fade(g, 1); }); victim.J.root.visible = false; W5.fxOff(fx); }
@@ -35,6 +37,7 @@ function apply(sp) {
   else if (sp.s === 'walk') { wolf.J.root.visible = true; wolf.J.root.position.z = W5.WALK_V * sp.t - 1.0; W5.beastWalk(wolf, sp.t); }
   else if (sp.s === 'kill') { wolf.J.root.visible = true; victim.J.root.visible = true; info = W5.kill(ctx, sp.t).info; }
   else if (sp.s === 'after') { wolf.J.root.visible = true; info = W5.after(ctx, sp.t).info; }
+  adjacent.J.root.visible = !!sp.adj; if (sp.adj) { adjacent.J.root.position.set(sp.adj[0], 0, sp.adj[1]); adjacent.J.root.rotation.y = Math.PI * 1.15; L5.solve(adjacent, {}); }   // a neighbouring piece one square (1.2 m) away, for scale and collision
   [human, wolf].forEach(g => { g.J.root.updateMatrixWorld(true); if (g.glb) L5.update(g, .016); }); return info;
 }
 function view(sp, x, y, w, h) {
@@ -57,7 +60,7 @@ function flicker(rigG, drive, N, dur) {
   return { maxStepRad: +maxR.toFixed(3), maxStepM: +maxP.toFixed(3), worst, popsOver075radScaled: pops, frames: N };
 }
 async function main() {
-  await init();
+  await init(); if (Q.get('wx')) W5.K.wx = +Q.get('wx'); if (Q.get('wzk')) W5.K.wzk = +Q.get('wzk');   // ?wx=-.4&wzk=1.4 : try another attack offset / angle
   if (Q.get('flicker') === '1') {
     const out = {}; human.J.root.visible = wolf.J.root.visible = true; victim.J.root.visible = true;
     out.beastIdle = flicker(wolf, t => { reset(); wolf.J.root.visible = true; W5.beastIdle(wolf, t); }, 1500, 6);
@@ -74,6 +77,8 @@ async function main() {
     return;
   }
   const SH = Q.get('sheet');
+  if (SH === 'compare') { const w = W / 3; [{ s: 'hidle', t: .8 }, { s: 'transform', t: 6.95 }, { s: 'kill', t: 3.0 }].forEach((sp, i) => view(Object.assign(sp, { adj: [i === 2 ? -1.2 : 1.2, i === 2 ? 1.2 : 0], az: 25, el: 8, d: 9.5, ty: 1.0, cx: i === 2 ? -.2 : .5, cz: i === 2 ? 1.0 : 0 }), i * w, 0, w, H)); window.L5W_READY = 1; return; }
+  if (SH === 'shoulder') { const w = W / 3, h = H / 2; [[2.1, 80], [3.0, 80], [3.0, 150], [4.35, 150], [4.35, 40], [5.9, 150]].forEach((f, i) => view({ s: 'kill', t: f[0], az: f[1], el: 12, d: 3.2, ty: 1.55, cz: .9 }, (i % 3) * w, H - (Math.floor(i / 3) + 1) * h, w, h)); window.L5W_READY = 1; return; }
   if (SH === 'kill') { const K = W5.K, F = [{ t: 1.2 }, { t: 2.1 }, { t: 2.7 }, { t: 3.7 }, { t: 4.35 }, { t: 6.4 }]; const w = W / 3, h = H / 2; F.forEach((f, i) => view({ s: 'kill', t: f.t, az: 62, el: 4, d: 6.5, ty: 1.25, cz: 1.0 }, (i % 3) * w, H - (Math.floor(i / 3) + 1) * h, w, h)); window.L5W_READY = 1; return; }
   if (SH === 'front') { const w = W / 3, h = H / 2; [{ s: 'idle', t: .9, az: 0, el: 4, d: 7, ty: 1.1 }, { s: 'idle', t: .9, az: 50, el: 4, d: 7, ty: 1.1 }, { s: 'idle', t: .9, az: 90, el: 4, d: 7, ty: 1.1 }, { s: 'idle', t: .9, az: 180, el: 4, d: 7, ty: 1.1 }, { s: 'idle', t: 1, az: 0, el: 2, d: 2.4, ty: 1.9 }, { s: 'hidle', t: .8, az: 30, el: 4, d: 6, ty: .9 }].forEach((sp, i) => view(sp, (i % 3) * w, H - (Math.floor(i / 3) + 1) * h, w, h)); window.L5W_READY = 1; return; }
   const cols = 4, rows = 3, w = W / cols, h = H / rows; SHEET.forEach((sp, i) => view(sp, (i % cols) * w, H - (Math.floor(i / cols) + 1) * h, w, h));
