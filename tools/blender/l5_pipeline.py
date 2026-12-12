@@ -93,7 +93,7 @@ def joint_table(k=1.0):
     return J
 
 
-def fit_arms(o, J):
+def fit_arms(o, J, fit_y=False):
     """the sculpts hold their arms away from the body (A-pose, the sleeves flare out), the game's skeleton hangs them straight down at |x| = .205, right through the hip and thigh. Bind weights against that
     skeleton would let the arm bones claim the jacket flank and the outer thigh. So the elbow and wrist joints are moved sideways (x only, the heights stay the rig's) onto the sculpt's own arm: the arm's
     outer surface at that height, minus the arm radius. The shoulder stays where the rig has it."""
@@ -101,7 +101,12 @@ def fit_arms(o, J):
     for s, sd in (('L', 1), ('R', -1)):
         for b, rad in (('fA', .05), ('hand', .042)):
             x0, y0, z0 = J[b + s]; m = (np.abs(co[:, 2] - z0) < .045) & (co[:, 0] * sd > .15)
-            if m.sum() > 20: x = float(np.clip(np.percentile(co[m][:, 0] * sd, 92) - rad, .20, .40)) * sd; J[b + s] = (x, y0, z0)
+            if m.sum() > 20:
+                x = float(np.clip(np.percentile(co[m][:, 0] * sd, 92) - rad, .20, .40)) * sd; y1 = y0
+                if fit_y:                                                                         # the King's arms hang forward of the rig's axis: the elbow / wrist also take the sculpt's own depth
+                    m2 = (np.abs(co[:, 2] - z0) < .06) & (np.abs(co[:, 0] * sd - abs(x)) < .09)
+                    if m2.sum() > 20: y1 = float(np.clip(np.median(co[m2][:, 1]), -.14, .04))
+                J[b + s] = (x, y1, z0)
     return J
 
 
@@ -234,7 +239,7 @@ def finger_joints(o, J, k=1.0, glove=None, ext=.03):
     return head, tip, par, info
 
 
-def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, tips=None, fing=None, skirt=None, skirt_leg=.30, skirt_keep2=.30, skirt_wid=.30, arm_block=None, arm_radius=None, fixed=None, write=True, foot_cap=False, bone_mask=None):
+def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, tips=None, fing=None, skirt=None, skirt_leg=.30, skirt_keep2=.30, skirt_wid=.30, arm_block=None, arm_radius=None, fixed=None, write=True, foot_cap=False, bone_mask=None, sc=1.0, arm_ramp=.06):
     """proximity weights: each vertex follows the bones whose segment is nearest (inverse-distance^3, 3 strongest bones, normalised) and the weights are smoothed over the mesh edges. Bone heat is not used:
     generator meshes are not manifold, so heat fails or leaves ungrouped vertices.
     arm_clamp: the arm bones (uA / fA / hand, and the finger bones) only influence vertices OUTSIDE the torso: the influence ramps in from |x| = .17 to .23 (the torso half width; at the shoulder the edge moves in to |x| = .12 so the
@@ -258,11 +263,11 @@ def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, 
     d = np.stack([seg_dist(co, *seg[b]) for b in names], 1)
     isarm = [bool(ARM_RE.match(b) or FING_RE.match(b)) for b in names]
     for i, b in enumerate(names):                                                           # limbs do not claim the central column of the torso / head
-        if isarm[i]: sd = side_of(b); d[:, i] += np.where((co[:, 0] * sd < .12) & (co[:, 2] > J['hips'][2] - .05), .25, 0)
+        if isarm[i]: sd = side_of(b); d[:, i] += np.where((co[:, 0] * sd < .12 * sc) & (co[:, 2] > J['hips'][2] - .05), .25, 0)
     W = 1 / (d + .02) ** 3
     ax, az = np.abs(co[:, 0]), co[:, 2]
     if arm_clamp:
-        xin = .17 - .05 * smooth_step((az - 1.25) / .08); f = smooth_step((ax - xin) / .06)
+        xin = (.17 - .05 * smooth_step((az - 1.25 * sc) / (.08 * sc))) * sc; f = smooth_step((ax - xin) / (arm_ramp * sc))      # sc: the character's scale against the 1.66 m rig (the King is 1.9 m)
         for i, b in enumerate(names):
             if isarm[i]: W[:, i] *= np.maximum(f, 1e-4)
     if leg_ramp:
@@ -271,8 +276,8 @@ def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, 
             if LEG_RE.match(b): W[:, i] *= np.maximum(f, 1e-4)
     if foot_cap:                                                                             # a foot bone never claims anything above the shin (a hand hanging beside the thigh would otherwise take foot weight once the arm bones are blocked)
         for i, b in enumerate(names):
-            if b.startswith('ft'): W[:, i] *= np.maximum(1 - smooth_step((az - .30) / .15), 1e-4)
-            if b.startswith('sh'): W[:, i] *= np.maximum(1 - smooth_step((az - .62) / .15), 1e-4)
+            if b.startswith('ft'): W[:, i] *= np.maximum(1 - smooth_step((az - .30 * sc) / (.15 * sc)), 1e-4)
+            if b.startswith('sh'): W[:, i] *= np.maximum(1 - smooth_step((az - .62 * sc) / (.15 * sc)), 1e-4)
     if arm_block is not None:
         for i, b in enumerate(names):
             if isarm[i]: W[:, i] *= np.maximum(1 - arm_block, 1e-4)
@@ -298,7 +303,7 @@ def skin(o, ao, J, arm_clamp=True, leg_ramp=None, torso_passes=10, parent=None, 
         # the middle (smooth over |x| < wid/2: left at x > 0), so the panel follows the pair, and the hem keeps `skirt_keep2` of the (already reduced) leg share. Pose-B edge stretch on the skirt: 10.8x -> 2.9x, none above 3x.
         Ls = [names.index(b) for b in names if LEG_RE.match(b) and side_of(b) > 0]; Rs = [names.index(b) for b in names if LEG_RE.match(b) and side_of(b) < 0]; kk = np.clip(skirt, 0, 1)
         lt = M[:, Ls + Rs].sum(1); c2 = (1 - skirt_keep2) * kk; M[:, Ls + Rs] *= (1 - c2)[:, None]; M[:, names.index('hips')] += lt * c2
-        lt = M[:, Ls + Rs].sum(1); lw = M[:, Ls].sum(1); rw = M[:, Rs].sum(1); sL = smooth_step(co[:, 0] / skirt_wid * .5 + .5)
+        lt = M[:, Ls + Rs].sum(1); lw = M[:, Ls].sum(1); rw = M[:, Rs].sum(1); sL = smooth_step(co[:, 0] / (skirt_wid * sc) * .5 + .5)
         tgt = (1 - kk) * (lw / np.maximum(lt, 1e-6)) + kk * sL
         Ls.sort(key=lambda i: ('th', 'sh', 'ft').index(names[i][:2])); Rs.sort(key=lambda i: ('th', 'sh', 'ft').index(names[i][:2]))                # th / sh / ft in the same order on both sides
         fk = smooth_step(kk / .15); ty = M[:, Ls] + M[:, Rs]; ty = np.stack([ty[:, 0] + fk * (ty[:, 1] + ty[:, 2]), ty[:, 1] * (1 - fk), ty[:, 2] * (1 - fk)], 1)   # the same split on both sides; a coat hem hangs from the thighs, so on the skirt the shin / foot share folds into the thigh
@@ -1760,6 +1765,10 @@ def vampire_warp(view, P, px, py, sc, sh):
 
 TEXWARP['vampire'] = vampire_warp
 # ------------------------------------------------------------------------------------------------ White King (Alucard-inspired gothic royal): silver coat, wide hat, bone half-mask, spiked pauldrons, electrified chain
+KING_SK = .12                                                                                 # the hem keeps this share of the leg weights (the Violinist and Vampire use .12): the King's coat is wide and a deep step stretched it harder
+KING_HEM = .50                                                                                # below this height (x scale) the coat follows the legs like the boots; above it the hem is skirt
+KING_CUFF = .052                                                                              # radius (x scale) round the forearm / hand that counts as sleeve and mitten in the seam split
+KING_RAMP = .10                                                                                # how far (x scale) outboard of the torso edge the arm bones fade in (the others use .06): a wider band spreads the armpit stretch
 KING_EYE = .107                                                                              # the sunglasses' centre line under the top of the hair (the hat is a separate prop, the crop has it painted out)
 TRIS_K = {'full': dict(body=11200, prop=0), 'mobile': dict(body=3500, prop=0)}
 
@@ -1881,6 +1890,14 @@ def king_anchors(body, ao, J, paths):
     return ex
 
 
+def king_glove(co, col, k):
+    """the King's fingerless black gloves (dark vertices outboard of the torso between the knee and the hip): the sculpt holds the fists in FRONT of the thigh (y -.14), off the rig's arm axis, so the distance rules would call them coat; this marks them (plus everything within 3 cm) so they follow the arm"""
+    pc = col[:, :3] ** (1 / 2.2); g = (pc.max(1) < .25) & (np.abs(co[:, 0]) > .20 * k) & (co[:, 2] > .50 * k) & (co[:, 2] < .98 * k); idx = np.nonzero(g)[0]; out = g.copy()
+    if len(idx) == 0: return out.astype(float)
+    for lo in range(0, len(co), 2000): out[lo:lo + 2000] |= np.linalg.norm(co[lo:lo + 2000, None, :] - co[None, idx, :], axis=2).min(1) < .03
+    return out.astype(float)
+
+
 def king_face(co, F, col, att, zc, mobile):
     """denser face patch with the bone-white half-mask PAINTED in vertex colours: the mask covers the nose bridge, lips and chin (dark nose cavity, a toothy grin with two longer fangs, a thin dark edge line), pale skin beside it. The lenses are separate decals; the hat is a separate prop."""
     zm = zc - .078; head = co[co[:, 2] > zc - .14]; ylim = float(head[:, 1].min()) + .040
@@ -1929,7 +1946,7 @@ def run(who, sizes=('full', 'mobile')):
     cfg = CFG[who]; k = BODY_H[who] / 1.66
     for o in list(objs()): objs().remove(o, do_unlink=True)
     body0 = import_raw(cfg['raw'], who + '_hi'); normalise(body0, BODY_H[who]); clean_character(who, body0)
-    J = fit_arms(body0, joint_table(k)); res = {}; log(who, 'elbow / wrist x', round(J['fAL'][0], 3), round(J['handL'][0], 3), round(J['fAR'][0], 3), round(J['handR'][0], 3))
+    J = fit_arms(body0, joint_table(k), fit_y=(who == 'white_king')); res = {}; log(who, 'elbow / wrist x', round(J['fAL'][0], 3), round(J['handL'][0], 3), round(J['fAR'][0], 3), round(J['handR'][0], 3))
     for q in sizes:
         t = cfg.get('tris', TRIS)[q]; tgt = t['body'] - t.get('pre', 0)
         for attempt in range(3):                                                                # the Vampire's hands and seam patches add triangles: re-decimate until the body lands on the budget
@@ -1972,12 +1989,15 @@ def run(who, sizes=('full', 'mobile')):
                 for s_ in 'LR':
                     hd = np.array(J['hand' + s_]); near = np.minimum(near, np.minimum(seg_dist(co_, np.array(J['fA' + s_]), hd), seg_dist(co_, hd, hd + (0, 0, -.10 if who in ('violinist', 'white_king') else -.24))))
                     legd = np.minimum(legd, np.minimum(seg_dist(co_, np.array(J['th' + s_]), np.array(J['sh' + s_])), seg_dist(co_, np.array(J['sh' + s_]), np.array(J['ft' + s_]))))
-                kz = k if who == 'white_king' else 1.0; armblk = smooth_step((.90 * kz - zz) / .04) * (near > .085)                              # below the cuffs only the hand and the sleeve's own end follow the arm bones: the coat flank beside a raised arm does not
-                skw = smooth_step((legd - .095) / .03) * smooth_step((.93 - zz) / .40) * smooth_step((zz - .22) / .08) if who == 'violinist' else (smooth_step((legd - .095) / .03) * smooth_step((DIM['hips'] * k - zz) / (.43 * k)) * smooth_step((zz - .22 * k) / .08) if who == 'white_king' else sk)      # the coat skirt = what stands off the legs (the trousers inside the coat are not skirt), so the hem follows the hips and both legs, not one leg
-                M_, names_ = skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=finfo if who == 'guitarist' else None, skirt=skw, skirt_leg=.12, skirt_keep2=.12, arm_block=armblk, arm_radius=.070, write=False, foot_cap=True, fixed=fixed)
+                kz = k if who == 'white_king' else 1.0; armblk = smooth_step((.90 * kz - zz) / .04) * (near > .085)
+                glv = king_glove(co_, col_, kz) if who == 'white_king' else None
+                if glv is not None: armblk = armblk * (1 - glv); log('white_king gloves', int(glv.sum()), 'vertices')                              # below the cuffs only the hand and the sleeve's own end follow the arm bones: the coat flank beside a raised arm does not
+                skw = smooth_step((legd - .095) / .03) * smooth_step((.93 - zz) / .40) * smooth_step((zz - .22) / .08) if who == 'violinist' else (smooth_step((legd - .095) / .03) * smooth_step((DIM['hips'] * k - zz) / (.43 * k)) * smooth_step((zz - KING_HEM * k) / .08) if who == 'white_king' else sk)      # the coat skirt = what stands off the legs (the trousers inside the coat are not skirt), so the hem follows the hips and both legs, not one leg
+                M_, names_ = skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=finfo if who == 'guitarist' else None, skirt=skw, skirt_leg=KING_SK if who == 'white_king' else .12, skirt_keep2=KING_SK if who == 'white_king' else .12, arm_block=armblk, arm_radius=.070 * kz, write=False, foot_cap=True, fixed=fixed, sc=kz, arm_ramp=KING_RAMP if who == 'white_king' else .06)
                 cuff = np.zeros(len(co_), bool)
                 for s_, sd_ in (('L', 1), ('R', -1)):
-                    e_, w_ = np.array(J['fA' + s_]), np.array(J['hand' + s_]); a_ = e_ + .7 * (w_ - e_); b_ = w_ + np.array([0, 0, -.13 if who in ('violinist', 'white_king') else -.26]); cuff |= (seg_dist(co_, a_, b_) < .052) & (co_[:, 0] * sd_ > .19)          # the cuff AND the whole mitten (it hangs beside the coat skirt and must leave with the arm)
+                    e_, w_ = np.array(J['fA' + s_]), np.array(J['hand' + s_]); a_ = e_ + .7 * (w_ - e_); b_ = w_ + np.array([0, 0, -.13 if who in ('violinist', 'white_king') else -.26]); cuff |= (seg_dist(co_, a_, b_) < (KING_CUFF if who == 'white_king' else .052) * kz) & (co_[:, 0] * sd_ > .19 * kz)
+                    if glv is not None: cuff |= (glv > .5) & (co_[:, 0] * sd_ > .19 * kz)          # the cuff AND the whole mitten (it hangs beside the coat skirt and must leave with the arm)
                 co_, F_, col_, att_, M_, flat = split_seam(co_, F_, col_, att_, M_, names_, seeds=cuff); set_mesh(body, co_, F_, col_, att_, flat); write_skin(body, ao, names_, M_); break
             else:
                 skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=finfo, skirt=None, arm_block=armblk); break
