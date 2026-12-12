@@ -180,8 +180,8 @@
       // 4. the beast walks to the square and turns back into the man
       face(A, B); const p0 = A.pos.clone();
       await tween(.9, (p, raw) => { A.pos.x = lerp(p0.x, B.x, p); A.pos.z = lerp(p0.z, B.z, p); sync(); W5.beastWalk(Wf, raw * .9); if (L5.update) L5.update(Wf, .016); }, ease.io);
-      H.J.root.visible = true; let rt = 0;
-      await tween(.45, (p, raw) => { sync(); rt = raw * .45; const k = sm(raw); H.J.root.scale.setScalar(.88 + .12 * k); Wf.J.root.scale.setScalar(1 - .2 * k); W5.manIdle(H, 0); W5.fade(H, k); W5.fade(Wf, 1 - k); _root.position.copy(A.pos); W5.fxAura(fx, _root, rt * 6, Math.sin(Math.PI * raw)); }, ease.lin);   // the beast shrinks and cools into a swirl of silver mist as the man emerges
+      H.J.root.visible = true;
+      await tween(W5.REVERT_T, (p, raw) => { sync(); W5.revert({ wolf: Wf, human: H, fx }, raw * W5.REVERT_T); if (L5.update) L5.update(H, .016); }, ease.lin);   // the beast shrinks and cools into a swirl of mist as the man emerges (the module's own dissolve)
     } finally {
       if (V.ch.l5) V.ch.l5.busy = false; cut.restore(); gore.dispose(); A.group.remove(proxy.J.root); vroot.rotation.set(0, 0, 0); V.zx = 0; V.group.visible = false; V.dead = true;
       H.J.root.scale.setScalar(1); Wf.J.root.scale.setScalar(1); H.J.root.visible = true; W5.fade(H, 1); Wf.J.root.visible = false; W5.fade(Wf, 1); W5.fxOff(fx); W5.manIdle(H, 0); L.busy = false;
