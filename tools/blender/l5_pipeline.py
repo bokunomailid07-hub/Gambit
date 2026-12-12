@@ -14,7 +14,7 @@ from mathutils import Vector, Matrix
 ROOT = os.path.abspath(os.path.join(os.path.dirname(globals().get('__file__', 'C:/Users/bokun/Documents/Gambit/tools/blender/l5_pipeline.py')), '..', '..'))
 RAW = os.path.join(ROOT, 'tools', 'raw_glb', 'level5_raw'); CROPS = os.path.join(ROOT, 'tools', 'raw_glb', 'inputs', 'level5', 'crops'); OUT = os.path.join(ROOT, 'play', 'assets', 'l5')
 DIM = dict(hips=.93, spine=.08, chest=.22, neck=.16, head=.07, shW=.205, shY=.11, upper=.29, fore=.27, hipW=.09, hipY=-.035, thigh=.42, shin=.40, ankle=.075)
-BODY_H = {'violinist': 1.66, 'guitarist': 1.66, 'vampire': 1.75, 'white_queen_human': 1.80, 'white_queen_werewolf': 2.30}                      # total height incl. hair; the rig stands 1.63 m before hair
+BODY_H = {'violinist': 1.66, 'guitarist': 1.66, 'vampire': 1.75, 'white_queen_human': 1.80, 'white_queen_werewolf': 2.30, 'white_king': 1.90}                      # total height incl. hair; the rig stands 1.63 m before hair
 TRIS = {'full': dict(body=14000, prop=3000), 'mobile': dict(body=4500, prop=1000)}
 TRIS_V = {'full': dict(body=15300, prop=0, pre=2900), 'mobile': dict(body=5400, prop=0, pre=900)}      # `pre`: what the hands, the face patch and the seam patches add after decimation, so the first attempt starts near the target      # the Vampire carries no prop: the whole budget goes to the body (decals and fangs add a few hundred)
 
@@ -537,6 +537,7 @@ def add_masks(o, who, col, hipz=None):
        _HAIR   silver hair: 0 at the roots, rising to 1 at the tips (and 1 over the whole bun), so the sway grows toward the ends"""
     co = np.array([v.co for v in o.data.vertices]); z = co[:, 2]; hi = co.max(0); col = col ** (1 / 2.2)                       # masks read the colour in the perceptual space the thresholds were tuned in
     if who == 'violinist': sk = smooth_step((.93 - z) / .40) * (z > .50)
+    elif who == 'white_king': kk = hipz / DIM['hips']; sk = smooth_step((hipz - z) / (hipz - .25 * kk)) * (z < hipz) * (col.mean(1) > .28) * ~((np.abs(co[:, 0]) > .22 * kk) & (z > .62 * kk))      # the silver coat from the hip line down (0 at the hip, 1 at the hem); not the black trousers / boots inside, not the sleeves
     elif who.startswith('white_queen'): sk = np.zeros(len(co))                                # jeans and fur: no coat skirt, the hem sways through the cloth / fur strips of the rig
     elif who == 'vampire':                                                                  # the blood-red coat from the hip line down (0 at the hip, 1 at the hem at z .22); not the sleeves, not the black trousers inside the open front
         red = (col[:, 0] > col[:, 1] + .12) & (col[:, 0] > col[:, 2] + .12); sk = smooth_step((hipz - z) / (hipz - .22)) * (z < hipz) * red * ~((np.abs(co[:, 0]) > .20) & (z > .60))
@@ -544,6 +545,7 @@ def add_masks(o, who, col, hipz=None):
         leather = (col.mean(1) < .30) & (col[:, 2] - col[:, 0] < .06); sk = smooth_step((.98 - z) / .14) * (z > .76) * leather
     head0 = hi[2] - .24; lum = col.mean(1); sat = col.max(1) - col.min(1); hair = (z > head0 - .10) & (lum > .38) & (sat < .20) | (z > head0 + .12)
     hm = smooth_step((hi[2] - .06 - z) / .24) * hair
+    if who == 'white_king': hm = hm * (z > hi[2] - .24)                                    # the silver coat collar reads as hair by colour: only the head's own hair sways
     if who == 'violinist': hm = np.maximum(hm, ((co[:, 1] > .035) & (z > hi[2] - .20) & hair).astype(float))      # the bun
     if who == 'vampire':                                                                    # pale skin reads as 'hair' by colour: the front of the face (below the fringe) does not sway
         hz = co[z > head0]; fy = hz[:, 1].min(); hm = hm * (1 - ((co[:, 1] < fy + .05) & (np.abs(co[:, 0]) < .075) & (z < hi[2] - .085) & (z > hi[2] - .24)))
@@ -629,21 +631,23 @@ def face_decals(who, body, ao, feat):
     The centres come from the reference view itself (the red lenses / green irises found in the crop, mapped through the same projection as the colours) so they do not depend on decimation, and are snapped onto
     the face surface by a ray; when the crop has no usable blob the rig's own eye positions are used."""
     co = np.array([v.co for v in body.data.vertices]); top = co[:, 2].max(); out = []
-    key = 'red' if who in ('guitarist', 'vampire') else 'green'; bl = feat.get(key, {})
+    key = 'red' if who in ('guitarist', 'vampire') else 'none' if who == 'white_king' else 'green'; bl = feat.get(key, {})
     if len(bl) == 2 and abs(bl[1][0] - bl[-1][0]) > .04 and abs(bl[1][1] - bl[-1][1]) < .02: xs = (abs(bl[1][0]) + abs(bl[-1][0])) / 2; zc = (bl[1][1] + bl[-1][1]) / 2; src = 'crop'
-    else: xs, zc, src = .037, top - (.173 if who == 'white_queen_human' else .12), 'rig fallback'          # the human White Queen: the eyes sit 17 cm under the top of the hair, as drawn
+    else: xs, zc, src = (.040 if who == 'white_king' else .037), top - (.173 if who == 'white_queen_human' else KING_EYE if who == 'white_king' else .12), 'rig fallback'          # the human White Queen: the eyes sit 17 cm under the top of the hair, as drawn
     xs = float(np.clip(xs, .03, .045)); log(who, 'eye line z', round(zc, 3), 'half spacing', round(xs, 3), '(' + src + ')')
-    if who in ('guitarist', 'vampire'):
-        lens = flat_mat('lens_red', '#d4222e', .12 if who == 'vampire' else .2, '#ff2a38', 1.6 if who == 'vampire' else 1.4); rim = flat_mat('shade_rim', '#2a2a30' if who == 'vampire' else '#14090b', .35 if who == 'vampire' else .5)
+    if who in ('guitarist', 'vampire', 'white_king'):
+        if who == 'white_king': lens = metal_mat('lens_black', '#0c0d10', .10, .9); rim = metal_mat('shade_rim_k', '#2b2e35', .3, .8)           # jet-black glossy round lenses
+        else:
+            lens = flat_mat('lens_red', '#d4222e', .12 if who == 'vampire' else .2, '#ff2a38', 1.6 if who == 'vampire' else 1.4); rim = flat_mat('shade_rim', '#2a2a30' if who == 'vampire' else '#14090b', .35 if who == 'vampire' else .5)
         for sd in (1, -1):
             loc, nrm = surface_hit(body, (sd * xs, -.5, zc))
             if loc is None: continue
             nrm = Vector((nrm.x * .4, -abs(nrm.y), nrm.z * .4)).normalized()
-            lr, ll = (.0085, .0100) if who == 'vampire' else (.0048, .0066) if who == 'guitarist' else (.0030, .0046)       # the Vampire's shades stand off the brow / cheek so the curved face never swallows part of a lens
-            rr_, lz_ = (.0198, .0166) if who == 'guitarist' else (.0305, .0255)                   # the Guitarist's lenses are about 3.3 cm
+            lr, ll = (.0085, .0100) if who in ('vampire', 'white_king') else (.0048, .0066) if who == 'guitarist' else (.0030, .0046)       # the Vampire's shades stand off the brow / cheek so the curved face never swallows part of a lens
+            rr_, lz_ = (.0198, .0166) if who == 'guitarist' else (.0285, .0240) if who == 'white_king' else (.0305, .0255)                   # the Guitarist's lenses are about 3.3 cm
             out.append(disc('shade_rim' + ('L' if sd > 0 else 'R'), loc, nrm, rr_, rim, lift=lr)); out.append(disc('shade_lens' + ('L' if sd > 0 else 'R'), loc, nrm, lz_, lens, lift=ll))
         loc, nrm = surface_hit(body, (0, -.5, zc + .006))
-        if loc is not None: out.append(disc('shade_bridge', loc, Vector((0, -1, 0)), .0085 if who != 'guitarist' else .0074, rim, sx=1.6, sz=.36 if who == 'guitarist' else .28, lift=.0090 if who == 'vampire' else .0062 if who == 'guitarist' else .0040))
+        if loc is not None: out.append(disc('shade_bridge', loc, Vector((0, -1, 0)), .0085 if who != 'guitarist' else .0074, rim, sx=1.6, sz=.36 if who == 'guitarist' else .28, lift=.0090 if who in ('vampire', 'white_king') else .0062 if who == 'guitarist' else .0040))
     else:
         white = flat_mat('eye_white', '#e9e7df', .4); ic = '#38b6ff' if who == 'white_queen_human' else '#1fa85a'; iris = flat_mat('eye_emerald', ic, .2, ic, .9)          # the human White Queen: bright blue pupils
         for sd in (1, -1):
@@ -699,11 +703,11 @@ def vampire_anchors(body, ao, finfo, zc):
     ex.append(empty('head_biteL', loc, ao, 'head', True)); return ex
 
 
-def export(objects, path, tex=False):
+def export(objects, path, tex=False, uv=False):
     for x in bpy.context.view_layer.objects: x.select_set(False)
     for x in objects: x.select_set(True)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=False, export_skins=True, export_yup=True, export_attributes=True, export_vertex_color='ACTIVE', export_animations=False, export_texcoords=bool(tex), export_image_format='JPEG', export_jpeg_quality=85)
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_apply=False, export_skins=True, export_yup=True, export_attributes=True, export_vertex_color='ACTIVE', export_animations=False, export_texcoords=bool(tex or uv), export_image_format='JPEG', export_jpeg_quality=85)
     log('exported', path, round(os.path.getsize(path) / 1024), 'KB')
 
 
@@ -1755,10 +1759,158 @@ def vampire_warp(view, P, px, py, sc, sh):
 
 
 TEXWARP['vampire'] = vampire_warp
+# ------------------------------------------------------------------------------------------------ White King (Alucard-inspired gothic royal): silver coat, wide hat, bone half-mask, spiked pauldrons, electrified chain
+KING_EYE = .107                                                                              # the sunglasses' centre line under the top of the hair (the hat is a separate prop, the crop has it painted out)
+TRIS_K = {'full': dict(body=11200, prop=0), 'mobile': dict(body=3500, prop=0)}
+
+
+def metal_mat(name, hexcol, rough, metallic):
+    m = flat_mat(name, hexcol, rough); next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Metallic'].default_value = metallic; m.use_backface_culling = False; return m
+
+
+def parts_object(P, name, mats, ao, uv=None):
+    """one skinned mesh from a Parts bag (every vertex on the single bone its part named); uv = one (u, v) per vertex, written as the first UV map (the exporter keeps it only when export(..., uv=True))"""
+    me = bpy.data.meshes.new(name); me.from_pydata([tuple(v) for v in P.V], [], P.T); me.update(); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o)
+    for m in mats: me.materials.append(m)
+    me.polygons.foreach_set('material_index', P.M); me.polygons.foreach_set('use_smooth', [False] * len(P.T)); me.update()
+    if uv is not None:
+        ul = me.uv_layers.new(name='UVMap')
+        for li, lp in enumerate(me.loops): ul.data[li].uv = uv[lp.vertex_index]
+    for b in sorted(set(P.G)): o.vertex_groups.new(name=b)
+    for i, b in enumerate(P.G): o.vertex_groups[b].add([i], 1.0, 'REPLACE')
+    m = o.modifiers.new('Armature', 'ARMATURE'); m.object = ao; o.parent = ao; return o
+
+
+def make_hat(ao, zc, q):
+    """the wide-brimmed gothic hat as its OWN prop on the head bone: a flared brim whose side wings sweep up to points (front and back droop a little), a creased crown, a dark studded band. Materials: hat_silver, hat_band, hat_stud."""
+    full = q == 'full'; P = Parts(); HAT, BAND, STUD = 0, 1, 2; seg = 28 if full else 18; zb = zc + .033; cy = .006; inner = (.100, .110); Rx, Ry = .335, .300
+    ang = [2 * math.pi * i / seg for i in range(seg)]
+    def brim(a, f):
+        wing = abs(math.cos(a)) ** 6; ox, oy = Rx * (1 + .10 * wing), Ry; x = (inner[0] + (ox - inner[0]) * f) * math.cos(a); y = cy + (inner[1] + (oy - inner[1]) * f) * math.sin(a)
+        z = zb + .006 * f + .052 * wing * f ** 1.6 - .020 * (1 - wing) * f ** 2; return np.array([x, y, z])
+    F_ = (0, .35, .70, 1.0) if full else (0, .55, 1.0); rings = [[brim(a, f) for a in ang] for f in F_]
+    for r in range(len(rings) - 1):
+        b = len(P.V); P.add([v for ring in (rings[r], rings[r + 1]) for v in ring], [(i, (i + 1) % seg, seg + (i + 1) % seg) for i in range(seg)] + [(i, seg + (i + 1) % seg, seg + i) for i in range(seg)], HAT, 'head')
+    lip = [v - np.array([0, 0, .007]) for v in rings[-1]]; P.add(rings[-1] + lip, [(i, (i + 1) % seg, seg + (i + 1) % seg) for i in range(seg)] + [(i, seg + (i + 1) % seg, seg + i) for i in range(seg)], HAT, 'head')
+    H = .140; js = (0, .25, .5, .75, 1.0); cr = []
+    for t in js:
+        ring = []
+        for a in ang: s_ = abs(math.sin(a)); ring.append(np.array([inner[0] * (1 - .20 * t ** 2) * (1 - .10 * t) * math.cos(a), cy + inner[1] * (1 - .12 * t ** 1.5) * math.sin(a), zb + H * t - .016 * t ** 2 * s_ ** 3]))
+        cr.append(ring)
+    for r in range(len(cr) - 1): P.add(cr[r] + cr[r + 1], [(i, (i + 1) % seg, seg + (i + 1) % seg) for i in range(seg)] + [(i, seg + (i + 1) % seg, seg + i) for i in range(seg)], HAT, 'head')
+    top = np.array([0, cy, zb + H - .024]); P.add(cr[-1] + [top], [(i, (i + 1) % seg, seg) for i in range(seg)], HAT, 'head')
+    for z0, z1 in ((.004, .030),):                                                              # the hatband: a thin ring hugging the lower crown
+        rr = []
+        for zz in (z0, z1):
+            t = zz / H; rr.append([np.array([inner[0] * (1 - .20 * t ** 2) * (1 - .10 * t) * 1.018 * math.cos(a), cy + inner[1] * (1 - .12 * t ** 1.5) * 1.018 * math.sin(a), zb + zz]) for a in ang])
+        P.add(rr[0] + rr[1], [(i, (i + 1) % seg, seg + (i + 1) % seg) for i in range(seg)] + [(i, seg + (i + 1) % seg, seg + i) for i in range(seg)], BAND, 'head')
+        if full:
+            for i in range(0, seg, 2): p = (rr[0][i] + rr[1][i]) / 2; n = np.array([p[0], p[1] - cy, 0]); P.rivet(p, n, .0055, STUD, 'head')
+    mats = [metal_mat('hat_silver', '#d8dee9', .25, .85), flat_mat('hat_band', '#16171b', .5), metal_mat('hat_stud', '#cfd6df', .3, .8)]
+    o = parts_object(P, 'hat_' + q, mats, ao); log('white_king hat', q, len(P.T), 'triangles'); return o
+
+
+def chain_path(body, p0, p1, n, sag=0.0, front=True, off=.010):
+    pts, nr = [], []
+    for t in np.linspace(0, 1, n):
+        x = p0[0] + (p1[0] - p0[0]) * t; z = p0[2] + (p1[2] - p0[2]) * t - sag * math.sin(math.pi * t)
+        loc, nrm = ray(body, (x, -.8 if front else .8, z), (0, 1, 0) if front else (0, -1, 0), 1.6)
+        if loc is not None and ((nrm[1] < -.15) if front else (nrm[1] > .15)): pts.append(loc + nrm * off); nr.append(nrm / (np.linalg.norm(nrm) + 1e-9))
+    return pts, nr
+
+
+def make_king_hw(body, ao, J, q):
+    """gunmetal pauldron spikes (6 per shoulder), layered plate bands down each upper arm and the heavy silver chain (a diagonal X over the chest, a loop round the ribs, an X over the upper back), as ONE skinned mesh on chest / upper-arm bones: materials gunmetal, chain_silver.
+    Returns (object, the chain paths) so the lightning ribbons and the anchors can follow the same links."""
+    full = q == 'full'; P = Parts(); GUN, CH = 0, 1; A = lambda *v: np.array(v, float); k = body.get('k', 1.0); chz = J['chest'][2]; shz = J['uAL'][2]; paths = {}
+    def spike(p, n, h, r, bone, m):
+        n = A(*n) / (np.linalg.norm(n) + 1e-9); u = np.cross(n, (0, 1, 0)); u = u / (np.linalg.norm(u) + 1e-9) if np.linalg.norm(u) > 1e-6 else A(1, 0, 0); w = np.cross(n, u)
+        V = [np.array(p) + r * (u * math.cos(2 * math.pi * i / m) + w * math.sin(2 * math.pi * i / m)) for i in range(m)] + [np.array(p) + n * h]; P.add(V, [(i, (i + 1) % m, m) for i in range(m)], GUN, bone)
+    def chain(pts, nrm, bone, half, wide, flat):
+        for i in range(len(pts) - 1):
+            a, b = np.array(pts[i]), np.array(pts[i + 1]); d = b - a; L = np.linalg.norm(d); d /= L + 1e-9; n = np.array(nrm[i], float); n /= np.linalg.norm(n) + 1e-9; t = np.cross(d, n); t /= np.linalg.norm(t) + 1e-9
+            c = (a + b) / 2 + n * .003; fl = n if i % 2 == 0 else t; wd = t if i % 2 == 0 else n; P.box(c, d, wd, fl, min(L * .66, half), wide, flat, CH, bone)
+    for s_, sd in (('L', 1), ('R', -1)):
+        spk = 0
+        for j, xx in enumerate(np.linspace(.13, .31, 6)):                                       # spikes along the crest of the pauldron, alternating front and back of the crest line
+            loc, nrm = ray(body, (sd * xx, (-.025, .025)[j % 2], shz + .40), (0, 0, -1), .8)
+            if loc is not None and nrm[2] > .25: spike(loc + nrm * .001, nrm, .062 - .004 * j, .013, 'chest', 6 if full else 4); spk += 1
+        for kk, f in enumerate((.10, .30, .50)):                                               # the layered plates over the upper arm: three stacked bands
+            sh_, el_ = A(*J['uA' + s_]), A(*J['fA' + s_]); ax = (el_ - sh_) / np.linalg.norm(el_ - sh_); c, R = limb_ring(body, sh_ + (el_ - sh_) * f, ax, 12 if full else 6)
+            P.ring(c, ax, [r_ * (1 + .02 * (2 - kk)) for r_ in R], .040, GUN, 'uA' + s_, 12 if full else 6, .009)
+        log('white_king pauldron', s_, 'spikes', spk)
+    sp = .026 if full else .046; half, wide, flat = (.0145, .0085, .0034) if full else (.024, .0120, .0050); top = shz + .03; low = chz - .18
+    def n_for(p0, p1): return max(4, int(np.linalg.norm(np.array(p1) - np.array(p0)) / sp) + 1)
+    specs = [('xfront_a', (.20, 0, top), (-.11, 0, low), 0, True), ('xfront_b', (-.20, 0, top), (.11, 0, low), 0, True), ('loop', (-.17, 0, low - .01), (.17, 0, low - .01), .03, True)]
+    if full: specs += [('xback_a', (.20, 0, top), (-.11, 0, chz - .12), 0, False), ('xback_b', (-.20, 0, top), (.11, 0, chz - .12), 0, False)]
+    for nm, p0, p1, sag, fr in specs:
+        pts, nr = chain_path(body, p0, p1, n_for(p0, p1), sag, fr)
+        if len(pts) > 3: chain(pts, nr, 'chest', half, wide, flat); paths[nm] = (pts, nr)
+    mats = [metal_mat('gunmetal', '#4a4f58', .35, .9), metal_mat('chain_silver', '#b0b8c4', .2, 1.0)]
+    o = parts_object(P, 'king_hw_' + q, mats, ao); log('white_king hardware', q, len(P.T), 'triangles'); return o, paths
+
+
+def make_king_lightning(ao, paths, q):
+    """jagged emissive ribbons along the front chain links, as their own mesh `lightning_strips` with a UV map (u along the length, v across) so the game can scroll an emissive shader over them; material lightning_emissive (#80c5ff, strength 4)"""
+    full = q == 'full'; P = Parts(); U = []; rng = np.random.RandomState(7); A = lambda *v: np.array(v, float)
+    def ribbon(pts, nrm, w0, amp, phase):
+        n = len(pts); V, T_, uu = [], [], 0.0; prev = None
+        for i, (p, nn) in enumerate(zip(pts, nrm)):
+            d = (pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]); d = d / (np.linalg.norm(d) + 1e-9); nn = nn / (np.linalg.norm(nn) + 1e-9); sdir = np.cross(nn, d); sdir /= np.linalg.norm(sdir) + 1e-9
+            jig = amp * (1 if (i + phase) % 2 == 0 else -1) * (.6 + .4 * rng.rand()) * math.sin(math.pi * (i + .5) / n) ** .5; c = p + sdir * jig + nn * .012
+            w = w0 * (.55 + .45 * math.sin(math.pi * (i + .5) / n)); V += [c - sdir * w / 2, c + sdir * w / 2]
+            if prev is not None: uu += np.linalg.norm(c - prev) / .06
+            prev = c; U.extend([(uu, 0.0), (uu, 1.0)])
+        for i in range(n - 1): a = 2 * i; T_ += [(a, a + 1, a + 3), (a, a + 3, a + 2)]
+        P.add(V, T_, 0, 'chest')
+    for ph, nm in enumerate(('xfront_a', 'xfront_b')):
+        if nm in paths: ribbon(paths[nm][0], paths[nm][1], .016 if full else .024, .018, ph)
+    if 'loop' in paths and full: ribbon(paths['loop'][0], paths['loop'][1], .012, .014, 0)
+    if 'xback_a' in paths and full: ribbon(paths['xback_a'][0], paths['xback_a'][1], .012, .016, 1)
+    mat = flat_mat('lightning_emissive', '#80c5ff', .3, '#80c5ff', 4.0); mat.use_backface_culling = False
+    o = parts_object(P, 'lightning_strips', [mat], ao, uv=U); log('white_king lightning', q, len(P.T), 'triangles'); return o
+
+
+def king_anchors(body, ao, J, paths):
+    """chain_x (the crossing point of the front X), chain_shoulderL / R (where the chain leaves the shoulders), lightning_core (just off the crossing), hand_grabL / hand_grabR (palm centres, parented to the hand bones; the hands are plain mittens, no finger bones)"""
+    ex = []; loc, nrm = surface_hit(body, (0, -.8, J['chest'][2] - .05)); ex.append(empty('chain_x', Vector(loc) + Vector((0, -.012, 0)) if loc is not None else (0, -.14, J['chest'][2] - .05), ao, 'chest', True))
+    ex.append(empty('lightning_core', Vector(loc) + Vector((0, -.04, 0)) if loc is not None else (0, -.17, J['chest'][2] - .05), ao, 'chest', True))
+    for s_, sd in (('L', 1), ('R', -1)):
+        l2, n2 = ray(body, (sd * .20, 0, J['uA' + s_][2] + .40), (0, 0, -1), .8); ex.append(empty('chain_shoulder' + s_, (l2 if l2 is not None else np.array([sd * .20, 0, J['uA' + s_][2] + .03])) + np.array([0, 0, .012]), ao, 'chest', True))
+        ex.append(empty('hand_grab' + s_, np.array(J['hand' + s_]) + np.array([0, 0, -.045]), ao, 'hand' + s_, True))
+    return ex
+
+
+def king_face(co, F, col, att, zc, mobile):
+    """denser face patch with the bone-white half-mask PAINTED in vertex colours: the mask covers the nose bridge, lips and chin (dark nose cavity, a toothy grin with two longer fangs, a thin dark edge line), pale skin beside it. The lenses are separate decals; the hat is a separate prop."""
+    zm = zc - .078; head = co[co[:, 2] > zc - .14]; ylim = float(head[:, 1].min()) + .040
+    def box(c, x, zlo, zhi): return (np.abs(c[:, 0]) < x) & (c[:, 2] > zlo) & (c[:, 2] < zhi) & (c[:, 1] < ylim)
+    cen = co[F].mean(1); co, F, col, att = refine(co, F, col, att, box(cen, .095, zc - .135, zc + .04))
+    cen = co[F].mean(1); co, F, col, att = refine(co, F, col, att, box(cen, .056 if not mobile else .048, zm - (.034 if not mobile else .026), zm + (.030 if not mobile else .022)))
+    if not mobile: cen = co[F].mean(1); co, F, col, att = refine(co, F, col, att, box(cen, .044, zm - .018, zm + .018))
+    x, z, y = co[:, 0], co[:, 2], co[:, 1]; fx = (np.abs(x) < .11) & (z > zc - .14) & (z < zc + .04) & (y < ylim)
+    soft = smooth_step((.11 - np.abs(x)) / .03) * smooth_step((z - (zc - .15)) / .02) * smooth_step(((zc + .04) - z) / .02) * fx
+    co = laplace(co, F, soft, 10 if not mobile else 5, .5); x, z = co[:, 0], co[:, 2]; c = col[:, :3].copy()
+    skin = hexlin('#d9d6d6'); bone = hexlin('#e9ecf1'); w_s = soft * smooth_step(((zc + .02) - z) / .012); c = c * (1 - .7 * w_s)[:, None] + skin[None, :] * (.7 * w_s)[:, None]
+    hw = .058 - .020 * np.clip((zm - z) / .05, 0, 1)
+    inside = smooth_step((hw - np.abs(x)) / .004) * smooth_step(((zc - .020) - z) / .004) * smooth_step((z - (zc - .128)) / .004) * soft
+    c = c * (1 - inside)[:, None] + bone[None, :] * inside[:, None]
+    def paint(wt, hexc):
+        nonlocal c; w = np.clip(wt * inside, 0, 1)[:, None]; c = c * (1 - w) + hexlin(hexc)[None, :] * w
+    paint(np.exp(-(((np.abs(x) - hw) / .0016) ** 2)) * .9, '#3b4048')                                                                  # the mask's edge line
+    paint(np.exp(-((x / .007) ** 2 + ((z - (zc - .040)) / .011) ** 2)) * 1.0, '#16171b')                                              # the nose cavity
+    half = .036; hh = .0075 * np.sqrt(np.clip(1 - (x / half) ** 2, 0, 1)) + .0008; dz = z - zm; inw = 1 - smooth_step((np.abs(x) - half) / .003)
+    paint((1 - smooth_step((np.abs(dz) - hh) / .0012)) * inw, '#101114')                                                                  # the open mouth
+    paint((1 - smooth_step((np.abs(dz) - (hh - .0012)) / .0012)) * inw * (np.abs(np.sin(np.pi * x / .0052)) > .22), '#f6f7f9')           # teeth with dark gaps
+    for sd in (1, -1): paint(inw * (np.abs(x - sd * .014) < .0036 * np.clip(1 - (zm - hh - z) / .016, 0, 1)) * ((z < zm - hh + .0012) & (z > zm - hh - .016)), '#fbfbfd')   # the two long fangs
+    col2 = col.copy(); col2[:, :3] = np.clip(c, 0, 1); log('white_king face: patch refined, mask painted'); return co, F, col2, att
+
+
 CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, tris=TRIS_VI, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)], tex=True),
        'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), tris=TRIS_GI, props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')], tex=True),
        'white_queen_werewolf': dict(raw='white_queen_werewolf', crop='white_queen_werewolf_front.png', tex=True, tris={'full': dict(body=16300, prop=0), 'mobile': dict(body=5200, prop=0)}),
        'white_queen_human': dict(raw='white_queen_human', crop='white_queen_human_front.png', arm_clamp=True, leg_ramp=None, props=[], tex=True, tris={'full': dict(body=16200, prop=0), 'mobile': dict(body=5100, prop=0)}),
+       'white_king': dict(raw='white_king', crop='white_king_front.png', arm_clamp=True, leg_ramp=None, props=[], tris=TRIS_K, tex=False),
        'vampire': dict(raw='vampire', crop='vampire_front.png', arm_clamp=True, leg_ramp=None, props=[], fingers=True, tris=TRIS_V, feat_rows=.125, tex=True)}
 # anchor tables = play/js/l5_rigs.js (three x, y, z) -> Blender (x, -z, y)
 ANCH = {'violin': {'neckGrip': (0, 0, .30), 'chin': (-.07, .02, -.11), 'bridge': (0, -.05, -.02), 'scroll': (0, 0, .49), 'tail': (0, 0, -.17)},
@@ -1784,6 +1936,8 @@ def run(who, sizes=('full', 'mobile')):
             body = body0.copy(); body.data = body0.data.copy(); body.name = who + '_' + q; bpy.context.scene.collection.objects.link(body); bpy.context.view_layer.update()
             n = decimate(body, tgt); smooth_shade(body); col, feat = project_colours(body, cfg['crop'], feat_rows=cfg.get('feat_rows', .16), glove_fix=bool(cfg.get('fingers'))); sk = add_masks(body, who, col, DIM['hips'] * k)
             Jq, parent, tips, finfo = J, None, None, None; armblk = None; fixed = None; flat = None; extra = None
+            if who == 'white_king':
+                co_, F_, col_, att_ = mesh_arrays(body); co_, F_, col_, att_ = king_face(co_, F_, col_, att_, float(co_[:, 2].max()) - KING_EYE, q == 'mobile'); set_mesh(body, co_, F_, col_, att_); sk = att_['_SKIRT']
             if who in ('violinist', 'guitarist'):
                 co_, F_, col_, att_ = mesh_arrays(body)
                 if who == 'violinist': co_, F_, col_, att_, extra = violinist_detail(co_, F_, col_, att_, eye_line_g(feat, float(co_[:, 2].max())), q == 'mobile')
@@ -1813,17 +1967,17 @@ def run(who, sizes=('full', 'mobile')):
                 tot = len(body.data.polygons); log(who, q, 'body triangles', tot, 'target', t['body'], 'attempt', attempt)
                 if abs(tot - t['body']) < .04 * t['body'] or attempt == 2: break
                 tgt = int(tgt - (tot - t['body'])); objs().remove(body, do_unlink=True); objs().remove(ao, do_unlink=True)
-            elif who in ('violinist', 'guitarist'):                                           # the sleeves are fused to the coat flank in the sculpt: the same seam split as the Vampire (a sleeve class and a coat class, separate weights)
+            elif who in ('violinist', 'guitarist', 'white_king'):                              # the sleeves are fused to the coat flank in the sculpt: the same seam split as the Vampire (a sleeve class and a coat class, separate weights)
                 co_, F_, col_, att_ = mesh_arrays(body); zz = co_[:, 2]; near = np.full(len(co_), 9.0); legd = np.full(len(co_), 9.0)
                 for s_ in 'LR':
-                    hd = np.array(J['hand' + s_]); near = np.minimum(near, np.minimum(seg_dist(co_, np.array(J['fA' + s_]), hd), seg_dist(co_, hd, hd + (0, 0, -.10 if who == 'violinist' else -.24))))
+                    hd = np.array(J['hand' + s_]); near = np.minimum(near, np.minimum(seg_dist(co_, np.array(J['fA' + s_]), hd), seg_dist(co_, hd, hd + (0, 0, -.10 if who in ('violinist', 'white_king') else -.24))))
                     legd = np.minimum(legd, np.minimum(seg_dist(co_, np.array(J['th' + s_]), np.array(J['sh' + s_])), seg_dist(co_, np.array(J['sh' + s_]), np.array(J['ft' + s_]))))
-                armblk = smooth_step((.90 - zz) / .04) * (near > .085)                              # below the cuffs only the hand and the sleeve's own end follow the arm bones: the coat flank beside a raised arm does not
-                skw = smooth_step((legd - .095) / .03) * smooth_step((.93 - zz) / .40) * smooth_step((zz - .22) / .08) if who == 'violinist' else sk      # the coat skirt = what stands off the legs (the trousers inside the coat are not skirt), so the hem follows the hips and both legs, not one leg
+                kz = k if who == 'white_king' else 1.0; armblk = smooth_step((.90 * kz - zz) / .04) * (near > .085)                              # below the cuffs only the hand and the sleeve's own end follow the arm bones: the coat flank beside a raised arm does not
+                skw = smooth_step((legd - .095) / .03) * smooth_step((.93 - zz) / .40) * smooth_step((zz - .22) / .08) if who == 'violinist' else (smooth_step((legd - .095) / .03) * smooth_step((DIM['hips'] * k - zz) / (.43 * k)) * smooth_step((zz - .22 * k) / .08) if who == 'white_king' else sk)      # the coat skirt = what stands off the legs (the trousers inside the coat are not skirt), so the hem follows the hips and both legs, not one leg
                 M_, names_ = skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=finfo if who == 'guitarist' else None, skirt=skw, skirt_leg=.12, skirt_keep2=.12, arm_block=armblk, arm_radius=.070, write=False, foot_cap=True, fixed=fixed)
                 cuff = np.zeros(len(co_), bool)
                 for s_, sd_ in (('L', 1), ('R', -1)):
-                    e_, w_ = np.array(J['fA' + s_]), np.array(J['hand' + s_]); a_ = e_ + .7 * (w_ - e_); b_ = w_ + np.array([0, 0, -.13 if who == 'violinist' else -.26]); cuff |= (seg_dist(co_, a_, b_) < .052) & (co_[:, 0] * sd_ > .19)          # the cuff AND the whole mitten (it hangs beside the coat skirt and must leave with the arm)
+                    e_, w_ = np.array(J['fA' + s_]), np.array(J['hand' + s_]); a_ = e_ + .7 * (w_ - e_); b_ = w_ + np.array([0, 0, -.13 if who in ('violinist', 'white_king') else -.26]); cuff |= (seg_dist(co_, a_, b_) < .052) & (co_[:, 0] * sd_ > .19)          # the cuff AND the whole mitten (it hangs beside the coat skirt and must leave with the arm)
                 co_, F_, col_, att_, M_, flat = split_seam(co_, F_, col_, att_, M_, names_, seeds=cuff); set_mesh(body, co_, F_, col_, att_, flat); write_skin(body, ao, names_, M_); break
             else:
                 skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=finfo, skirt=None, arm_block=armblk); break
@@ -1831,6 +1985,8 @@ def run(who, sizes=('full', 'mobile')):
         decals, zc = face_decals(who, body, ao, feat); exp += decals
         if who == 'violinist': exp += make_beard_and_bun(extra, ao, q == 'mobile') + [make_hw_violinist(body, ao, Jq, q)]
         if who == 'guitarist': exp += [make_hw_guitarist(body, ao, Jq, q)]
+        if who == 'white_king':
+            hw_, paths_ = make_king_hw(body, ao, Jq, q); exp += [hw_, make_king_lightning(ao, paths_, q), make_hat(ao, zc, q)] + king_anchors(body, ao, Jq, paths_)
         if who == 'guitarist':
             cg, ex = cigarette(body, ao, zc); exp += [cg] + ex; exp += strap_anchors(body, ao)
         if who == 'vampire': exp += fangs(body, ao, zc) + vampire_anchors(body, ao, finfo, zc) + [make_hardware(body, ao, Jq, q), make_claws(ao, FJ, tips, q, flat_mat('claw_black', '#0a0a0e', .16))]
@@ -1847,6 +2003,6 @@ def run(who, sizes=('full', 'mobile')):
             if who == 'violinist': cut_violinist_views(); exp = merge_beard(body, exp)
             if who == 'white_queen_human': cut_wqh_views()
             bake_tex(who, q, body, 2048 if q == 'full' else 1024, extra_warp=TEXWARP.get(who))
-        export(exp, os.path.join(OUT, who + '_' + q + TEXSUF + '.glb'), tex=bool(cfg.get('tex') and TEXON)); res[q] = n
+        export(exp, os.path.join(OUT, who + '_' + q + TEXSUF + '.glb'), tex=bool(cfg.get('tex') and TEXON), uv=(who == 'white_king')); res[q] = n
         for e in exp: objs().remove(e, do_unlink=True)
     return res
