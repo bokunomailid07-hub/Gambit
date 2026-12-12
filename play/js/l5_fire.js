@@ -66,12 +66,12 @@
     const o = A.orb, pl = A.palm, g = A.ground;
     // ---- emit ----
     if (o) { a.st += dt * 34 * k * lowK; while (a.st >= 1) { a.st -= 1; const r = rnd(0, .05), q = rnd(0, TAU);   // zone 1: tongues rising from the branch cage around the orb
-        flame(fx, o.x + Math.cos(q) * r, o.y + rnd(-.02, .03), o.z + Math.sin(q) * r, rnd(-.06, .06), rnd(.7, 1.35), rnd(-.06, .06), rnd(.45, .85), rnd(.075, .115), .02, 1, rnd(.5, 1.4), q); } }
+        flame(fx, o.x + Math.cos(q) * r, o.y + rnd(-.02, .03), o.z + Math.sin(q) * r, rnd(-.06, .06), rnd(.7, 1.35), rnd(-.06, .06), rnd(.45, .85), rnd(.11, .17), .03, 1, rnd(.5, 1.4), q); } }
     if (pl) { a.pa += dt * 20 * k * lowK; while (a.pa >= 1) { a.pa -= 1; const q = rnd(0, TAU), r = .055;   // zone 2: wisps licking up from the ball and orbiting it
-        flame(fx, pl.x + Math.cos(q) * r, pl.y + rnd(-.03, .03), pl.z + Math.sin(q) * r, Math.cos(q + 1.6) * .25, rnd(.35, .7), Math.sin(q + 1.6) * .25, rnd(.35, .6), rnd(.05, .075), .012, 2, 0, q); }
+        flame(fx, pl.x + Math.cos(q) * r, pl.y + rnd(-.03, .03), pl.z + Math.sin(q) * r, Math.cos(q + 1.6) * .25, rnd(.35, .7), Math.sin(q + 1.6) * .25, rnd(.35, .6), rnd(.075, .11), .02, 2, 0, q); }
       a.pe += dt * 6 * k * lowK; while (a.pe >= 1) { a.pe -= 1; flame(fx, pl.x + rnd(-.04, .04), pl.y + .03, pl.z + rnd(-.04, .04), rnd(-.12, .12), rnd(.2, .5), rnd(-.12, .12), rnd(.8, 1.4), .014, .006, 3, 0, 0); } }
-    if (g) { a.gr += dt * 46 * k * lowK; while (a.gr >= 1) { a.gr -= 1; const q = rnd(0, TAU), r = .28 + rnd(-.03, .03);   // zone 3: the ring of low flames, swirling
-        flame(fx, g.x + Math.cos(q) * r, g.y + .012, g.z + Math.sin(q) * r, -Math.sin(q) * .5, rnd(.22, .5), Math.cos(q) * .5, rnd(.4, .7), rnd(.06, .09), .015, 4, 0, q); }
+    if (g) { a.gr += dt * 60 * k * lowK; while (a.gr >= 1) { a.gr -= 1; const q = rnd(0, TAU), r = .28 + rnd(-.03, .03);   // zone 3: the ring of low flames, swirling
+        flame(fx, g.x + Math.cos(q) * r, g.y + .012, g.z + Math.sin(q) * r, -Math.sin(q) * .5, rnd(.22, .5), Math.cos(q) * .5, rnd(.4, .7), rnd(.085, .125), .02, 4, 0, q); }
       a.sm += dt * 11 * k * lowK; while (a.sm >= 1) { a.sm -= 1; const q = rnd(0, TAU), r = rnd(.12, .3); smoke(fx, g.x + Math.cos(q) * r, g.y + .05, g.z + Math.sin(q) * r, -Math.sin(q) * .12 + rnd(-.04, .04), rnd(.28, .5), Math.cos(q) * .12 + rnd(-.04, .04), rnd(1.2, 1.9), .09, rnd(.28, .42)); }
       a.ge += dt * 7 * k * lowK; while (a.ge >= 1) { a.ge -= 1; const q = rnd(0, TAU), r = rnd(.1, .3); flame(fx, g.x + Math.cos(q) * r, g.y + .06, g.z + Math.sin(q) * r, rnd(-.1, .1), rnd(.35, .8), rnd(-.1, .1), rnd(1, 1.8), .014, .005, 3, 0, 0); } }
 
@@ -110,8 +110,8 @@
     const FP = fx.F.geometry, pos = FP.attributes.position.array, sz = FP.attributes.aSize.array, col = FP.attributes.aCol.array, n = fx.fp.length;
     const put = (i, p, size, c, al) => { if (!p) { sz[i] = 0; return; } pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z; sz[i] = size; col[i * 4] = c.r; col[i * 4 + 1] = c.g; col[i * 4 + 2] = c.b; col[i * 4 + 3] = al; };
     const f1 = 1 + .12 * Math.sin(t * 17) + .07 * Math.sin(t * 29 + 1), f2 = 1 + .1 * Math.sin(t * 13 + 2) + .08 * Math.sin(t * 23);
-    _c.set('#ff8c1a'); put(n - 1, o, .21 * f1 * (.9 + .1 * k), _c, .95);                // the molten orb in the crown (#ff8c1a core, tips come from the tongues)
-    _c.set('#ffb42e'); put(n - 2, pl, .15 * f2 * (.9 + .1 * k), _c, .95);               // the palm fireball (about 13 cm)
+    _c.set('#ff8c1a'); put(n - 1, o, .3 * f1 * (.9 + .1 * k), _c, .95);                // the molten orb in the crown (#ff8c1a core, tips come from the tongues)
+    _c.set('#ffb42e'); put(n - 2, pl, .2 * f2 * (.9 + .1 * k), _c, .95);               // the palm fireball (about 13 cm)
   }
 
   function burst(fx, pos, n) {   // a flare of flames and embers at a world position (a cast, a hit)
