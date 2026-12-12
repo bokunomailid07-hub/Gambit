@@ -385,7 +385,7 @@
     const fb = [];   // finger bones (fgL0_a .. fgR3_c, thumbL_a, thumbL_b, ...): the same retarget, from the proxy's finger pivots. The Vampire's file has them, the Violinist's and Guitarist's do not.
     ['L', 'R'].forEach(s => { if (rig.fingers && rig.fingers[s]) rig.fingers[s].forEach((f, i) => f.forEach((p, j) => { const n = 'fg' + s + i + '_' + 'abc'[j]; if (bones[n]) fb.push([bones[n], p, n]); })); if (rig.thumbs && rig.thumbs[s]) rig.thumbs[s].forEach((p, j) => { const n = 'thumb' + s + '_' + 'ab'[j]; if (bones[n]) fb.push([bones[n], p, n]); }); });
     const restPos = bones.hips.position.clone(), hq = parW.hips.clone().invert();
-    if (KING && rig.glbAnchors) rig.glbAnchors.forEach(n => { const e = byName[n], a = rig.anchors[n]; if (!e || !a || !a.parent) return; e.updateMatrixWorld(true); a.position.copy(a.parent.worldToLocal(e.getWorldPosition(_gv).clone())); });   // the sculpt's measured chest anchors (chain_x, chain_shoulderL/R, lightning_core) replace the proxy's guesses
+    if (rig.glbAnchors) rig.glbAnchors.forEach(n => { const e = byName[n], a = rig.anchors[n]; if (!e || !a || !a.parent) return; e.updateMatrixWorld(true); a.position.copy(a.parent.worldToLocal(e.getWorldPosition(_gv).clone())); });   // the sculpt's measured chest anchors (chain_x, chain_shoulderL/R, lightning_core) replace the proxy's guesses
     rig.glb = { tier, root, bones, byName, U, light: rig.glbLight || null };
     rig.glbSync = () => {
       J.root.updateMatrixWorld(true);
@@ -520,6 +520,29 @@
     return rig;
   }
 
-  const BUILD = { violinist: buildViolinist, guitarist: buildGuitarist, vampire: buildVampire, white_queen_human: buildWhiteQueenHuman, white_queen_werewolf: buildWerewolf, white_king: buildWhiteKing };
+
+  /* ---------- White Pawn: the Evil Fire Mage (1.30 m; the file is exported at its real height with the boots on y = 0, the game adds the hover) ----------
+     A stocky robed mage (hood a pitch-black void with two ember eye slits, spiked gunmetal pauldrons, fur mantle, a ragged cloak, a staff in the right hand). The sculpt holds its forearms out in front (the left one up, the right one round the
+     staff): that is REST pose, the proxy hangs its arms straight down (WP_DIM below is the proxy's own table: hips .58, shoulders .97, the legs hang to the boots) so an idle with straight arms shows the sculpt as built.
+     The file (white_pawn_<tier>.glb) has no finger bones; the staff is a skinned prop on handR; the flames are NOT in the file (the game's VFX read the anchors).
+     Anchors (the file's empties take over on attach): scepter_anchor (the fist's centre), scepter_orb (the fire orb at the staff's head), left_palm_anchor (4-5 cm above the open left palm: the palm fireball), ground_ring (the feet's centre on the floor, y = 0 in the rig). */
+  const WP_DIM = { hips: .58, spine: .10, chest: .12, neck: .20, head: .07, shW: .24, shY: .17, upper: .37, fore: .35, hipW: .09, hipY: -.02, thigh: .26, shin: .21, ankle: .09 };
+  function buildWhitePawn() {
+    const J = skeleton(0, WP_DIM), D = J.root.userData.D, robe = toon('#191b20', { side: T.DoubleSide }), robeD = toon('#0f1013'), fur = toon('#241f1c'), gun = toon('#2a2e35'), wood = toon('#3a2314'), boot = toon('#17120f'), voidM = new T.MeshBasicMaterial({ color: '#050507' });
+    const HL = hand(J, 'L', 1, '#1b1b1f', '#1b1b1f', false), HR = hand(J, 'R', -1, '#1b1b1f', '#1b1b1f', false);
+    const rig = { id: 'white_pawn', height: 1.30, J, fingers: { L: HL.fingers, R: HR.fingers }, thumbs: { L: HL.thumb, R: HR.thumb }, props: {}, parts: {}, anchors: {}, glbAnchors: ['scepter_anchor', 'scepter_orb', 'left_palm_anchor', 'ground_ring'] };
+    put(J.hips, cyl(.14, .16, .14, 14), robeD, { p: [0, .03, 0], s: [1, 1, .8] }); put(J.spine, cyl(.15, .15, .12, 14), robe, { p: [0, .05, 0], s: [1, 1, .8] }); put(J.chest, loft(TORSO), robe, { s: [1.0, .8, .8], name: 'robeChest' });
+    put(J.hips, new T.CylinderGeometry(.19, .33, .46, 16, 1, true), robe, { p: [0, -.24, 0], s: [1, 1, .85], name: 'robeSkirt' }); put(J.chest, box(.52, .62, .02), robe, { p: [0, -.18, -.15], r: [.12, 0, 0], name: 'cape' });
+    put(J.neck, cyl(.14, .19, .08, 12), fur, { p: [0, .0, 0], noInk: 1, name: 'furMantle' }); put(J.head, sph(.13, 16, 12), robe, { p: [0, .11, -.01], s: [1, 1.3, 1.1], name: 'hood' }); put(J.head, sph(.085, 12, 10), voidM, { p: [0, .09, .075], s: [.9, 1.1, .5], noInk: 1, name: 'void' });
+    [-1, 1].forEach(sd => put(J.head, box(.04, .008, .004), glow('#ff6a00', 3.5), { p: [sd * .04, .105, .11], r: [0, 0, -sd * .35], noInk: 1, name: 'eye' + (sd > 0 ? 'L' : 'R') }));
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => { const ua = J['uA' + s], fa = J['fA' + s], th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s];
+      put(ua, sph(.07, 10, 8), gun, { noInk: 1 }); for (let i = 0; i < 4; i++) put(ua, cone(.016, .09), gun, { p: [sd * (.01 + i * .015), .06 - i * .008, -.03 + i * .03], r: [0, 0, -sd * (.9 + i * .15)], noInk: 1, name: 'spike' });
+      put(ua, cyl(.05, .045, D.upper, 10), robe); put(fa, cyl(.045, .04, D.fore, 10), robe); put(th, cyl(.075, .06, D.thigh, 10), robeD); put(sh, cyl(.055, .05, D.shin, 10), boot); put(ft, caps(.045, .12), boot, { p: [0, -.02, .05], r: [PI / 2, 0, 0], s: [1, 1.1, .8] }); });
+    put(J.handR, cyl(.014, .016, 1.9, 6), wood, { p: [0, .55, .06], r: [.25, 0, 0], name: 'staff', noInk: 1 }); put(J.handR, sph(.04, 10, 8), glow('#ff8c1a', 3), { p: [0, 1.46, .4], name: 'orb', noInk: 1 });
+    const A = rig.anchors; A.scepter_anchor = grp(J.handR, 'scepter_anchor', 0, -.05, 0); A.scepter_orb = grp(J.handR, 'scepter_orb', 0, 1.46, .4); A.left_palm_anchor = grp(J.handL, 'left_palm_anchor', 0, -.06, .0); A.ground_ring = grp(J.root, 'ground_ring', 0, 0, 0);
+    J.root.updateMatrixWorld(true); return rig;
+  }
+
+  const BUILD = { violinist: buildViolinist, guitarist: buildGuitarist, vampire: buildVampire, white_queen_human: buildWhiteQueenHuman, white_queen_werewolf: buildWerewolf, white_king: buildWhiteKing, white_pawn: buildWhitePawn };
   VG.L5 = { setLightning, loadGLB, preloadGLB, buildSync, attachGLB, update, basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
 })();

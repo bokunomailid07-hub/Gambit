@@ -14,7 +14,7 @@ from mathutils import Vector, Matrix
 ROOT = os.path.abspath(os.path.join(os.path.dirname(globals().get('__file__', 'C:/Users/bokun/Documents/Gambit/tools/blender/l5_pipeline.py')), '..', '..'))
 RAW = os.path.join(ROOT, 'tools', 'raw_glb', 'level5_raw'); CROPS = os.path.join(ROOT, 'tools', 'raw_glb', 'inputs', 'level5', 'crops'); OUT = os.path.join(ROOT, 'play', 'assets', 'l5')
 DIM = dict(hips=.93, spine=.08, chest=.22, neck=.16, head=.07, shW=.205, shY=.11, upper=.29, fore=.27, hipW=.09, hipY=-.035, thigh=.42, shin=.40, ankle=.075)
-BODY_H = {'violinist': 1.66, 'guitarist': 1.66, 'vampire': 1.75, 'white_queen_human': 1.80, 'white_queen_werewolf': 2.30, 'white_king': 1.90}                      # total height incl. hair; the rig stands 1.63 m before hair
+BODY_H = {'violinist': 1.66, 'guitarist': 1.66, 'vampire': 1.75, 'white_queen_human': 1.80, 'white_queen_werewolf': 2.30, 'white_king': 1.90, 'white_pawn': 1.30}                      # total height incl. hair; the rig stands 1.63 m before hair
 TRIS = {'full': dict(body=14000, prop=3000), 'mobile': dict(body=4500, prop=1000)}
 TRIS_V = {'full': dict(body=15300, prop=0, pre=2900), 'mobile': dict(body=5400, prop=0, pre=900)}      # `pre`: what the hands, the face patch and the seam patches add after decimation, so the first attempt starts near the target      # the Vampire carries no prop: the whole budget goes to the body (decals and fangs add a few hundred)
 
@@ -550,6 +550,7 @@ def add_masks(o, who, col, hipz=None):
     co = np.array([v.co for v in o.data.vertices]); z = co[:, 2]; hi = co.max(0); col = col ** (1 / 2.2)                       # masks read the colour in the perceptual space the thresholds were tuned in
     if who == 'violinist': sk = smooth_step((.93 - z) / .40) * (z > .50)
     elif who == 'white_king': kk = hipz / DIM['hips']; sk = smooth_step((hipz - z) / (hipz - .25 * kk)) * (z < hipz) * (col.mean(1) > .28) * ~((np.abs(co[:, 0]) > .22 * kk) & (z > .62 * kk))      # the silver coat from the hip line down (0 at the hip, 1 at the hem); not the black trousers / boots inside, not the sleeves
+    elif who == 'white_pawn': sk = np.zeros(len(co))
     elif who.startswith('white_queen'): sk = np.zeros(len(co))                                # jeans and fur: no coat skirt, the hem sways through the cloth / fur strips of the rig
     elif who == 'vampire':                                                                  # the blood-red coat from the hip line down (0 at the hip, 1 at the hem at z .22); not the sleeves, not the black trousers inside the open front
         red = (col[:, 0] > col[:, 1] + .12) & (col[:, 0] > col[:, 2] + .12); sk = smooth_step((hipz - z) / (hipz - .22)) * (z < hipz) * red * ~((np.abs(co[:, 0]) > .20) & (z > .60))
@@ -2044,10 +2045,144 @@ def king_face(co, F, col, att, zc, mobile):
     col2 = col.copy(); col2[:, :3] = np.clip(c, 0, 1); log('white_king face: patch refined, mask painted'); return co, F, col2, att
 
 
+# ------------------------------------------------------------------------------------------------ White Pawn (Evil Fire Mage)
+WP_STAFF = (np.array([-.65, -.39, 0.]), np.array([-.139, -.178, 1.]))                                # the sculpt's staff: a line through the raw sculpt (units of the raw 1.94 m mesh), measured on a front depth map; the character's right hand (-x) holds it
+WP_SLAB = -.975                                                                                      # the generator turned the ground-fire ring into a slab under the boots (z below this); the hover offset is the game's job
+def wp_clean(o):
+    """raw-sculpt units (z up, facing -y): drop the slab, the fused staff (rod below and above the fist, the cross bar), loose specks; the staff is rebuilt by hand as a prop on scepter_anchor"""
+    bm = bmesh.new(); bm.from_mesh(o.data); p0, d = WP_STAFF[0], WP_STAFF[1] / np.linalg.norm(WP_STAFF[1]); kill = set()
+    for v in bm.verts:
+        c = np.array(v.co[:]); z = c[2]
+        if z < WP_SLAB: kill.add(v); continue
+        if (z < -.34 or z > .03) and z < .30:
+            t = (c - p0) @ d
+            if np.linalg.norm(c - (p0 + t * d)) < .085: kill.add(v); continue
+        if .0 < z < .14 and c[0] < -.70: kill.add(v)
+    bmesh.ops.delete(bm, geom=list(kill), context='VERTS'); bm.to_mesh(o.data); bm.free(); o.data.update()
+    n = keep_islands(o, .01, purge=True); log('white_pawn clean: islands', n, 'faces', len(o.data.polygons))
+
+
+TRIS_WP = {'full': dict(body=14700, prop=1700), 'mobile': dict(body=4500, prop=600)}
+WP_GRIP = np.array([-.389, -.235, .755]); WP_DIR = np.array([-.139, -.178, 1.0]); WP_DIR = WP_DIR / np.linalg.norm(WP_DIR)      # the right fist's centre (measured on the cleaned, normalised sculpt) and the staff's lean (outward and forward)
+WP_STAFF_LEN = 1.95; WP_STAFF_BELOW = .78                                                              # the staff is about 1.5 x the pawn's height; .78 of it is under the grip (its foot reaches the floor)
+WP_VOID = '#050507'
+WP_SK = .03                                                                                          # the share of the leg weights the robe / cape hem keeps (the rest follows the hips)
+WP_SLEEVE = .06                                                                                      # radius of the sleeve seeds round the arm bones
+WP_ARMPIT = .93                                                                                      # below this height the sleeve and the cloak are separate skins; above it (shoulders, pauldrons) one skin
+WP_COAT = 30                                                                                         # smoothing passes of the robe / cape weights over the surface
+def wp_core():
+    """joint heads measured on the cleaned, normalised sculpt (1.30 m): a stocky robed mage whose forearms are held out in front (the left one up, palm open; the right one around the staff). x = 0 is the body centre."""
+    J = {'hips': (0, .02, .58), 'spine': (0, .02, .68), 'chest': (0, 0, .80), 'neck': (0, -.06, 1.00), 'head': (0, -.09, 1.07)}
+    J.update({'uAL': (.24, -.04, .97), 'fAL': (.29, -.04, .60), 'handL': (.40, -.25, .86), 'uAR': (-.24, -.04, .97), 'fAR': (-.29, -.04, .60), 'handR': (-.39, -.235, .755)})
+    for s, sd in (('L', 1), ('R', -1)): J.update({'th' + s: (sd * .09, .02, .56), 'sh' + s: (sd * .09, -.01, .30), 'ft' + s: (sd * .09, .0, .09)})
+    return J
+WP_TIPS = {'head': (0, -.09, 1.31), 'handL': (.44, -.33, .93), 'handR': (-.43, -.31, .80), 'ftL': (.09, -.13, .03), 'ftR': (-.09, -.13, .03)}
+
+
+def wp_masks(co, z):
+    """_SKIRT: the robe below the belt and the cape behind (0 at the belt / shoulders, 1 at the ragged hem); boots, sleeves and the head do not sway. _HAIR stays zero (a hood, no hair)"""
+    boots = (np.abs(co[:, 0]) < .17) & (co[:, 1] > -.14) & (co[:, 1] < .08) & (z < .20)                                  # the boots stand under the robe: they follow the legs (the hem tips beside them are skirt)
+    robe = smooth_step((.60 - z) / .40) * (z < .60) * ~boots * (np.abs(co[:, 0]) < .34)
+    cape = smooth_step((.98 - z) / .62) * (co[:, 1] > .05) * (z < .98) * ~boots
+    sleeve = (np.abs(co[:, 0]) > .31) & (z > .55) & (co[:, 1] < .0)
+    return np.clip(np.maximum(robe, cape), 0, 1) * ~sleeve
+
+
+def wp_recolour(body):
+    """paint the hood's inside pitch black (the sculpt's smooth mask-like face sits inside the hood: a flat black void, no sculpted nose or mouth shows) and scorch the ragged hem tips with ember orange"""
+    me = body.data; me.update(); co = np.array([v.co for v in me.vertices]); nrm = np.array([v.normal for v in me.vertices]); n = len(co); buf = np.empty(n * 4, np.float32); me.color_attributes['Col'].data.foreach_get('color', buf); col = buf.reshape(n, 4)
+    pale = (col[:, :3].min(1) > .22) & ((col[:, :3].max(1) - col[:, :3].min(1)) < .18) & (co[:, 2] < 1.28); col[pale, :3] = hexlin('#1d1f25')                                      # paper-white that the projection grew past the figure's edge (cape tips, hood top) -> the robe's charcoal
+    ex = (co[:, 0] / .090) ** 2 + ((co[:, 2] - 1.145) / (np.where(co[:, 2] < 1.145, .095, .088))) ** 2; face = (ex < 1.0) & (nrm[:, 1] < -.15) & (co[:, 1] < -.14); w = smooth_step((1.12 - ex) / .30) * face
+    col[:, :3] = col[:, :3] * (1 - w[:, None]) + hexlin(WP_VOID) * w[:, None]
+    hem = smooth_step((.22 - co[:, 2]) / .22) * ((np.abs(co[:, 0]) > .15) | (co[:, 1] > .08)) * (co[:, 2] > .02); ember = hexlin('#ff5a10')
+    col[:, :3] = col[:, :3] * (1 - .55 * hem[:, None]) + ember * (.55 * hem[:, None])
+    me.color_attributes['Col'].data.foreach_set('color', col.ravel()); me.update(); log('white_pawn void', int((w > .5).sum()), 'vertices, ember hem', int((hem > .3).sum()))
+
+
+def wp_eyes(body, ao):
+    """two crisp, narrow, angled glowing eye slits suspended in the hood's dark void: emissive #ff5500, skinned 100 % to the head, a few mm in front of the face"""
+    mat = flat_mat('eye_ember', '#ff5500', .3, '#ff6a00', 3.5); out = []
+    for sd in (1, -1):
+        loc, nrm = surface_hit(body, (sd * .040, -.9, 1.158))
+        if loc is None: continue
+        nrm = Vector(nrm).normalized()
+        if nrm.y > -.2: nrm = Vector((nrm.x * .3, -.95, nrm.z * .3)).normalized()
+        u = Vector((sd, 0, 0)) - nrm * Vector((sd, 0, 0)).dot(nrm); u.normalize(); v = nrm.cross(u).normalized()
+        if v.z < 0: v = -v
+        pts = [(-.024, -.0075), (-.002, .0025), (.026, .0125), (.003, -.0015)]                                                     # inner end low, outer end raised: an angry slit
+        V = [Vector(loc) + nrm * .004 + u * a + v * b for a, b in pts]; me = bpy.data.meshes.new('eye_' + str(sd)); me.from_pydata([tuple(x) for x in V], [], [(0, 1, 2), (0, 2, 3)] if sd > 0 else [(0, 2, 1), (0, 3, 2)]); me.update()
+        o = bpy.data.objects.new('eye_slit' + ('L' if sd > 0 else 'R'), me); bpy.context.scene.collection.objects.link(o); o.data.materials.append(mat); out.append(o)
+    for o in out: bind_to_head(o, ao)
+    return out
+
+
+def tube_poly(P, pts, radii, mat, bone, seg=6):
+    pts = [np.array(p, float) for p in pts]; V, T = [], []
+    for i, p in enumerate(pts):
+        t = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]); t /= np.linalg.norm(t) + 1e-9; u = np.cross(t, (1, 0, 0) if abs(t[0]) < .9 else (0, 1, 0)); u /= np.linalg.norm(u); w = np.cross(t, u)
+        for k in range(seg): a = 2 * math.pi * k / seg; V.append(p + (math.cos(a) * u + math.sin(a) * w) * radii[i])
+    for i in range(len(pts) - 1):
+        for k in range(seg): a, b = i * seg + k, i * seg + (k + 1) % seg; T += [(a, b, b + seg), (a, b + seg, a + seg)]
+    P.add(V, T, mat, bone)
+
+
+def make_wp_staff(ao, q):
+    """the gnarled fire scepter as a prop on the right hand: a twisted dark-wood shaft with leather wraps under the fist, a cage of crooked branches cradling an emissive fire orb, trailing cloth ribbons. Built about the fist's centre WP_GRIP along WP_DIR; bone handR. Materials: staff_wood, staff_wrap, staff_orb, staff_ribbon."""
+    full = q == 'full'; P = Parts(); WOOD, WRAP, ORB, RIB = 0, 1, 2, 3; d = WP_DIR; g = WP_GRIP; u = np.cross(d, (0, 1, 0)); u /= np.linalg.norm(u); w = np.cross(d, u); top = WP_STAFF_LEN - WP_STAFF_BELOW; bot = -WP_STAFF_BELOW
+    n = 28 if full else 14; ts = np.linspace(bot, top - .16, n); sh = [g + d * t + (u * math.sin(t * 9.0) + w * math.cos(t * 7.0)) * .006 for t in ts]; rad = [.016 + .004 * math.sin(t * 13.0) - .004 * (t - bot) / (top - bot) for t in ts]
+    tube_poly(P, sh, rad, WOOD, 'handR', 7 if full else 5)
+    for z0 in (-.14, -.09, -.04, .02, .07, .12) if full else (-.12, -.04, .06):                                        # the leather wrap under and over the fist
+        c = g + d * z0; P.ring(c, d, [.0205] * 8, .035, WRAP, 'handR', 8, off=.0)
+    c0 = g + d * (top - .17); orb = g + d * (top - .02)                                                                 # the cage: five branches rise from the shaft's head, curl out and close over the orb
+    for k in range(5 if full else 4):
+        a = 2 * math.pi * k / (5 if full else 4) + .3; side = math.cos(a) * u + math.sin(a) * w; pts = []
+        for t in np.linspace(0, 1, 7 if full else 5): pts.append(c0 + d * (.17 * t + .04 * math.sin(t * 5 + k)) + side * (.062 * math.sin(math.pi * t * .92) + .012 * math.sin(t * 9 + k)))
+        tube_poly(P, pts, list(np.linspace(.0105, .0045, len(pts))), WOOD, 'handR', 5)
+    r = .042; seg = 12 if full else 7; rings = 7 if full else 4; V, T = [], []                                            # the orb: a small UV sphere
+    for i in range(rings + 1):
+        th = math.pi * i / rings
+        for k in range(seg): ph = 2 * math.pi * k / seg; V.append(orb + r * (math.sin(th) * math.cos(ph) * u + math.sin(th) * math.sin(ph) * w + math.cos(th) * d))
+    for i in range(rings):
+        for k in range(seg): a, b = i * seg + k, i * seg + (k + 1) % seg; T += [(a, b, b + seg), (a, b + seg, a + seg)]
+    P.add(V, T, ORB, 'handR')
+    for k, sd_ in enumerate((1, -1)):                                                                                   # two ribbons tied below the cage, trailing in the wind
+        pts = [c0 - d * .02 * j + (u * sd_ * .03 + w * .01) * math.sin(j * .9) + np.array([0, 0, -.045 * j * j * .12]) for j in range(6)]; nrm = [w] * len(pts)
+        P.strip(pts, nrm, list(np.linspace(.026, .012, len(pts))), .0, RIB, 'handR', u)
+    mats = [flat_mat('staff_wood', '#3a2314', .85), flat_mat('staff_wrap', '#241209', .9), flat_mat('staff_orb', '#ff8c1a', .3, '#ff6a00', 3.0), flat_mat('staff_ribbon', '#7a1a10', .9)]
+    for m in mats: m.use_backface_culling = False
+    o = parts_object(P, 'scepter_' + q, mats, ao); log('white_pawn staff', q, len(P.T), 'triangles'); return o, orb
+
+
+def wp_anchors(ao, orb):
+    return [empty('scepter_anchor', tuple(WP_GRIP), ao, 'handR', True), empty('scepter_orb', tuple(orb), ao, 'handR', True), empty('left_palm_anchor', (.405, -.265, .935), ao, 'handL', True), empty('ground_ring', (0, 0, 0), ao, 'hips', True)]
+
+
+def run_wp(sizes=('full', 'mobile')):
+    who = 'white_pawn'; cfg = CFG[who]
+    for o in list(objs()): objs().remove(o, do_unlink=True)
+    body0 = import_raw('white_pawn', who + '_hi'); wp_clean(body0); normalise(body0, BODY_H[who]); res = {}; J = wp_core(); tips = dict(WP_TIPS); log(who, 'height', round(bbox(body0)[1][2], 3))
+    for q in sizes:
+        t = cfg['tris'][q]; body = body0.copy(); body.data = body0.data.copy(); body.name = who + '_' + q; bpy.context.scene.collection.objects.link(body); bpy.context.view_layer.update()
+        n = decimate(body, t['body']); smooth_shade(body); col, feat = project_colours(body, cfg['crop'], head_z=9.0, lift=(.85, 1.15)); co = np.array([v.co for v in body.data.vertices]); sk = wp_masks(co, co[:, 2]); add_masks(body, who, col, J['hips'][2]); wp_recolour(body)
+        for nm, arr in (('_SKIRT', sk), ('_HAIR', np.zeros(len(co)))):
+            if nm in body.data.attributes: body.data.attributes.remove(body.data.attributes[nm])
+            a = body.data.attributes.new(nm, 'FLOAT', 'POINT'); a.data.foreach_set('value', arr.astype(np.float32))
+        ao = build_armature(J, 'L5rig_' + q, None, tips); M_, names_ = skin(body, ao, J, True, None, tips=tips, skirt=sk, skirt_leg=WP_SK, skirt_keep2=WP_SK, sc=1.5, arm_radius=.08, foot_cap=True, coat=(sk, WP_COAT), write=False)
+        co_, F_, col_, att_ = mesh_arrays(body); cuff = np.zeros(len(co_), bool)
+        for s_, sd_ in (('L', 1), ('R', -1)):                                                          # the sleeves lie against the cloak's flanks: seed the sleeve class along each forearm and hand, then split the mesh along the sleeve / cloak border so an arm swings free of the flank
+            e_, w_, u_ = np.array(J['fA' + s_]), np.array(J['hand' + s_]), np.array(J['uA' + s_]); cuff |= ((seg_dist(co_, e_, w_) < WP_SLEEVE) | (seg_dist(co_, w_, np.array(WP_TIPS['hand' + s_])) < WP_SLEEVE) | (seg_dist(co_, u_, e_) < WP_SLEEVE * .8)) & (co_[:, 0] * sd_ > .26)
+        co_, F_, col_, att_, M_, flat = split_seam(co_, F_, col_, att_, M_, names_, z0=WP_ARMPIT, h=.06, seeds=cuff); set_mesh(body, co_, F_, col_, att_, flat); write_skin(body, ao, names_, M_); log(who, q, 'body triangles', len(body.data.polygons))
+        staff, orb = make_wp_staff(ao, q); exp = [ao, body, staff] + wp_eyes(body, ao) + wp_anchors(ao, orb)
+        export(exp, os.path.join(OUT, who + '_' + q + TEXSUF + '.glb'), tex=False); res[q] = n
+        for e in exp: objs().remove(e, do_unlink=True)
+    return res
+
+
 CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=True, leg_ramp=None, tris=TRIS_VI, props=[('violin', 'violin', .67, -.17, 'violin_prop.png'), ('bow', None, .72, 0, None)], tex=True),
        'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), tris=TRIS_GI, props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')], tex=True),
        'white_queen_werewolf': dict(raw='white_queen_werewolf', crop='white_queen_werewolf_front.png', tex=True, tris={'full': dict(body=16300, prop=0), 'mobile': dict(body=5200, prop=0)}),
        'white_queen_human': dict(raw='white_queen_human', crop='white_queen_human_front.png', arm_clamp=True, leg_ramp=None, props=[], tex=True, tris={'full': dict(body=16200, prop=0), 'mobile': dict(body=5100, prop=0)}),
+       'white_pawn': dict(raw='white_pawn', crop='white_pawn_front.png', props=[], tex=False, tris=TRIS_WP),
        'white_king': dict(raw='white_king', crop='white_king_front.png', arm_clamp=True, leg_ramp=None, props=[], tris=TRIS_K, tex=True),
        'vampire': dict(raw='vampire', crop='vampire_front.png', arm_clamp=True, leg_ramp=None, props=[], fingers=True, tris=TRIS_V, feat_rows=.125, tex=True)}
 # anchor tables = play/js/l5_rigs.js (three x, y, z) -> Blender (x, -z, y)
@@ -2064,6 +2199,7 @@ def clean_character(who, o):                                                    
 
 def run(who, sizes=('full', 'mobile')):
     if who == 'white_queen_werewolf': return run_ww(sizes)
+    if who == 'white_pawn': return run_wp(sizes)
     cfg = CFG[who]; k = BODY_H[who] / 1.66
     for o in list(objs()): objs().remove(o, do_unlink=True)
     body0 = import_raw(cfg['raw'], who + '_hi'); normalise(body0, BODY_H[who]); clean_character(who, body0)

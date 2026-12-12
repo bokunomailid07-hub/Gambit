@@ -202,3 +202,41 @@ The face took most of its colour from the old 35 px head crop, which gave brown 
 - **`_HAIR`:** now also covers the long hair behind the neck down to the shoulder blades (0 where it leaves the head, 1 at the tips): 1,846 vertices on Full (487 behind the neck), 477 on Mobile (169). It is a position gate (behind the neck, |x| < .115, z between the head and 60 cm below the hair top), not a hair/coat split: the mask covers the yoke under the hair.
 - **Coat back:** per-texel panel detail on the back (centre seam, vent slit under the hip, curved yoke seam, waist belt with stitching, side panel seams, pleat shading, stitched hem line). Clear on Full, softer on Mobile (1024 atlas).
 - **Not done / not checked:** the 1,500-frame flicker run needs the `l5_rigs.js` proxy, which does not exist yet; the chain links are still boxes (the chain was already 3D); the mask is a faceted shell with no brow ridge; the sheet's rendered with flat or studio Workbench shading, not the game's materials; the pauldron plates are bands.
+
+## White Pawn - Evil Fire Mage (`white_pawn_full.glb` / `white_pawn_mobile.glb`)
+
+Built by `run('white_pawn')` in `tools/blender/l5_pipeline.py` (`run_wp`, no manual Blender step) from `tools/raw_glb/level5_raw/white_pawn_raw.glb` (Hunyuan3D from `crops/white_pawn_front.png`). Character creation only: no kill, no aftermath, no game wiring.
+
+| | Full | Mobile |
+|---|---|---|
+| Triangles (re-imported, importer's bone-shape helper excluded) | 16,045 (body 15,079, staff 962, eye slits 4) | 4,997 (body 4,579, staff 414, eye slits 4) |
+| Bones | 17 | 17 |
+| File size | 722 KB | 226 KB |
+| Height | 1.299 m, boots on y = 0 | 1.305 m, boots on y = 0 |
+
+- **Colour:** vertex colours projected from the front crop (no baked texture): charcoal robe, brown leather, gunmetal pauldrons, ruby brooch. The hood's face is painted `#050507` (the sculpt's smooth mask-like face is never visible) with two emissive angled slits (`#ff5500`, strength 3.5) skinned to `head`. The cloak's ragged hem is tinted ember orange (vertex colour only: it does not glow, the flames are the game's VFX).
+- **Clean-up of the sculpt:** the generator turned the ground-fire ring into a slab under the boots (cut), fused the staff to the right fist (cut; the staff is rebuilt by hand), left loose specks (dropped).
+- **Staff (hand built, skinned to `handR`):** twisted dark-wood shaft with leather wraps, five-branch cage, orb (`#ff8c1a`, emissive 3) and two ribbons, 1.95 m long (1.5 x the pawn), leaning outward and forward through the fist. The brief's `1.5 x height` is kept; `WP_STAFF_LEN` changes it.
+- **Arms and cloak:** the sleeves lie against the cloak flank in the sculpt, so the mesh is split along the sleeve / cloak border (the Violinist's and King's `split_seam`) below z = 0.93; the robe and the cape behind keep only 3 % of the leg weights at the hem (`WP_SK`), smoothed over 30 passes. `_SKIRT` = the robe below the belt and the cape (0 at the belt / shoulders, 1 at the hem), boots excluded; `_HAIR` is all zero (a hood).
+- **Anchors (empties, underscore names):** `scepter_anchor` (the fist), `scepter_orb` (the fire orb), `left_palm_anchor` (4-5 cm above the open left palm), `ground_ring` (feet centre, y = 0).
+- **Hover:** the file is NOT lifted. `VG.L5P.HOVER` = 0.14 m is the offset the game adds to the rig root; the idle's own bob (+-3.5 cm) and tilt are already in the pose (hips and feet rise together, the legs hang straight; the right knee is slightly bent).
+- **Proxy and motion:** `buildWhitePawn` in `l5_rigs.js` (the proxy hangs its arms straight down, which is the sculpt's rest pose), `play/js/l5_pawn.js` (`VG.L5P.stand / idle / anchors`), harness `tools/l5_pawn_preview.html` (`?mode=glb&q=full|mobile`, `?sheet=front`, `?fx=1` for stand-ins at the VFX anchors, `?flicker=1`). I also let every character's `glbAnchors` list copy the file's empties onto the proxy (it was King-only in `attachGLB`).
+- **Flicker (1500 frames, jittered frame times incl. zero-dt frames, Full and Mobile identical):** idle largest per-frame bone step 0.005 rad / 0.002 m, 0 pops; stand 0 rad.
+
+Stress test (Blender, arm / leg bones rotated about their heads; worst edge stretch against rest over edges of 1 cm or more, and the number of edges over 3x; most of the extreme ones are the 1-2 cm hem-tip edges):
+
+| Pose | Full | Mobile |
+|---|---|---|
+| A: both arms 80 deg forward | 25.8x / 19 | 13.5x / 25 |
+| B: arms overhead, spine 20 deg, deep step | 39.3x / 107 | 23.1x / 51 |
+| C: deep step | 22.1x / 101 | 7.7x / 24 |
+| D: deep crouch | 36.9x / 166 | 14.4x / 45 |
+
+Before the sleeve split and the hem weights the same tests gave 581 / 1258 / 222 edges over 3x in A / B / C on Full.
+
+What I could not fix:
+- The hem tips (the tattered 1-2 cm shards) still stretch 10-20x in the deep step and the crouch; an idle never moves the legs that far. A tighter boot mask made it worse (B 150, C 144), so it stays as measured.
+- The armpit under a raised arm (pose B) still has a few thin stretched triangles.
+- Colours are vertex colours projected from one view: the back of the cloak and the sides are band medians, the metal parts have no real metallic look (the loader's toon materials decide), and the sculpt's brooch, straps and pouches are only painted on.
+- The decimated body reports `Mesh ... is not valid` at export (a few degenerate triangles from the seam fill); the files load and render without errors.
+- The flames, the palm fireball and the ground ring are not built (game side VFX); `?fx=1` only marks where they go. No 8-pawn 60 FPS test: the harness runs in software, so only counts are reported.
