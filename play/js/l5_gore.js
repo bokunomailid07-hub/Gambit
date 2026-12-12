@@ -19,7 +19,7 @@
     const P = new Float32Array(N * 3), V = new Float32Array(N * 3), age = new Float32Array(N), life = new Float32Array(N), sz = new Float32Array(N); let next = 0; life.fill(0); age.fill(9);
     _o.position.set(0, -50, 0); _o.scale.setScalar(0); _o.updateMatrix(); for (let i = 0; i < N; i++) drops.setMatrixAt(i, _o.matrix); drops.instanceMatrix.needsUpdate = true;
     const poolGeo = new T.CircleGeometry(1, 28), pools = [];
-    for (let i = 0; i < (low ? 3 : 6); i++) { const m = new T.Mesh(poolGeo, bloodMat({ roughness: .08, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.rotation.x = -PI / 2; m.visible = false; m.userData.noMerge = true; m.renderOrder = 6; parent.add(m); pools.push({ m, r: 0, r1: 0, t: 0, on: false }); }
+    for (let i = 0; i < (low ? 3 : 6); i++) { const m = new T.Mesh(poolGeo, bloodMat({ color: new T.Color('#0b4fb8'), emissiveIntensity: .12, roughness: .05, opacity: .88, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.rotation.x = -PI / 2; m.visible = false; m.userData.noMerge = true; m.renderOrder = 6; parent.add(m); pools.push({ m, r: 0, r1: 0, t: 0, on: false }); }
     const parts = [], skin = new T.MeshStandardMaterial({ color: SKIN, roughness: .7 }), hair = new T.MeshStandardMaterial({ color: '#3a2c24', roughness: .9 }), stump = bloodMat({ roughness: .1 });
     const fx = { drops, pools, parts, alpha: 1, _dead: false };
 
@@ -64,7 +64,7 @@
         _o.updateMatrix(); drops.setMatrixAt(i, _o.matrix);
       }
       if (any || fx._flush) { drops.instanceMatrix.needsUpdate = true; fx._flush = any; }
-      pools.forEach(p => { if (!p.on) return; p.t += dt; const u = Math.min(1, p.t / 1.6); p.r = p.r1 * (1 - Math.pow(1 - u, 3)); p.m.scale.setScalar(Math.max(.001, p.r)); p.m.material.opacity = .92 * fx.alpha; });
+      pools.forEach(p => { if (!p.on) return; p.t += dt; const u = Math.min(1, p.t / 1.6); p.r = p.r1 * (1 - Math.pow(1 - u, 3)); p.m.scale.set(Math.max(.001, p.r), Math.max(.001, p.r * .86), 1); p.m.material.opacity = .88 * fx.alpha; });
       parts.forEach(q => {
         if (q.follow) { q.follow(q.g.position); return; } if (q.rest) return;
         q.v.y -= 9.8 * dt; q.g.position.addScaledVector(q.v, dt); q.g.rotation.x += q.w.x * dt; q.g.rotation.y += q.w.y * dt; q.g.rotation.z += q.w.z * dt;

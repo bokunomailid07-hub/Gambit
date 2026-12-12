@@ -51,7 +51,7 @@
   const _root = { position: new T.Vector3() }, _wp = new T.Vector3(), _nk = new T.Vector3(), _hd = new T.Vector3(), _dh = new T.Vector3(), _hp = new T.Vector3(), _up = new T.Vector3(), _dd = new T.Vector3(), _cb = new T.Vector3(), _tv = new T.Vector3();
   function buildQueen(type, team) {
     const hum = L5.buildSync('white_queen_human', tier()), wol = L5.buildSync('white_queen_werewolf', tier()), g = new T.Group(), low = tier() === 'mobile', vh = new T.Group(), wh = new T.Group();
-    wol.J.root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material && o.material.color) o.material.color.setScalar(.7); });   // the silver-white fur blows out under the moon, tone it down
+    wol.J.root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material && o.material.color) o.material.color.setScalar(.55); });   // the silver-white fur blows out under the moon, tone it down
     wol.J.root.visible = false; wh.matrixAutoUpdate = false; g.add(hum.J.root, wol.J.root, vh, wh);
     const vfx = XR.makeFx(vh, low);
     const ch = {
@@ -167,6 +167,7 @@
         const bite = info.anchors.head_bite; _cb.set(bite[0], bite[1], bite[2]);
         if (info.headOff && !pHead) { pHead = gore.head(_hd.clone(), vs); pHead.follow = p => { p.copy(_cb); p.y -= .02; }; }
         if (pHead && !released && t >= K.back[0]) { released = true; gore.release(pHead, _tv.set(sn * .9, 1.1, cs * .9).clone()); }
+        if (info.impact > .02) shake(.3 * info.impact);   // the module's decaying kick after the bite and the rip
         if (info.headOff && !hBite) { hBite = true; S.hs = .08; shake(.55); lens(A, V, .75, .5, .8); }
         if (info.handsOff && !hRip) { hRip = true; S.hs = .08; shake(.65); lens(A, V, .9, .6, 1);
           ['L', 'R'].forEach(sd => { proxy.J['hand' + sd].getWorldPosition(_hp); _tv.copy(_hp).sub(_wp).setY(0); if (_tv.lengthSq() < 1e-4) _tv.set(sd === 'L' ? 1 : -1, 0, 0); _tv.normalize().multiplyScalar(2.1).setY(2.5); gore.hand(_hp.clone(), _tv.clone(), vs); }); }
