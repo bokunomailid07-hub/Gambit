@@ -366,10 +366,10 @@
     let body = null; const KING = rig.id === 'white_king';
     root.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; o.castShadow = true;
       if (KING && o.name === 'lightning_strips') { rig.glbLight = rig.glbLight || lightningMaterial(); o.material = rig.glbLight; o.renderOrder = 5; return; }   // the chain's lightning: a scrolling, crackling additive ribbon (uT / uI)
-      if (KING && o.material && o.material.metalness > .5 && !o.material.userData.l5k) { const m = o.material.clone(); m.metalness = .35; m.roughness = Math.max(.4, m.roughness); if (m.emissive) { m.emissive.copy(m.color).multiplyScalar(.30); m.emissiveIntensity = 1; } m.userData.l5k = 1; o.material = m; }   // no environment map in the game: full metal reads black, so metal parts keep a lit base colour
+      if (o.material && ((KING && o.material.metalness > .5) || (/^(vm_|vs_|im_)/.test(o.material.name) && o.material.metalness > .3)) && !o.material.userData.l5k) { const m = o.material.clone(); m.metalness = .35; m.roughness = Math.max(.4, m.roughness); if (m.emissive && !m.emissive.getHex()) { m.emissive.copy(m.color).multiplyScalar(.30); m.emissiveIntensity = 1; } m.userData.l5k = 1; o.material = m; }   // no environment map in the game: full metal reads black, so metal parts keep a lit base colour
       const map = o.material && o.material.map;   // a baked colour texture (projected from the turnaround sheet) replaces the vertex colours; files without one keep working
       if (o.geometry.attributes.color || (map && o.geometry.attributes.uv)) { const sw = o.isSkinnedMesh && o.geometry.attributes._skirt; o.material = sw ? (map ? swayMaterial(U, map) : sway) : (map ? new T.MeshToonMaterial({ map, gradientMap: RAMP, side: T.DoubleSide }) : plain); if (sw) body = o; }
-      else if (o.material && o.material.emissive) o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity, 1.4); });
+      else if (o.material && o.material.emissive) { o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity, 1.4); if (/^im_flame/.test(o.material.name) && !o.material.userData.l5f) { o.material.userData.l5f = o.material.emissiveIntensity; (rig.glbFlames = rig.glbFlames || []).push(o.material); } } });   // the Violinist's green flame eyes: update() flickers them
     if (body && !rig.noInk) body.add(inkSkinned(body));   // (the werewolf has no outline hull: where its sleeve / coat seam opens, the hull showed through as black cracks)
     const rq = new T.Quaternion().copy(J.root.getWorldQuaternion(new T.Quaternion())).invert(), restW = {}, parW = {};
     Object.keys(bones).forEach(n => { restW[n] = bones[n].getWorldQuaternion(new T.Quaternion()).premultiply(rq); parW[n] = bones[n].parent.getWorldQuaternion(new T.Quaternion()).premultiply(rq); });
@@ -402,6 +402,7 @@
     const G = rig.glb; if (!G) return; const hp = rig.J.hips.getWorldPosition(_gv); dt = Math.max(1e-3, Math.min(dt || .016, .05));
     if (!G.prev) { G.prev = hp.clone(); G.sw = new T.Vector3(); } const vel = hp.clone().sub(G.prev).divideScalar(dt); G.prev.copy(hp);
     const tgt = vel.multiplyScalar(-.05); tgt.x = clamp(tgt.x, -.1, .1); tgt.y = 0; tgt.z = clamp(tgt.z, -.1, .1); if (rig.wind) tgt.add(rig.wind); G.sw.lerp(tgt, 1 - Math.exp(-dt * 7));
+    if (rig.glbFlames) { G.ft = (G.ft || 0) + dt; rig.glbFlames.forEach((m, i) => { const t = G.ft * (i ? 9.1 : 6.3) + i * 1.9; m.emissiveIntensity = m.userData.l5f * (.84 + .12 * Math.sin(t) + .07 * Math.sin(t * 2.7 + 1) + .05 * Math.sin(t * 5.3 + i)); }); }   // flame shimmer: two layers out of phase, +-15 %
     G.U.uT.value += dt; if (G.light) G.light.userData.U.uT.value += dt; G.U.uSwing.value.copy(G.sw); const k = G.tier === 'mobile' ? .8 : 1; G.U.uK.value.set(k, k);
   }
   /* async: builds the proxy rig and swaps in the sculpt. Falls back to the procedural body if the file is missing or the loader is absent. */
