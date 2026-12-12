@@ -51,6 +51,7 @@
   const _root = { position: new T.Vector3() }, _wp = new T.Vector3(), _nk = new T.Vector3(), _hd = new T.Vector3(), _dh = new T.Vector3(), _hp = new T.Vector3(), _up = new T.Vector3(), _dd = new T.Vector3(), _cb = new T.Vector3(), _tv = new T.Vector3();
   function buildQueen(type, team) {
     const hum = L5.buildSync('white_queen_human', tier()), wol = L5.buildSync('white_queen_werewolf', tier()), g = new T.Group(), low = tier() === 'mobile', vh = new T.Group(), wh = new T.Group();
+    wol.J.root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material && o.material.color && o.material.map) o.material.color.setScalar(.7); });   // the silver-white fur blows out under the moon, tone it down
     wol.J.root.visible = false; wh.matrixAutoUpdate = false; g.add(hum.J.root, wol.J.root, vh, wh);
     const vfx = XR.makeFx(vh, low);
     const ch = {
