@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><title>L5 mask preview</title>
+<style>html,body{margin:0;background:#cfc7b4}canvas{display:block}</style>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="../play/js/l5_rigs.js"></script>
+<script src="../play/js/l5_vampire.js"></script>
+<script src="../play/js/l5_violinist.js"></script>
+<body><script>
+/* Dev harness for the face masks (Vampire half-mask + rigid shades, Violinist full filigree mask + green flame eyes). Not part of the game.
+   ?who=vampire|violinist &q=full|mobile &w=1800 &h=1200 : a 3 x 2 sheet = face front, left profile, 3/4, the other 3/4, the idle full figure, the idle figure at a later time (head turns, the flame eyes flicker).
+   ?flicker=1 runs the 1500-frame jittered-frame bone-step check on the idle and writes the result to the page. ?hair=0 hides nothing (kept for symmetry with the other pages). */
+const Q = new URLSearchParams(location.search), T = THREE, L5 = VG.L5, W = +Q.get('w') || 1800, H = +Q.get('h') || 1200, WHO = Q.get('who') || 'vampire', TIER = Q.get('q') || 'full', M = WHO === 'vampire' ? VG.L5V : VG.L5I;
+const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.setClearColor('#cfc7b4'); r.setScissorTest(true); document.body.appendChild(r.domElement);
+const sc = new T.Scene(), cam = new T.PerspectiveCamera(26, 1, .05, 50);
+sc.add(new T.HemisphereLight('#fff6e8', '#6b5f55', .75)); const key = new T.DirectionalLight('#fff0d8', .95); key.position.set(3, 5, 4); sc.add(key); const rim = new T.DirectionalLight('#ffc890', .6); rim.position.set(-4, 3, -4); sc.add(rim);
+const fl = new T.Mesh(new T.CircleGeometry(3, 48), new T.MeshBasicMaterial({ color: '#b3ab97' })); fl.rotation.x = -Math.PI / 2; sc.add(fl);
+function flicker(rg, drive, N, dur) {
+  const bones = Object.values(rg.glb.bones); let prev = null, maxR = 0, maxP = 0, worst = '', pops = 0, t = 0, seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < N; i++) { const dt = 1 / 60 * (rnd() < .06 ? 0 : .4 + rnd() * 1.6), nt = t + dt, wrap = nt >= dur; t = nt % dur; drive(t); rg.J.root.updateMatrixWorld(true); L5.update(rg, dt || .001);
+    const cur = bones.map(b => [b.quaternion.clone(), b.position.clone(), b.name]);
+    if (prev && !wrap) cur.forEach((c, k) => { const q = 2 * Math.acos(Math.min(1, Math.abs(c[0].dot(prev[k][0])))), p = c[1].distanceTo(prev[k][1]); const lim = .75 * Math.max(.3, dt * 60); if (q > maxR) { maxR = q; worst = c[2] + '@' + t.toFixed(3); } if (p > maxP) maxP = p; if (q > lim) pops++; }); prev = cur; }
+  return { maxStepRad: +maxR.toFixed(3), maxStepM: +maxP.toFixed(3), worst, pops, frames: N };
+}
+(async () => {
+  const rig = await L5.loadGLB(WHO, TIER, '../play/assets/l5/'); sc.add(rig.J.root); window.L5M_RIG = rig;
+  const idle = t => { rig.J.root.position.set(0, 0, 0); M.idle(rig, t); rig.J.root.updateMatrixWorld(true); L5.update(rig, 1 / 60); };
+  if (Q.get('flicker') === '1') { const out = flicker(rig, idle, 1500, 8); r.domElement.style.display = 'none'; document.body.insertAdjacentHTML('beforeend', '<pre style="font:14px monospace">' + JSON.stringify(out, null, 1) + '</pre>'); return; }
+  const head = () => rig.J.head.getWorldPosition(new T.Vector3()), v = (az, el, d, ty, t) => ({ az, el, d, ty, t });
+  const FV = [v(0, 2, .62, 0, 0), v(-90, 2, .62, 0, 0), v(-35, 4, .62, 0, 0), v(35, 4, .62, 0, 0), v(20, 5, 5.2, .95, .4), v(-25, 5, 5.2, .95, 1.6)], cw = W / 3, ch = H / 2;
+  FV.forEach((f, i) => { idle(f.t); const hp = head(), c = f.d < 2 ? hp.clone().add(new T.Vector3(0, WHO === 'vampire' ? -.035 : -.02, 0)) : new T.Vector3(0, f.ty, 0), a = f.az * Math.PI / 180, e = f.el * Math.PI / 180;
+    const x = (i % 3) * cw, y = H - (Math.floor(i / 3) + 1) * ch; cam.aspect = cw / ch; cam.updateProjectionMatrix(); cam.position.set(c.x + Math.sin(a) * Math.cos(e) * f.d, c.y + Math.sin(e) * f.d, c.z + Math.cos(a) * Math.cos(e) * f.d); cam.lookAt(c);
+    r.setViewport(x, y, cw, ch); r.setScissor(x, y, cw, ch); r.render(sc, cam); });
+  window.L5M_READY = 1;
+})();
+</script>

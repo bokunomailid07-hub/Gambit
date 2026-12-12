@@ -16,7 +16,7 @@ RAW = os.path.join(ROOT, 'tools', 'raw_glb', 'level5_raw'); CROPS = os.path.join
 DIM = dict(hips=.93, spine=.08, chest=.22, neck=.16, head=.07, shW=.205, shY=.11, upper=.29, fore=.27, hipW=.09, hipY=-.035, thigh=.42, shin=.40, ankle=.075)
 BODY_H = {'violinist': 1.66, 'guitarist': 1.66, 'vampire': 1.75, 'white_queen_human': 1.80, 'white_queen_werewolf': 2.30, 'white_king': 1.90, 'white_pawn': 1.30}                      # total height incl. hair; the rig stands 1.63 m before hair
 TRIS = {'full': dict(body=14000, prop=3000), 'mobile': dict(body=4500, prop=1000)}
-TRIS_V = {'full': dict(body=15300, prop=0, pre=2900), 'mobile': dict(body=5400, prop=0, pre=900)}      # `pre`: what the hands, the face patch and the seam patches add after decimation, so the first attempt starts near the target      # the Vampire carries no prop: the whole budget goes to the body (decals and fangs add a few hundred)
+TRIS_V = {'full': dict(body=14900, prop=0, pre=2900), 'mobile': dict(body=5400, prop=0, pre=900)}      # `pre`: what the hands, the face patch and the seam patches add after decimation, so the first attempt starts near the target      # the Vampire carries no prop: the whole budget goes to the body (decals and fangs add a few hundred)
 
 
 def log(*a): print('[l5]', *a, flush=True)
@@ -651,6 +651,8 @@ def face_decals(who, body, ao, feat):
     if len(bl) == 2 and abs(bl[1][0] - bl[-1][0]) > .04 and abs(bl[1][1] - bl[-1][1]) < .02: xs = (abs(bl[1][0]) + abs(bl[-1][0])) / 2; zc = (bl[1][1] + bl[-1][1]) / 2; src = 'crop'
     else: xs, zc, src = (.040 if who == 'white_king' else .037), top - (.173 if who == 'white_queen_human' else KING_EYE if who == 'white_king' else .12), 'rig fallback'          # the human White Queen: the eyes sit 17 cm under the top of the hair, as drawn
     xs = float(np.clip(xs, .03, .045)); log(who, 'eye line z', round(zc, 3), 'half spacing', round(xs, 3), '(' + src + ')')
+    FACE_XS[who] = xs
+    if MASK_ON and who in ('vampire', 'violinist'): return [], zc                                           # the mask builders draw the shades / eyes
     if who in ('guitarist', 'vampire', 'white_king'):
         if who == 'white_king': lens = metal_mat('lens_black', '#0c0d10', .10, .9); rim = metal_mat('shade_rim_k', '#2b2e35', .3, .8)           # jet-black glossy round lenses
         else:
@@ -1173,7 +1175,7 @@ def violinist_detail(co, F, col, att, zc, mobile):
 
 def make_beard_and_bun(extra, ao, mobile):
     out = []; bv, bt, bcol = extra['beard']
-    if len(bt): o = mk_colour_mesh('beard', bv, bt, bcol, 0.0); bind_to_head(o, ao); out.append(o)
+    if len(bt) and not MASK_ON: o = mk_colour_mesh('beard', bv, bt, bcol, 0.0); bind_to_head(o, ao); out.append(o)
     ce, r = extra['bun']; bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1 if mobile else 2, radius=1.0)
     for v in bm.verts: v.co = Vector((v.co.x * r * 1.0, v.co.y * r * .92, v.co.z * r * .86)) + Vector(ce)
     V = np.array([tuple(v.co) for v in bm.verts]); T = [tuple(v.index for v in f.verts) for f in bm.faces]; bm.free()
@@ -1960,6 +1962,200 @@ def make_king_mask(body, ao, zc, q):
     o = parts_object(P, 'king_mask_' + q, mats, ao); log('white_king mask', q, len(P.T), 'triangles'); return o
 
 
+# ------------------------------------------------------------------------------------------------ hard-surface face masks: the Vampire's half-mask + rigid shades, the Violinist's full filigree mask + green flame eyes
+# The sculpt's own faces are lumpy (a generator artefact), so the lower face (Vampire) / the whole face (Violinist) is covered by a clean shell instead: sampled from the sculpt's front surface (the forward-most of five rays per sample, then blurred), 4.5 mm proud of
+# whatever is forward-most, with designed relief on top; flat shaded, bound 100 % to `head`. MASK_ON = False restores the old painted faces / decals.
+MASK_ON = True; FACE_XS = {}
+
+
+def _blur_nan(G, passes=2):
+    G = G.copy()
+    for _ in range(passes):
+        Pd = np.pad(G, 1, mode='edge'); acc = np.zeros_like(G); cnt = np.zeros_like(G)
+        for dj in (0, 1, 2):
+            for di in (0, 1, 2):
+                S = Pd[dj:dj + G.shape[0], di:di + G.shape[1]]; ok = ~np.isnan(S); acc += np.where(ok, S, 0.0); cnt += ok
+        G = np.where(cnt > 0, acc / np.maximum(cnt, 1), np.nan)
+    return G
+
+
+def face_shell(body, z0, z1, hw, nx, nz, relief, thick=.0045):
+    """a grid shell over the front of the face: rows z1 (top) -> z0 (bottom), half width hw(z), `relief(x, z)` extra metres proud. Returns X, Z, Y (nz x nx) and valid, plus surf(x, z) -> y (the shell's own height at a point)"""
+    X = np.zeros((nz, nx)); Z = np.zeros((nz, nx)); R = np.full((nz, nx), np.nan)
+    for j in range(nz):
+        z = z1 + (z0 - z1) * j / (nz - 1); h = hw(z); cell = 2 * h / (nx - 1)
+        for i in range(nx):
+            x = -h + 2 * h * i / (nx - 1); X[j, i] = x; Z[j, i] = z; best = None
+            for dx, dz in ((0, 0), (cell, 0), (-cell, 0), (0, cell), (0, -cell)):
+                loc, _ = ray(body, (x + dx * .5, -.7, z + dz * .5), (0, 1, 0), 1.4)
+                if loc is not None and (best is None or loc[1] < best): best = float(loc[1])
+            if best is not None: R[j, i] = best
+    S = _blur_nan(R, 2); Y = np.where(np.isnan(R), np.nan, np.minimum(S, R)); valid = ~np.isnan(Y)
+    for j in range(nz):
+        for i in range(nx):
+            if valid[j, i]: Y[j, i] = Y[j, i] - thick - relief(X[j, i], Z[j, i])
+    def surf(x, z):
+        j = int(np.argmin(np.abs(Z[:, 0] - z))); row = Y[j]; ok = ~np.isnan(row)
+        return float(np.interp(x, X[j][ok], row[ok])) if ok.sum() > 1 else float(np.nanmedian(Y))
+    return X, Z, Y, valid, surf
+
+
+def shell_tris(P, X, Z, Y, valid, mat_of, bone='head', hole=None):
+    nz, nx = X.shape
+    for j in range(nz - 1):
+        for i in range(nx - 1):
+            c = [(j, i), (j, i + 1), (j + 1, i + 1), (j + 1, i)]
+            if not all(valid[a, b] for a, b in c): continue
+            if hole is not None and hole((X[j, i] + X[j + 1, i + 1]) / 2, (Z[j, i] + Z[j + 1, i + 1]) / 2): continue
+            P.add([(X[a, b], Y[a, b], Z[a, b]) for a, b in c], [(0, 1, 2), (0, 2, 3)], mat_of(j, i, nz, nx), bone)
+
+
+def tooth(P, x, ys, ztop, ztip, w, mat, d=.0030):
+    """a 3-sided pyramid: base on the lip line (z = ztop), point at ztip, standing `d` proud of the surface at ys"""
+    V = [np.array((x - w / 2, ys, ztop)), np.array((x + w / 2, ys, ztop)), np.array((x, ys - d * .6, ztop)), np.array((x, ys - d, ztip))]
+    P.add(V, [(0, 1, 3), (1, 2, 3), (2, 0, 3)], mat, 'head')
+
+
+def ribbon_xz(P, pts, w, mat, bone='head'):
+    """a flat ribbon through (x, y, z) points, `w` wide in the XZ plane, perpendicular to the path"""
+    V = []
+    for i, p in enumerate(pts):
+        a, b = pts[max(i - 1, 0)], pts[min(i + 1, len(pts) - 1)]; d = np.array((b[0] - a[0], 0, b[2] - a[2]), float); d = d / (np.linalg.norm(d) + 1e-9); pr = np.array((-d[2], 0, d[0]))
+        V += [np.array(p, float) - pr * w / 2, np.array(p, float) + pr * w / 2]
+    T = []
+    for i in range(len(pts) - 1): a = 2 * i; T += [(a, a + 1, a + 3), (a, a + 3, a + 2)]
+    P.add(V, T, mat, bone)
+
+
+def head_lock(body, zc):
+    """the sculpt's face carries only ~44 % head weight (the rest leaks to the neck / chest), so when the head turns it slides under a mask that is rigid on `head`. Every vertex inside the head ellipsoid (hair, face, ears) goes to head = 1.0 (nothing else);
+    a 30 % wider shell blends back to the old weights, so the neck and the collar still bend."""
+    yf = ray(body, (0, -.7, zc), (0, 1, 0), 1.4)[0]; yb = ray(body, (0, .7, zc), (0, -1, 0), 1.4)[0]; yc = (float(yf[1]) + float(yb[1])) / 2 if yf is not None and yb is not None else -.04
+    hg = body.vertex_groups['head']; names = {g.index: g.name for g in body.vertex_groups}; n1 = n2 = 0
+    for v in body.data.vertices:
+        co = v.co; r = math.sqrt((co.x / .115) ** 2 + ((co.y - yc) / .135) ** 2 + ((co.z - (zc - .02)) / .165) ** 2)
+        if r >= 1.3: continue
+        k = 1.0 if r <= 1.0 else float(smooth_step((1.3 - r) / .3)); cur = {names[g.group]: g.weight for g in v.groups}
+        for nm, w in cur.items():
+            if nm != 'head': body.vertex_groups[nm].add([v.index], w * (1 - k), 'REPLACE') if w * (1 - k) > 1e-4 else body.vertex_groups[nm].remove([v.index])
+        hg.add([v.index], cur.get('head', 0.0) * (1 - k) + k, 'REPLACE'); n1 += r <= 1.0; n2 += 1
+    log('head lock', n1, 'vertices fully on head,', n2 - n1, 'blended')
+
+
+def make_vampire_mask(body, ao, zc, q):
+    """the Vampire's lacquered gothic half-mask: obsidian shell (#16181d) with crimson trim (#7a121b) around its edge, a raised nasal ridge, angular cheek plates, a jaw guard, three vents per cheek, nostril slits and a snarling mouth with a row of teeth and four fangs.
+    Materials vm_mask / vm_trim / vm_tooth / vm_dark. About 350 triangles on Full, 140 on Mobile."""
+    full = q == 'full'; P = Parts(); nx, nz = (15, 11) if full else (9, 7); zt, zb = zc - .030, zc - .128; zm = zc - .072; ss = lambda v: float(smooth_step(v)); A = lambda *v: np.array(v, float)
+    hw = lambda z: .060 * (1 - .66 * ss((zc - .080 - z) / .048))
+    def relief(x, z):
+        ridge = .0085 * math.exp(-(x / .0085) ** 2) * ss((z - (zc - .062)) / .010) * ss(((zc - .030) - z) / .010)
+        cheek = .0045 * ss((abs(x) - .020) / .012) * ss((z - (zc - .095)) / .010) * ss(((zc - .040) - z) / .010)
+        chin = .0040 * ss(((zc - .098) - z) / .012)
+        return ridge + cheek + chin
+    X, Z, Y, valid, surf = face_shell(body, zb, zt, hw, nx, nz, relief)
+    shell_tris(P, X, Z, Y, valid, lambda j, i, nz_, nx_: 1 if (j == 0 or i == 0 or j == nz_ - 2 or i == nx_ - 2) else 0)               # the outer ring of cells = the crimson trim (the top edge too)
+    seg = 8 if full else 4; ym = lambda x, z: surf(x, z)
+    for k in range(seg):                                                                                                                      # the mouth: a dark slot that follows the surface
+        xa, xb = -.034 + .068 * k / seg, -.034 + .068 * (k + 1) / seg
+        P.add([A(xa, ym(xa, zm) - .0010, zm + .0075), A(xb, ym(xb, zm) - .0010, zm + .0075), A(xb, ym(xb, zm) - .0010, zm - .0075), A(xa, ym(xa, zm) - .0010, zm - .0075)], [(0, 1, 2), (0, 2, 3)], 4, 'head')
+    ux = [-.0290 + .0145 * k for k in range(5)] if not full else [-.0305 + .0087 * k for k in range(8)]                                      # upper teeth (the fangs below replace the two at +-.0175)
+    for x in ux:
+        if abs(abs(x) - .0175) < .0045: continue
+        tooth(P, x, ym(x, zm), zm + .0070, zm - .0040, .0062, 2)
+    lx = [-.0220 + .0110 * k for k in range(5)] if not full else [-.0250 + .0100 * k for k in range(6)]
+    for x in lx:
+        if abs(abs(x) - .0110) < .003: continue
+        tooth(P, x, ym(x, zm), zm - .0070, zm + .0020, .0058, 2)
+    for sd in (-1, 1):
+        tooth(P, sd * .0175, ym(sd * .0175, zm), zm + .0075, zm - .0215, .0074, 2, d=.0042); tooth(P, sd * .0110, ym(sd * .0110, zm), zm - .0075, zm + .0095, .0062, 2, d=.0036)       # long upper fangs, short lower ones
+        for k in range(3 if full else 2):                                                                                                      # cheek vents
+            vz = zc - .040 - .0085 * k; vx = sd * .046; P.add([A(vx - .011, ym(vx - .011, vz) - .0010, vz + .0017), A(vx + .011, ym(vx + .011, vz) - .0010, vz + .0017), A(vx + .011, ym(vx + .011, vz) - .0010, vz - .0017), A(vx - .011, ym(vx - .011, vz) - .0010, vz - .0017)], [(0, 1, 2), (0, 2, 3)], 3, 'head')
+        nxs = sd * .0065; nzs = zc - .0585; P.add([A(nxs - .0032, ym(nxs, nzs) - .0012, nzs + .0020), A(nxs + .0032, ym(nxs, nzs) - .0012, nzs + .0020), A(nxs + .0032, ym(nxs, nzs) - .0012, nzs - .0020), A(nxs - .0032, ym(nxs, nzs) - .0012, nzs - .0020)], [(0, 1, 2), (0, 2, 3)], 3, 'head')
+    m0 = metal_mat('vm_mask', '#16181d', .26, .85); m1 = metal_mat('vm_trim', '#7a121b', .30, .80); m2 = flat_mat('vm_tooth', '#f1ece2', .30); m3 = flat_mat('vm_dark', '#07070a', .70); m4 = flat_mat('vm_mouth', '#3d0b12', .60)
+    o = parts_object(P, 'vampire_mask_' + q, [m0, m1, m2, m3, m4], ao); log('vampire mask', q, len(P.T), 'triangles'); return o
+
+
+def make_vampire_shades(body, ao, zc, xs, q):
+    """perfectly symmetrical rigid round shades: two flat annular rims (gunmetal, #4a4d55) with a glossy crimson-black lens each, a double nose bridge, two nose pads and straight temple arms that end inside the hair, plus two dark brow bars above. ONE rigid mesh, every vertex on `head`
+    (weight 1.0): it cannot bend. The frame plane stands 5 mm in front of the forward-most face point under the lenses (brow and cheek, not the nose: the pads reach it), so the brow never pokes through. Materials vs_frame / vs_lens / vs_brow."""
+    full = q == 'full'; P = Parts(); A = lambda *v: np.array(v, float); rl, rr = .0255, .0285; seg = 14 if full else 8
+    pts = [(sx * xs + r * math.cos(a * math.pi / 4), zc + r * math.sin(a * math.pi / 4)) for sx in (-1, 1) for a in range(8) for r in (0.0, rr * .8)]
+    ys = [float(l[1]) for l in (ray(body, (x, -.7, z), (0, 1, 0), 1.4)[0] for x, z in pts) if l is not None]; yp = min(ys) - .0050
+    yb_ = ray(body, (0, .6, zc), (0, -1, 0), 1.2)[0]; yback = float(yb_[1]) if yb_ is not None else yp + .2; ye = .5 * (yp + .0050 + yback) + .005
+    def annulus(cx, cz, r0, r1, y, depth, mat):
+        V = [A(cx + r0 * math.cos(2 * math.pi * k / seg), y, cz + r0 * math.sin(2 * math.pi * k / seg)) for k in range(seg)] + [A(cx + r1 * math.cos(2 * math.pi * k / seg), y, cz + r1 * math.sin(2 * math.pi * k / seg)) for k in range(seg)]
+        T = []
+        for k in range(seg): j = (k + 1) % seg; T += [(k, seg + k, seg + j), (k, seg + j, j)]
+        if depth > 0:
+            V += [A(v[0], y + depth, v[2]) for v in V[seg:]]
+            for k in range(seg): j = (k + 1) % seg; T += [(seg + k, 2 * seg + k, 2 * seg + j), (seg + k, 2 * seg + j, seg + j)]
+        P.add(V, T, mat, 'head')
+    for sd in (-1, 1):
+        cx = sd * xs; annulus(cx, zc, rl, rr, yp, .0030 if full else 0.0, 0)
+        V = [A(cx, yp + .0008, zc)] + [A(cx + rl * math.cos(2 * math.pi * k / seg), yp + .0008, zc + rl * math.sin(2 * math.pi * k / seg)) for k in range(seg)]; P.add(V, [(0, 1 + k, 1 + (k + 1) % seg) for k in range(seg)], 1, 'head')
+        loc, _ = ray(body, (sd * .30, yp, zc), (-sd, 0, 0), .5); xe = abs(float(loc[0])) * .985 if loc is not None else .072                  # the temple arm: from the outer rim straight back into the hair at ear height
+        p0 = A(sd * (xs + rr), yp + .0015, zc + .004); p1 = A(sd * xe, ye, zc + .006); d = p1 - p0; L = np.linalg.norm(d); d /= L; ay = np.cross((0, 0, 1), d); ay /= np.linalg.norm(ay); az = np.cross(d, ay)
+        P.box((p0 + p1) / 2, d, ay, az, L / 2, .0012, .0016, 0, 'head')
+        t = .30 * sd; loc, _ = ray(body, (sd * xs, -.7, zc + .0345), (0, 1, 0), 1.4); yb = (float(loc[1]) if loc is not None else yp + .006) - .0018
+        P.box(A(sd * xs, yb, zc + .0345), A(math.cos(t), 0, math.sin(t)), A(0, 1, 0), A(-math.sin(t), 0, math.cos(t)), .0165, .0013, .0016, 2, 'head')           # the brow bar
+        if full:
+            yf, _n = ray(body, (sd * .009, -.7, zc - .002), (0, 1, 0), 1.4); yfv = float(yf[1]) if yf is not None else yp + .008                    # a nose pad from the frame back to the nose
+            P.box(A(sd * .009, .5 * (yp + yfv), zc - .002), A(1, 0, 0), A(0, 1, 0), A(0, 0, 1), .0022, max(.5 * abs(yfv - yp), .001), .0042, 0, 'head')
+    hb = xs - rr + .0008
+    for zo in ((.012, .004) if full else (.008,)): P.box(A(0, yp, zc + zo), A(1, 0, 0), A(0, 1, 0), A(0, 0, 1), hb, .0013, .0012, 0, 'head')                    # the (double) bridge
+    m0 = metal_mat('vs_frame', '#4a4d55', .30, .85); m1 = metal_mat('vs_lens', '#2b060a', .08, .90); m2 = flat_mat('vs_brow', '#1d1618', .8)
+    nm = next(n for n in m1.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'); nm.inputs['Emission Color'].default_value = (.20, .01, .02, 1); nm.inputs['Emission Strength'].default_value = .8                            # a faint crimson read in the game's toon light
+    o = parts_object(P, 'vampire_shades_' + q, [m0, m1, m2], ao); log('vampire shades', q, len(P.T), 'triangles, frame plane y', round(yp, 4)); return o
+
+
+def make_violinist_mask(body, ao, zc, xs, q):
+    """the Violinist's full porcelain-silver masquerade mask (+ the green flame eyes + a velvet neck wrap), as three meshes bound to `head` / `neck`:
+    violinist_mask_<q>: ivory-silver shell (#cfc9be) with a straight nose, a heavy brow ridge, cheekbones, closed lips and a chin, dark almond eye sockets (#070709) with a raised bezel, engraved filigree scrolls (#4a4640) on the cheeks, temples and brow, a lip groove.
+    violinist_flames_<q>: per eye an emerald almond (#00c853 wisp, #2aff7b core, emissive 3.5) and three flame tongues licking up and out (materials im_flame_wisp / im_flame_core: l5_rigs.js flickers them).  violinist_velvet_<q>: a dark ring under the chin."""
+    full = q == 'full'; P = Parts(); F = Parts(); nx, nz = (13, 13) if full else (9, 9); zt, zb = zc + .052, zc - .122; ss = lambda v: float(smooth_step(v)); A = lambda *v: np.array(v, float); g = lambda v: math.exp(-v * v)
+    hw = lambda z: .060 * (1 - .62 * ss((zc - .045 - z) / .075)) * (1 - .40 * ss((z - (zc + .022)) / .030))
+    def relief(x, z):
+        nose = .0150 * g(x / .0075) * ss((z - (zc - .048)) / .014) * ss(((zc + .012) - z) / .016) + .0070 * g(x / .010) * g((z - (zc - .050)) / .008)
+        brow = .0070 * g((z - (zc + .020)) / .0075) * (.6 + .4 * ss(abs(x) / .02)); cheek = .0060 * g((abs(x) - .043) / .014) * g((z - (zc - .032)) / .016)
+        sock = -.0035 * g((abs(x) - xs) / .022) * g((z - zc) / .014)
+        lips = .0048 * g((z - (zc - .078)) / .0040) * g(x / .022) + .0055 * g((z - (zc - .090)) / .0050) * g(x / .018); chin = .0035 * g(x / .016) * g((z - (zc - .112)) / .012)
+        return nose + brow + cheek + sock + lips + chin
+    X, Z, Y, valid, surf = face_shell(body, zb, zt, hw, nx, nz, relief)
+    shell_tris(P, X, Z, Y, valid, lambda j, i, nz_, nx_: 1 if (j == nz_ - 2 or i == 0 or i == nx_ - 2 or j == 0) and False else 0)
+    def almond(cx, cz, a, b, s, n, tilt=.30):
+        up = [(cx + a * u, cz + tilt * a * u * s + b * (1 - u * u)) for u in np.linspace(-1, 1, n)]; lo = [(cx + a * u, cz + tilt * a * u * s - .75 * b * (1 - u * u)) for u in np.linspace(-1, 1, n)][1:-1][::-1]
+        return up + lo
+    def fan(Pp, poly, y, mat, bone='head'):
+        c = (sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly)); V = [A(c[0], y, c[1])] + [A(p[0], y, p[1]) for p in poly]; m = len(poly); Pp.add(V, [(0, 1 + k, 1 + (k + 1) % m) for k in range(m)], mat, bone)
+    n = 6 if full else 4; ye = lambda x, z, pr: surf(x, z) - pr
+    for sd in (-1, 1):
+        cx = sd * xs; cy = surf(cx, zc)
+        fan(P, almond(cx, zc, .0200, .0095, sd, n), cy - .0016, 2)                                                                                # the dark socket
+        if full:
+            o_ = almond(cx, zc, .0218, .0110, sd, n); i_ = almond(cx, zc, .0200, .0095, sd, n); V = [A(p[0], cy - .0024, p[1]) for p in o_] + [A(p[0], cy - .0024, p[1]) for p in i_]; m = len(o_)
+            T = []
+            for k in range(m): j = (k + 1) % m; T += [(k, m + k, m + j), (k, m + j, j)]
+            P.add(V, T, 1, 'head')                                                                                                                  # the raised bezel (filigree colour)
+        fan(F, almond(cx, zc, .0176, .0078, sd, n), cy - .0030, 1); fan(F, almond(cx, zc, .0118, .0046, sd, n), cy - .0036, 0)                    # the flame: a green almond with a brighter core
+        for u, h in ((.35, .010), (.62, .013), (.85, .009)) if full else ((.45, .011), (.80, .009)):
+            bx, bz = cx + sd * .0176 * u, zc + .30 * .0176 * u + .0078 * (1 - u * u); F.add([A(bx - .0035, cy - .0030, bz - .0008), A(bx + .0035, cy - .0030, bz - .0008), A(bx + sd * (.004 + .002 * u), cy - .0034, bz + h)], [(0, 1, 2)], 1, 'head')    # tongues up and out
+        for (cx2, cz2, r0, T0, ph, dr) in ((sd * .049, zc - .066, .014, 6.0, .3, sd), (sd * .050, zc + .033, .0105, 5.6, 1.2, -sd)) if full else ((sd * .049, zc - .066, .014, 5.4, .3, sd),):
+            pts = []; m = 12 if full else 7
+            for k in range(m):
+                t = T0 * k / (m - 1); r = r0 * (1 - .82 * t / T0); x = cx2 + r * math.cos(dr * t + ph); z = cz2 + r * math.sin(dr * t + ph); pts.append(A(x, surf(x, z) - .0012, z))
+            ribbon_xz(P, pts, .0020, 1)                                                                                                             # an engraved scroll
+    if full:
+        for sd in (-1, 1): ribbon_xz(P, [A(sd * x, surf(sd * x, zc + .036 + .0035 * math.sin((x - .022) / .030 * math.pi)) - .0012, zc + .036 + .0035 * math.sin((x - .022) / .030 * math.pi)) for x in np.linspace(.022, .052, 6)], .0016, 1)   # the brow flourish
+    zl = zc - .083; ribbon_xz(P, [A(x, surf(x, zl) - .0010, zl) for x in np.linspace(-.020, .020, 6 if full else 4)], .0016, 3)                                     # the lip groove
+    m0 = metal_mat('im_mask', '#cfc9be', .32, .45); m1 = metal_mat('im_filigree', '#4a4640', .32, .45); m2 = flat_mat('im_socket', '#070709', .8); m3 = flat_mat('im_groove', '#3a2a28', .8)
+    fc = flat_mat('im_flame_core', '#2aff7b', .4, '#2aff7b', 3.5); fw = flat_mat('im_flame_wisp', '#00c853', .4, '#00c853', 3.5)
+    om = parts_object(P, 'violinist_mask_' + q, [m0, m1, m2, m3], ao); of = parts_object(F, 'violinist_flames_' + q, [fc, fw], ao)
+    yb_ = ray(body, (0, .6, zc), (0, -1, 0), 1.2)[0]; yc = (surf(0, zc) + (float(yb_[1]) if yb_ is not None else surf(0, zc) + .2)) / 2 + .01                    # the velvet neck wrap under the chin
+    c, radii = limb_ring(body, (0, yc, zc - .165), (0, 0, 1), 12 if full else 8); V_ = Parts(); V_.ring(c, (0, 0, 1), [float(np.median(radii))] * len(radii), .045, 0, 'neck', len(radii), off=.0045)
+    ov = parts_object(V_, 'violinist_velvet_' + q, [flat_mat('im_velvet', '#1a1015', .9)], ao)
+    log('violinist mask', q, len(P.T), 'mask +', len(F.T), 'flame +', len(V_.T), 'velvet triangles'); return [om, of, ov]
+
+
 def make_king_lightning(ao, paths, q):
     """jagged emissive ribbons along the front chain links, as their own mesh `lightning_strips` with a UV map (u along the length, v across) so the game can scroll an emissive shader over them; material lightning_emissive (#80c5ff, strength 4)"""
     full = q == 'full'; P = Parts(); U = []; rng = np.random.RandomState(7); A = lambda *v: np.array(v, float)
@@ -2261,13 +2457,16 @@ def run(who, sizes=('full', 'mobile')):
                 skin(body, ao, Jq, cfg['arm_clamp'], cfg['leg_ramp'], parent=parent, tips=tips, fing=finfo, skirt=None, arm_block=armblk); break
         exp = [ao, body]
         decals, zc = face_decals(who, body, ao, feat); exp += decals
+        if MASK_ON and who in ('vampire', 'violinist'): head_lock(body, zc)
+        if MASK_ON and who == 'vampire': exp += [make_vampire_mask(body, ao, zc, q), make_vampire_shades(body, ao, zc, FACE_XS[who], q)]
+        if MASK_ON and who == 'violinist': exp += make_violinist_mask(body, ao, zc, FACE_XS[who], q)
         if who == 'violinist': exp += make_beard_and_bun(extra, ao, q == 'mobile') + [make_hw_violinist(body, ao, Jq, q)]
         if who == 'guitarist': exp += [make_hw_guitarist(body, ao, Jq, q)]
         if who == 'white_king':
             KING_ZS.update(hips=float(Jq['hips'][2]), spine=float(Jq['spine'][2]), chest=float(Jq['chest'][2])); hw_, paths_ = make_king_hw(body, ao, Jq, q); exp += [hw_, make_king_lightning(ao, paths_, q), make_hat(ao, zc, q), make_king_mask(body, ao, zc, q)] + king_anchors(body, ao, Jq, paths_)
         if who == 'guitarist':
             cg, ex = cigarette(body, ao, zc); exp += [cg] + ex; exp += strap_anchors(body, ao)
-        if who == 'vampire': exp += fangs(body, ao, zc) + vampire_anchors(body, ao, finfo, zc) + [make_hardware(body, ao, Jq, q), make_claws(ao, FJ, tips, q, flat_mat('claw_black', '#0a0a0e', .16))]
+        if who == 'vampire': exp += ([] if MASK_ON else fangs(body, ao, zc)) + vampire_anchors(body, ao, finfo, zc) + [make_hardware(body, ao, Jq, q), make_claws(ao, FJ, tips, q, flat_mat('claw_black', '#0a0a0e', .16))]
         for pname, raw, length, bottom, crop in cfg['props']:
             p = make_devil_guitar(q) if pname == 'guitar' else (make_bow(length) if raw is None else prop_from_raw(raw, pname, length, bottom)); p.name = pname + '_' + q
             if raw is not None and pname != 'guitar': decimate(p, t['prop']); smooth_shade(p); project_colours(p, crop, lift=(.85, 1.12))
