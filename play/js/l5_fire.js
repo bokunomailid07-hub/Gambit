@@ -3,8 +3,10 @@
    Three zones, all from the rig's anchors (L5P.anchors(rig), WORLD space):
      1. the staff crown (anchors.orb): flickering flame tongues rising from the branch cage around a glowing orb;
      2. the palm fireball (anchors.palm): a swirling ball of fire with wisps and a few embers;
-     3. the ground ring (anchors.ground): a swirling ring of low flames under the boots, dark smoke and rising embers.
-   COST: three draws per mage (the ground-ring mesh, the fire Points = additive, the smoke Points = normal blending) and nothing else: no lights, no textures, no per-frame allocation. The particles live in a fixed pool
+     3. the ground fire (anchors.ground): a ring of 14 upright, jagged flame tongues (radius .21 m: it stays inside its own square) with curling dark smoke and rising embers.
+   The tongues of all three zones are camera-facing ribbons (cylindrical billboards that lean a little toward the camera so they read from a high gameplay camera), drawn by one shader
+   (two-octave value noise: jagged edges, a tip that breaks up, yellow-white base -> orange -> red-orange tips); their world positions and heights are written per frame into one dynamic buffer.
+   COST: three draws per mage (ONE tongue mesh = every flame tongue of the three zones, the fire Points = additive, the smoke Points = normal blending) and nothing else: no lights, no textures, no per-frame allocation. The particles live in a fixed pool
    (Full 170 fire + 44 smoke, Low 110 + 22) simulated on the CPU (a few hundred small updates per mage), drawn as soft round sprites by a tiny shader that is SHARED between all mages (one program).
    The effects are written in WORLD coordinates: `holder` must cancel its parent's transform (the game sets holder.matrix = inverse(actor.matrixWorld) each frame, see l5_theme.js).
    API: make(holder, low) -> fx; step(fx, dt, anchors, k) (k 0..1 = intensity: 1 at rest, more when it casts);
@@ -13,7 +15,7 @@
 (function () {
   'use strict';
   const T = window.THREE, VG = (window.VG = window.VG || {}), PI = Math.PI, TAU = PI * 2;
-  const CORE = new T.Color('#ffd23f'), MID = new T.Color('#ff7b00'), TIP = new T.Color('#e63900'), EMB = new T.Color('#ff9a2a'), ASH = new T.Color('#4b4e58');
+  const CORE = new T.Color('#ffd23f'), MID = new T.Color('#ff7b00'), TIP = new T.Color('#e63900'), EMB = new T.Color('#ff9e1b'), ASH = new T.Color('#1c1e24');
   const rnd = (a, b) => a + Math.random() * (b - a);
 
   /* one shared program per kind: soft round sprites sized in world units */
@@ -29,42 +31,63 @@
     MS = new T.ShaderMaterial({ vertexShader: vs, fragmentShader: fsS, uniforms: { uScale: { value: 600 } }, transparent: true, depthWrite: false });
   }
 
-  /* ---- the ground ring: ONE mesh per mage, an open wall of flame tongues (kind 0) standing on a glowing flat ring (kind 1), drawn by one shader with value noise; additive, no depth write ---- */
-  let MR = null, RGEO = {};
-  function ringMat(low) {
+  /* ---- the flame tongues: ONE mesh per mage (ground 14, palm 5, crown 7; Low 9 / 4 / 5). Each tongue is a quad (4 vertices); the vertex shader stands it up at its world base point and turns it to face the camera about the vertical axis,
+     leaning its top a little toward the camera; the fragment shader cuts the jagged flame shape out of scrolling value noise. Additive, no depth write, one shared program. ---- */
+  let MR = null;
+  function tongueMat() {
     if (MR) return MR;
-    const vs = `attribute float aKind; varying vec2 vUv; varying float vKind; void main() { vUv = uv; vKind = aKind; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`;
-    const fs = `uniform float uTime; uniform float uK; varying vec2 vUv; varying float vKind;
+    const vs = `attribute vec3 aBase; attribute vec2 aDim; attribute vec2 aPh; varying vec2 vUv; varying float vSeed; varying float vT; varying float vKind;
+      void main() {
+        vec3 f = vec3(cameraPosition.x - aBase.x, 0., cameraPosition.z - aBase.z); f = normalize(f + vec3(1e-4, 0., 0.));
+        vec3 r = vec3(f.z, 0., -f.x); float y = position.y;
+        vec3 p = aBase + r * position.x * aDim.x + vec3(0., y * aDim.y, 0.) + f * (y * y * aDim.y * .20);
+        vUv = vec2(position.x * 2., y); vSeed = fract(aPh.x); vT = aPh.y; vKind = floor(aPh.x);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
+      }`;
+    const fs = `varying vec2 vUv; varying float vSeed; varying float vT; varying float vKind;
       float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }
-      vec3 ramp(float v) { return v > .55 ? mix(vec3(1., .48, .0), vec3(1., .82, .25), (v - .55) / .45) : mix(vec3(.75, .12, .02), vec3(1., .48, .0), v / .55); }
+      vec3 ramp(float v) { vec3 tip = vec3(.85, .15, .0), mid = vec3(1., .416, 0.), hot = vec3(1., .94, .47);
+        return v < .5 ? mix(tip, mid, v / .5) : mix(mid, hot, (v - .5) / .5); }
       void main() {
-        float v, a;
-        if (vKind < .5) {                                    // the wall: tongues that swirl round the ring and lick upward
-          float u = vUv.x * 14. + uTime * 1.1;
-          float f = n(vec2(u, vUv.y * 2.6 - uTime * 2.4)) * .65 + n(vec2(u * 2.1 + 3., vUv.y * 5. - uTime * 3.4)) * .35;
-          v = clamp(f * 1.45 - vUv.y * 1.15 + .22, 0., 1.); a = v * smoothstep(0., .08, vUv.y) * (1. - vUv.y * .35);
-        } else {                                             // the flat ring: a hot glow with flicker
-          float r = abs(vUv.x - .5) * 2.; float fl = .75 + .25 * n(vec2(vUv.y * 24. + uTime * 1.6, uTime * 2.));
-          v = clamp((1. - r * r) * fl, 0., 1.) * .8; a = v * .7;
-        }
-        gl_FragColor = vec4(ramp(v) * (.8 + v), a * uK);
+        float y = vUv.y, x = vUv.x;
+        float t = vT * (1.5 + vKind * .35);
+        vec2 q = vec2(x * 1.25 + vSeed * 9., y * 2.3 - t * 2.3);
+        float nz = n(q) * .6 + n(q * 2.1 + vec2(3.7, -t * 1.4)) * .4;
+        float xx = x + (nz - .5) * .95 * y;
+        float body = 1. - smoothstep(0., 1., abs(xx) / max(1. - .88 * y, .05));
+        float d = body * (1. - y * .50) + (nz - .5) * .75 * (.25 + y) - y * .30;
+        float a = smoothstep(.10, .34, d) * (1. - smoothstep(.86, 1., y));
+        float v = clamp((1. - y) * .86 + (nz - .5) * .55 - .10 + d * .15, 0., 1.);       // heat falls with height: yellow-orange base, orange body, red tips
+        gl_FragColor = vec4(ramp(v) * (.78 + .38 * v), a);
       }`;
-    MR = new T.ShaderMaterial({ vertexShader: vs, fragmentShader: fs, uniforms: { uTime: { value: 0 }, uK: { value: 1 } }, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
+    MR = new T.ShaderMaterial({ vertexShader: vs, fragmentShader: fs, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
     return MR;
   }
-  function ringGeo(low) {
-    const key = low ? 'l' : 'f'; if (RGEO[key]) return RGEO[key];
-    const N = low ? 28 : 44, pos = [], uv = [], kind = [], idx = [];
-    for (let i = 0; i <= N; i++) { const q = i / N * TAU, c = Math.cos(q), s = Math.sin(q);      // wall: bottom radius .47, top .41, .26 high
-      pos.push(c * .47, 0, s * .47, c * .41, .26, s * .41); uv.push(i / N, 0, i / N, 1); kind.push(0, 0); }
-    for (let i = 0; i < N; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    const b = pos.length / 3;
-    for (let i = 0; i <= N; i++) { const q = i / N * TAU, c = Math.cos(q), s = Math.sin(q);      // flat ring: inner .3, outer .62 (uv.x 0 / 1 across the width, uv.y round)
-      pos.push(c * .3, .004, s * .3, c * .62, .004, s * .62); uv.push(0, i / N, 1, i / N); kind.push(1, 1); }
-    for (let i = 0; i < N; i++) { const a = b + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setAttribute('aKind', new T.Float32BufferAttribute(kind, 1)); g.setIndex(idx);
-    return (RGEO[key] = g);
+  const NG = [14, 9], NP = [5, 4], NC = [7, 5];   // tongues per zone: [Full, Low]
+  function tongueGeo(n) {
+    const pos = new Float32Array(n * 12), idx = [], g = new T.BufferGeometry();
+    for (let i = 0; i < n; i++) { pos.set([-.5, 0, 0, .5, 0, 0, -.5, 1, 0, .5, 1, 0], i * 12); const a = i * 4; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setIndex(idx);
+    g.setAttribute('aBase', new T.BufferAttribute(new Float32Array(n * 12), 3).setUsage(T.DynamicDrawUsage)); g.setAttribute('aDim', new T.BufferAttribute(new Float32Array(n * 8), 2).setUsage(T.DynamicDrawUsage));
+    g.setAttribute('aPh', new T.BufferAttribute(new Float32Array(n * 8), 2).setUsage(T.DynamicDrawUsage)); return g;
+  }
+  function tongueSet(low) {   // per-tongue constants: zone, angle, radius, base width, base height, seed
+    const L = low ? 1 : 0, set = [];
+    for (let i = 0; i < NG[L]; i++) set.push({ z: 0, a: i / NG[L] * TAU + rnd(-.18, .18), r: .21 + rnd(-.015, .015), w: rnd(.12, .17), h: rnd(.19, .30), seed: i * .137 + .05, ph: rnd(0, TAU), sp: rnd(7, 11) });
+    for (let i = 0; i < NP[L]; i++) set.push({ z: 1, a: i / NP[L] * TAU + rnd(-.3, .3), r: .035, w: rnd(.045, .06), h: rnd(.09, .15), seed: 1 + i * .171 + .03, ph: rnd(0, TAU), sp: rnd(9, 14) });
+    for (let i = 0; i < NC[L]; i++) set.push({ z: 2, a: i / NC[L] * TAU + rnd(-.3, .3), r: .035, w: rnd(.07, .095), h: rnd(.20, .32), seed: 2 + i * .113 + .07, ph: rnd(0, TAU), sp: rnd(6, 10) });
+    return set;
+  }
+  function writeTongues(fx, o, pl, g, k) {
+    const geo = fx.R.geometry, B = geo.attributes.aBase.array, D = geo.attributes.aDim.array, P = geo.attributes.aPh.array, t = fx.t; let any = false;
+    fx.ts.forEach((q, i) => {
+      const c = q.z === 0 ? g : q.z === 1 ? pl : o; let w = 0, h = 0, x = 0, y = 0, z = 0;
+      if (c) { const fl = .82 + .18 * Math.sin(t * q.sp + q.ph) + .08 * Math.sin(t * q.sp * 2.3 + q.ph * 1.7); const kk = q.z === 0 ? Math.min(1.35, k) : Math.min(1.5, .8 + .2 * k);
+        w = q.w * (.9 + .1 * fl); h = q.h * fl * kk; const sw = q.z === 0 ? .012 * Math.sin(t * 2.1 + q.ph) : 0; x = c.x + Math.cos(q.a) * (q.r + sw); z = c.z + Math.sin(q.a) * (q.r + sw); y = c.y + (q.z === 0 ? .004 : q.z === 1 ? .02 : -.01); any = true; }
+      for (let v = 0; v < 4; v++) { const j = (i * 4 + v); B[j * 3] = x; B[j * 3 + 1] = y; B[j * 3 + 2] = z; D[j * 2] = w; D[j * 2 + 1] = h; P[j * 2] = q.seed; P[j * 2 + 1] = t + q.ph; }
+    });
+    geo.attributes.aBase.needsUpdate = geo.attributes.aDim.needsUpdate = geo.attributes.aPh.needsUpdate = true; fx.R.visible = any;
   }
 
   function pointsOf(n, mat) {
@@ -80,9 +103,9 @@
   function make(holder, low) {
     mats();
     const NF = low ? 110 : 170, NS = low ? 22 : 44;
-    const F = pointsOf(NF, MF), S = pointsOf(NS, MS), R = new T.Mesh(ringGeo(!!low), ringMat()); R.frustumCulled = false; R.renderOrder = 6; R.userData.noMerge = true; R.visible = false; holder.add(R, F, S);
+    const F = pointsOf(NF, MF), S = pointsOf(NS, MS), ts = tongueSet(!!low), R = new T.Mesh(tongueGeo(ts.length), tongueMat()); R.frustumCulled = false; R.renderOrder = 6; R.userData.noMerge = true; R.visible = false; holder.add(R, F, S);
     const mk = n => { const a = []; for (let i = 0; i < n; i++) a.push({ on: false, age: 0, life: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s0: .1, s1: .02, kind: 0, ph: 0, ax: 0, az: 0 }); return a; };
-    return { R, F, S, fp: mk(NF - 2), sp: mk(NS), t: 0, acc: { st: 0, pa: 0, pe: 0, gr: 0, sm: 0, ge: 0 }, low: !!low, fi: 0, si: 0, holder };
+    return { R, ts, F, S, fp: mk(NF - 2), sp: mk(NS), t: 0, acc: { st: 0, pa: 0, pe: 0, gr: 0, sm: 0, ge: 0 }, low: !!low, fi: 0, si: 0, holder };
   }
 
   function spawn(arr, idx) {   // next free slot, else recycle in ring order
@@ -102,17 +125,17 @@
   function step(fx, dt, A, k) {
     if (!A) return; dt = Math.min(dt, .05); k = k == null ? 1 : k; fx.t += dt; const t = fx.t, lowK = fx.low ? .75 : 1, a = fx.acc;
     const o = A.orb, pl = A.palm, g = A.ground;
-    if (g) { fx.R.visible = true; fx.R.position.set(g.x, g.y, g.z); const pk = 1 + .05 * Math.sin(t * 5); fx.R.scale.set(.84 * pk, 1.15 + .12 * (k - 1), .84 * pk); MR.uniforms.uTime.value = t; MR.uniforms.uK.value = Math.min(1.3, .68 * k); } else fx.R.visible = false;
+    writeTongues(fx, o, pl, g, k);
     // ---- emit ----
     if (o) { a.st += dt * 34 * k * lowK; while (a.st >= 1) { a.st -= 1; const r = rnd(0, .05), q = rnd(0, TAU);   // zone 1: tongues rising from the branch cage around the orb
         flame(fx, o.x + Math.cos(q) * r, o.y + rnd(-.02, .03), o.z + Math.sin(q) * r, rnd(-.06, .06), rnd(.7, 1.35), rnd(-.06, .06), rnd(.45, .85), rnd(.11, .17), .03, 1, rnd(.5, 1.4), q); } }
     if (pl) { a.pa += dt * 20 * k * lowK; while (a.pa >= 1) { a.pa -= 1; const q = rnd(0, TAU), r = .055;   // zone 2: wisps licking up from the ball and orbiting it
         flame(fx, pl.x + Math.cos(q) * r, pl.y + rnd(-.03, .03), pl.z + Math.sin(q) * r, Math.cos(q + 1.6) * .25, rnd(.35, .7), Math.sin(q + 1.6) * .25, rnd(.35, .6), rnd(.075, .11), .02, 2, 0, q); }
       a.pe += dt * 6 * k * lowK; while (a.pe >= 1) { a.pe -= 1; flame(fx, pl.x + rnd(-.04, .04), pl.y + .03, pl.z + rnd(-.04, .04), rnd(-.12, .12), rnd(.2, .5), rnd(-.12, .12), rnd(.8, 1.4), .014, .006, 3, 0, 0); } }
-    if (g) { a.gr += dt * 22 * k * lowK; while (a.gr >= 1) { a.gr -= 1; const q = rnd(0, TAU), r = .46 + rnd(-.04, .04);   // zone 3: the ring of low flames, swirling
-        flame(fx, g.x + Math.cos(q) * r, g.y + .012, g.z + Math.sin(q) * r, -Math.sin(q) * .9, rnd(.12, .3), Math.cos(q) * .9, rnd(.35, .55), rnd(.1, .14), .02, 4, 0, q); }
-      a.sm += dt * 11 * k * lowK; while (a.sm >= 1) { a.sm -= 1; const q = rnd(0, TAU), r = rnd(.2, .46); smoke(fx, g.x + Math.cos(q) * r, g.y + .05, g.z + Math.sin(q) * r, -Math.sin(q) * .12 + rnd(-.04, .04), rnd(.28, .5), Math.cos(q) * .12 + rnd(-.04, .04), rnd(1.2, 1.9), .09, rnd(.28, .42)); }
-      a.ge += dt * 7 * k * lowK; while (a.ge >= 1) { a.ge -= 1; const q = rnd(0, TAU), r = rnd(.2, .46); flame(fx, g.x + Math.cos(q) * r, g.y + .06, g.z + Math.sin(q) * r, rnd(-.1, .1), rnd(.35, .8), rnd(-.1, .1), rnd(1, 1.8), .014, .005, 3, 0, 0); } }
+    if (g) {
+      a.sm += dt * 10 * k * lowK; while (a.sm >= 1) { a.sm -= 1; const q = rnd(0, TAU), r = rnd(.12, .21);   // dark smoke curls out of the base of the flames, then drifts up and sideways in a slow curl
+        smoke(fx, g.x + Math.cos(q) * r, g.y + .08, g.z + Math.sin(q) * r, -Math.sin(q) * .10 + rnd(-.04, .04), rnd(.22, .42), Math.cos(q) * .10 + rnd(-.04, .04), rnd(1.3, 2.0), .07, rnd(.20, .30)); }
+      a.ge += dt * 9 * k * lowK; while (a.ge >= 1) { a.ge -= 1; const q = rnd(0, TAU), r = rnd(.08, .21); flame(fx, g.x + Math.cos(q) * r, g.y + .08, g.z + Math.sin(q) * r, rnd(-.08, .08), rnd(.35, .8), rnd(-.08, .08), rnd(1, 1.8), .014, .005, 3, 0, 0); } }
 
     // ---- simulate + write ----
     const FP = fx.F.geometry, fpos = FP.attributes.position.array, fsz = FP.attributes.aSize.array, fcol = FP.attributes.aCol.array;
@@ -136,7 +159,7 @@
       p.age += dt; const u = p.age / p.life; if (u >= 1) { p.on = false; ssz[i] = 0; continue; }
       p.x += (p.vx + Math.sin(t * 1.7 + p.ph) * .05) * dt; p.y += p.vy * dt; p.z += (p.vz + Math.cos(t * 1.4 + p.ph) * .05) * dt; p.vy *= 1 - .25 * dt;
       spos[j] = p.x; spos[j + 1] = p.y; spos[j + 2] = p.z; ssz[i] = p.s0 + (p.s1 - p.s0) * Math.sqrt(u);
-      scol[c4] = ASH.r; scol[c4 + 1] = ASH.g; scol[c4 + 2] = ASH.b; scol[c4 + 3] = .65 * Math.sin(Math.min(1, u * 6) * PI * .5) * (1 - u);
+      scol[c4] = ASH.r; scol[c4 + 1] = ASH.g; scol[c4 + 2] = ASH.b; scol[c4 + 3] = .35 * Math.sin(Math.min(1, u * 6) * PI * .5) * (1 - u);
     }
     FP.attributes.position.needsUpdate = FP.attributes.aSize.needsUpdate = FP.attributes.aCol.needsUpdate = true;
     sg.attributes.position.needsUpdate = sg.attributes.aSize.needsUpdate = sg.attributes.aCol.needsUpdate = true;
@@ -156,8 +179,8 @@
   function burst(fx, pos, n) {   // a flare of flames and embers at a world position (a cast, a hit)
     n = n || 30; for (let i = 0; i < n; i++) { const q = rnd(0, TAU), up = rnd(.2, 1), sp = rnd(.6, 1.8); flame(fx, pos.x, pos.y, pos.z, Math.cos(q) * sp * (1 - up * .4), up * sp * 1.2, Math.sin(q) * sp * (1 - up * .4), rnd(.4, .9), rnd(.06, .12), .015, i % 3 ? 2 : 3, 0, q); }
   }
-  function off(fx) { fx.R.visible = false; fx.fp.forEach(p => { p.on = false; }); fx.sp.forEach(p => { p.on = false; }); fx.F.geometry.attributes.aSize.array.fill(0); fx.S.geometry.attributes.aSize.array.fill(0); fx.F.geometry.attributes.aSize.needsUpdate = fx.S.geometry.attributes.aSize.needsUpdate = true; fx.acc.st = fx.acc.pa = fx.acc.pe = fx.acc.gr = fx.acc.sm = fx.acc.ge = 0; }
-  function dispose(fx) { fx.holder.remove(fx.R, fx.F, fx.S); fx.F.geometry.dispose(); fx.S.geometry.dispose(); }
+  function off(fx) { fx.R.visible = false; fx.R.geometry.attributes.aDim.array.fill(0); fx.R.geometry.attributes.aDim.needsUpdate = true; fx.fp.forEach(p => { p.on = false; }); fx.sp.forEach(p => { p.on = false; }); fx.F.geometry.attributes.aSize.array.fill(0); fx.S.geometry.attributes.aSize.array.fill(0); fx.F.geometry.attributes.aSize.needsUpdate = fx.S.geometry.attributes.aSize.needsUpdate = true; fx.acc.st = fx.acc.pa = fx.acc.pe = fx.acc.gr = fx.acc.sm = fx.acc.ge = 0; }
+  function dispose(fx) { fx.holder.remove(fx.R, fx.F, fx.S); fx.R.geometry.dispose(); fx.F.geometry.dispose(); fx.S.geometry.dispose(); }
 
   VG.L5FIRE = { make, step, burst, off, dispose };
 })();

@@ -2431,17 +2431,19 @@ def wp_recolour(body):
 
 
 def wp_eyes(body, ao):
-    """two crisp, narrow, angled glowing eye slits suspended in the hood's dark void: emissive #ff5500, skinned 100 % to the head, a few mm in front of the face"""
-    mat = flat_mat('eye_ember', '#ff5500', .3, '#ff6a00', 3.5); out = []
+    """two crisp, narrow, angled glowing eye slits suspended at the front opening of the hood's dark void: base #ff4500, emission #ff4a00 at strength 4.0 (glTF caps the factor at 1 and three r147 ignores the strength extension: the rig's 1.4 floor on emissiveIntensity gives orange-red; #ff8800 came out yellow), skinned 100 % to the head. They float 3.2 cm in front of the face, in the open mouth of the hood (the brim hid them from a high camera
+    at 4 mm and at 1 cm) and their plane is tipped 17 degrees upward so it faces a high gameplay camera."""
+    mat = flat_mat('eye_ember', '#ff4500', .3, '#ff4a00', 4.0); out = []
     for sd in (1, -1):
-        loc, nrm = surface_hit(body, (sd * .040, -.9, 1.158))
+        loc, nrm = surface_hit(body, (sd * .040, -.9, 1.122))
         if loc is None: continue
         nrm = Vector(nrm).normalized()
         if nrm.y > -.2: nrm = Vector((nrm.x * .3, -.95, nrm.z * .3)).normalized()
+        nrm = (nrm * math.cos(.30) + Vector((0, 0, 1)) * math.sin(.30)).normalized()                                                  # the slit's plane faces a little upward, toward a high camera
         u = Vector((sd, 0, 0)) - nrm * Vector((sd, 0, 0)).dot(nrm); u.normalize(); v = nrm.cross(u).normalized()
         if v.z < 0: v = -v
         pts = [(-.024, -.0075), (-.002, .0025), (.026, .0125), (.003, -.0015)]                                                     # inner end low, outer end raised: an angry slit
-        V = [Vector(loc) + nrm * .004 + u * a + v * b for a, b in pts]; me = bpy.data.meshes.new('eye_' + str(sd)); me.from_pydata([tuple(x) for x in V], [], [(0, 1, 2), (0, 2, 3)] if sd > 0 else [(0, 2, 1), (0, 3, 2)]); me.update()
+        V = [Vector(loc) + Vector((0, -1, 0)) * .032 + u * a + v * b for a, b in pts]; me = bpy.data.meshes.new('eye_' + str(sd)); me.from_pydata([tuple(x) for x in V], [], [(0, 1, 2), (0, 2, 3)] if sd > 0 else [(0, 2, 1), (0, 3, 2)]); me.update()
         o = bpy.data.objects.new('eye_slit' + ('L' if sd > 0 else 'R'), me); bpy.context.scene.collection.objects.link(o); o.data.materials.append(mat); out.append(o)
     for o in out: bind_to_head(o, ao)
     return out
