@@ -266,3 +266,35 @@ What I could not fix / differs from the brief:
 - **Violinist eye line:** `rig fallback` (no usable crop blob), so the flame eyes sit where the rig puts them, not where the sheet draws them.
 - **Vampire upper face:** the pale skin / brows above the shades are the baked sheet projection plus two dark brow bars; it is not repainted, and the sculpt's own forehead is still lumpy.
 - **Exporter warnings:** `Mesh geometry_0.* is not valid` (degenerate triangles from the seam fill) and, after `head_lock`, `more than 4 joint vertex influences` on the Vampire (the exporter keeps the 4 strongest and normalises).
+
+## Mask polish pass (Vampire + Violinist)
+
+What changed (`tools/blender/l5_pipeline.py`, `tools/l5_mask_preview.html`):
+- **Painted mask textures instead of relief geometry.** Both mask shells now have planar UVs and their own texture (512 px Full, 256 px Mobile), painted in numpy (`paint_vampire_mask`, `paint_violinist_mask`, `tex_material`). The vent quads, scroll ribbons and bezels are no longer modelled.
+  - **Vampire:** the shading is baked from the relief function (light from the upper left), the crest of the nasal ridge and the facet edges get a gunmetal highlight, the flanks of the nasal bridge are shaded, there are three dark breathing-vent slots per cheek with a gunmetal lip, nostril slits, and a crimson trim along the outline.
+  - **Violinist:** the base is `#d6d0c4` with `#3b3834` filigree: cheek and temple spirals with vines to the jaw, a double brow line, forehead and chin scrolls, almond eye surrounds with an outer wing, nose flanks, nostril marks, a lip line and a fleur-de-lis with a row of studs on the brow. The relief shading and the recesses are baked in, and the lips are a shade warmer.
+- **Violinist eye line.** `find_eye_sockets` measures the depth residual of the sculpt's face, but the sockets are too shallow (peaks 0.0006-0.0009 m, the two sides differ by 2.1 cm), so the result is only used as a cross-check. The eye line comes from where the drawing's own eyes land on this sculpt (`drawn_eyes`): z 1.526 (was the rig fallback 1.540) and half spacing 0.035. The flames, sockets and painted eye surrounds all use it. This is a drawing-to-sculpt mapping, not a measured socket centre.
+- **Vampire forehead.** `smooth_forehead` Laplacian-relaxes the exposed brow and forehead above the shades (72 vertices Full, 36 Mobile). The atlas gets one even pale skin tone (`#d8d2cc`, `skin_zone` hook in `bake_tex`). The grey patches above the shades are gone, but the sculpt's hair and temple strands are unchanged.
+- **Vampire Mobile trims.** Shades 108 -> 58 triangles (single-quad bridge, temples and brows, no rim outer wall), mask 146 -> 84 (7 x 6 shell grid, no vent quads). The body and hands are unchanged (5,319 body, 200 claws, 320 hardware).
+
+Counts, re-imported from the files (Blender's own "Icosphere" bone-shape helper object, 80 triangles, is excluded):
+
+| | Triangles | Size | Bones |
+|---|---|---|---|
+| Vampire Full | 16,282 (mask 345, shades 236) | 1,617 KB | 45 |
+| Vampire Mobile | 5,981 (mask 84, shades 58) | 656 KB | 45 |
+| Violinist Full | 15,937 (mask 356, flames 46, velvet 24) | 1,495 KB | 17 |
+| Violinist Mobile | 5,356 (mask 140, flames 28, velvet 16) | 558 KB | 17 |
+
+Previews: `l5_vampire_mask_preview.png` and `l5_violinist_mask_preview.png`, Full (left) and Mobile (right), faces on top and in-pose below. The in-pose tiles are `?pose=1` on `tools/l5_mask_preview.html`: the Violinist with the violin under the chin and the bow across the strings (`BOW1`, then `BOW2`), and the Vampire in the two-handed neck grab and the bite (`VG.L5V.kill` at 2.1 s and 3.95 s). **The Vampire has no sword or prop in this kit, so the "sword-combat" pose is replaced by the neck-grab pose.** No clipping between the masks, the shades, the violin or the bow is visible in these tiles.
+
+Flicker (1,500 jittered frames, idle):
+- Vampire Full and Mobile: largest bone step 0.005 rad (`fgR0_b`), 0 pops.
+- Violinist Mobile: 0.002 rad (`handR`), 0 pops.
+- **Violinist Full: not measured this pass.** The headless run never produced a result (the face and pose sheets of the same file rendered fine). The skeleton and the pose driver are identical to Mobile and only the mask mesh and texture changed, but I did not see the number.
+
+Not fixed:
+- The violin renders orange in this harness (the toon material over its vertex colours), not dark mahogany.
+- The mask textures are painted from the relief function, so the vampire half-mask still reads as a dark plate with trim from gameplay distance; the Violinist filigree reads clearly.
+- Exporter warnings are unchanged (`Mesh geometry_0.* is not valid`; more than 4 joint influences on the Vampire after `head_lock`).
+- The Vampire's face texture below the forehead is still the sheet projection with the painted grin geometry under the mask.
