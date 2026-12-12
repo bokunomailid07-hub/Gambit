@@ -51,7 +51,7 @@
   const _root = { position: new T.Vector3() }, _wp = new T.Vector3(), _nk = new T.Vector3(), _hd = new T.Vector3(), _dh = new T.Vector3(), _hp = new T.Vector3(), _up = new T.Vector3(), _dd = new T.Vector3(), _cb = new T.Vector3(), _tv = new T.Vector3();
   function buildQueen(type, team) {
     const hum = L5.buildSync('white_queen_human', tier()), wol = L5.buildSync('white_queen_werewolf', tier()), g = new T.Group(), low = tier() === 'mobile', vh = new T.Group(), wh = new T.Group();
-    wol.J.root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material && o.material.color && o.material.map) o.material.color.setScalar(.7); });   // the silver-white fur blows out under the moon, tone it down
+    wol.J.root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material && o.material.color) o.material.color.setScalar(.7); });   // the silver-white fur blows out under the moon, tone it down
     wol.J.root.visible = false; wh.matrixAutoUpdate = false; g.add(hum.J.root, wol.J.root, vh, wh);
     const vfx = XR.makeFx(vh, low);
     const ch = {
@@ -144,6 +144,7 @@
     const fx = L.wfx || (L.wfx = W5.makeFx(wh)); W5.fxOff(fx);
     const gq = A.ch.group, sync = () => { gq.updateWorldMatrix(true, false); wh.matrix.copy(gq.matrixWorld).invert(); wh.matrixWorldNeedsUpdate = true; };
     const proxy = L5.build('violinist'); proxy.J.root.traverse(o => { if (o.isMesh) o.visible = false; }); proxy.J.root.scale.setScalar(vs); A.group.add(proxy.J.root);   // an invisible stand-in for the victim (as the Vampire's): the kill drives it, the real piece copies it
+    if (V.ch.l5) { const VL = V.ch.l5; VL.busy = true; try { if (VL.id === 'vampire') V5.stand(VL.rig, 0); else if (VL.mod && VL.mod.idle) VL.mod.idle(VL.rig, 0); } catch (e) {} }   // a Level 5 victim is held upright (the cut follows the stand-in's neck)
     const vroot = V.ch.group, gore = GORE.makeFx(X.scene, low), cut = GORE.cutVictim(vroot), sn = Math.sin(A.yaw || 0), cs = Math.cos(A.yaw || 0), sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
     let howled = false, shirted = false, tPrev = 0, hBite = false, hRip = false, hThud = false, pHead = null, released = false, acc = { n: 0, w: 0 };
     const emit = (key, rate, o, dir, spd, dt) => { acc[key] = (acc[key] || 0) + rate * dt * (low ? .5 : 1); const n = Math.floor(acc[key]); if (n > 0) { acc[key] -= n; gore.spray(o, dir, n, spd, .55, 1.7); } };
@@ -182,7 +183,7 @@
       H.J.root.scale.setScalar(1); H.J.root.visible = true;
       await tween(.8, (p, raw) => { sync(); W5.manIdle(H, 0); W5.fade(H, sm(raw)); W5.fade(Wf, 1 - sm(raw)); }, ease.lin);
     } finally {
-      cut.restore(); gore.dispose(); A.group.remove(proxy.J.root); vroot.rotation.set(0, 0, 0); V.zx = 0; V.group.visible = false; V.dead = true;
+      if (V.ch.l5) V.ch.l5.busy = false; cut.restore(); gore.dispose(); A.group.remove(proxy.J.root); vroot.rotation.set(0, 0, 0); V.zx = 0; V.group.visible = false; V.dead = true;
       H.J.root.scale.setScalar(1); H.J.root.visible = true; W5.fade(H, 1); Wf.J.root.visible = false; W5.fade(Wf, 1); W5.fxOff(fx); W5.manIdle(H, 0); L.busy = false;
     }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.15);
