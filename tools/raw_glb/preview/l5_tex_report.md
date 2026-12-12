@@ -290,8 +290,7 @@ Previews: `l5_vampire_mask_preview.png` and `l5_violinist_mask_preview.png`, Ful
 
 Flicker (1,500 jittered frames, idle):
 - Vampire Full and Mobile: largest bone step 0.005 rad (`fgR0_b`), 0 pops.
-- Violinist Mobile: 0.002 rad (`handR`), 0 pops.
-- **Violinist Full: not measured this pass.** The headless run never produced a result (the face and pose sheets of the same file rendered fine). The skeleton and the pose driver are identical to Mobile and only the mask mesh and texture changed, but I did not see the number.
+- Violinist Mobile and Full: 0.002 rad (`handR`), 0 pops. The Full result came from a re-run that polled the page in real time over the DevTools protocol; the first headless `--dump-dom` runs cut off before the Full file had loaded.
 
 Not fixed:
 - The violin renders orange in this harness (the toon material over its vertex colours), not dark mahogany.
