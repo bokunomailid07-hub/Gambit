@@ -335,6 +335,22 @@
     t.onBeforeCompile = s => { Object.assign(s.uniforms, U); s.vertexShader = 'attribute float _skirt; attribute float _hair; uniform float uT; uniform vec3 uSwing; uniform vec2 uK;\n' + s.vertexShader.replace('#include <begin_vertex>', SWAY_F); };
     t.customProgramCacheKey = () => map ? 'l5swaymap' : 'l5sway'; return t;
   }
+  /* the White King's chain lightning: the file's `lightning_strips` ribbon (UV u along the strip, v across) drawn additively with a bright head that runs along it, a hash-driven crackle that re-rolls 20 times a second and a soft edge.
+     uT advances in update(); uI (L5.setLightning) is the surge: 1 = idle crackle, up to ~2.5 while he electrocutes a victim. A pure function of (uT, uI): nothing accumulates. */
+  function lightningMaterial() {
+    const white = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, T.RGBAFormat); white.needsUpdate = true; const U = { uT: { value: 0 }, uI: { value: 1 } };
+    const m = new T.MeshBasicMaterial({ color: '#cfe8ff', map: white, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
+    m.onBeforeCompile = sh => { Object.assign(sh.uniforms, U); sh.fragmentShader = 'uniform float uT; uniform float uI;\n' + sh.fragmentShader.replace('#include <output_fragment>', `
+      float sx = vUv.x * 3.2 - uT * 6.5; float bolt = pow(1.0 - fract(sx), 3.0);
+      float cr = fract(sin(floor(uT * 20.0 + vUv.x * 5.0) * 12.9898 + floor(vUv.x * 9.0) * 78.233) * 43758.5453);
+      float edge = pow(max(1.0 - abs(vUv.y - .5) * 2.0, 0.0), .55);
+      float k = (.22 + .78 * bolt) * (.55 + .9 * step(.45, cr)) * edge * uI;
+      outgoingLight = vec3(.50, .78, 1.0) * k * 2.4 + vec3(1.0) * pow(bolt, 6.0) * edge * uI;
+      diffuseColor.a = clamp(k * 1.2, 0.0, 1.0);
+      #include <output_fragment>`); };
+    m.customProgramCacheKey = () => 'l5light'; m.userData.U = U; return m;
+  }
+  function setLightning(rig, k) { const G = rig.glb; if (G && G.light) G.light.userData.U.uI.value = k; rig.lightK = k; }
   function inkSkinned(mesh) {
     const m = new T.MeshBasicMaterial({ color: '#0b0a0e', side: T.BackSide });
     m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', '#include <skinning_vertex>\n transformed += normalize(objectNormal) * .0035;'); };
@@ -347,8 +363,10 @@
     J.root.traverse(o => { if (o.isMesh && !(rig.strap && o === rig.strap.mesh)) o.visible = false; });   // the procedural body is only a pose proxy now
     J.root.add(root); J.root.updateMatrixWorld(true);
     const U = { uT: { value: 0 }, uSwing: { value: new T.Vector3() }, uK: { value: new T.Vector2(1, 1) } }, sway = swayMaterial(U), plain = toon('#ffffff', { vertexColors: true, side: T.DoubleSide });
-    let body = null;
+    let body = null; const KING = rig.id === 'white_king';
     root.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; o.castShadow = true;
+      if (KING && o.name === 'lightning_strips') { rig.glbLight = rig.glbLight || lightningMaterial(); o.material = rig.glbLight; o.renderOrder = 5; return; }   // the chain's lightning: a scrolling, crackling additive ribbon (uT / uI)
+      if (KING && o.material && o.material.metalness > .5 && !o.material.userData.l5k) { const m = o.material.clone(); m.metalness = .35; m.roughness = Math.max(.4, m.roughness); if (m.emissive) { m.emissive.copy(m.color).multiplyScalar(.30); m.emissiveIntensity = 1; } m.userData.l5k = 1; o.material = m; }   // no environment map in the game: full metal reads black, so metal parts keep a lit base colour
       const map = o.material && o.material.map;   // a baked colour texture (projected from the turnaround sheet) replaces the vertex colours; files without one keep working
       if (o.geometry.attributes.color || (map && o.geometry.attributes.uv)) { const sw = o.isSkinnedMesh && o.geometry.attributes._skirt; o.material = sw ? (map ? swayMaterial(U, map) : sway) : (map ? new T.MeshToonMaterial({ map, gradientMap: RAMP, side: T.DoubleSide }) : plain); if (sw) body = o; }
       else if (o.material && o.material.emissive) o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity, 1.4); });
@@ -367,7 +385,8 @@
     const fb = [];   // finger bones (fgL0_a .. fgR3_c, thumbL_a, thumbL_b, ...): the same retarget, from the proxy's finger pivots. The Vampire's file has them, the Violinist's and Guitarist's do not.
     ['L', 'R'].forEach(s => { if (rig.fingers && rig.fingers[s]) rig.fingers[s].forEach((f, i) => f.forEach((p, j) => { const n = 'fg' + s + i + '_' + 'abc'[j]; if (bones[n]) fb.push([bones[n], p, n]); })); if (rig.thumbs && rig.thumbs[s]) rig.thumbs[s].forEach((p, j) => { const n = 'thumb' + s + '_' + 'ab'[j]; if (bones[n]) fb.push([bones[n], p, n]); }); });
     const restPos = bones.hips.position.clone(), hq = parW.hips.clone().invert();
-    rig.glb = { tier, root, bones, byName, U };
+    if (KING && rig.glbAnchors) rig.glbAnchors.forEach(n => { const e = byName[n], a = rig.anchors[n]; if (!e || !a || !a.parent) return; e.updateMatrixWorld(true); a.position.copy(a.parent.worldToLocal(e.getWorldPosition(_gv).clone())); });   // the sculpt's measured chest anchors (chain_x, chain_shoulderL/R, lightning_core) replace the proxy's guesses
+    rig.glb = { tier, root, bones, byName, U, light: rig.glbLight || null };
     rig.glbSync = () => {
       J.root.updateMatrixWorld(true);
       for (const n in J) { const b = bones[n]; if (b) b.quaternion.copy(parW[n]).invert().multiply(J[n].quaternion).multiply(restW[n]); }
@@ -382,8 +401,8 @@
   function update(rig, dt) {
     const G = rig.glb; if (!G) return; const hp = rig.J.hips.getWorldPosition(_gv); dt = Math.max(1e-3, Math.min(dt || .016, .05));
     if (!G.prev) { G.prev = hp.clone(); G.sw = new T.Vector3(); } const vel = hp.clone().sub(G.prev).divideScalar(dt); G.prev.copy(hp);
-    const tgt = vel.multiplyScalar(-.05); tgt.x = clamp(tgt.x, -.1, .1); tgt.y = 0; tgt.z = clamp(tgt.z, -.1, .1); G.sw.lerp(tgt, 1 - Math.exp(-dt * 7));
-    G.U.uT.value += dt; G.U.uSwing.value.copy(G.sw); const k = G.tier === 'mobile' ? .8 : 1; G.U.uK.value.set(k, k);
+    const tgt = vel.multiplyScalar(-.05); tgt.x = clamp(tgt.x, -.1, .1); tgt.y = 0; tgt.z = clamp(tgt.z, -.1, .1); if (rig.wind) tgt.add(rig.wind); G.sw.lerp(tgt, 1 - Math.exp(-dt * 7));
+    G.U.uT.value += dt; if (G.light) G.light.userData.U.uT.value += dt; G.U.uSwing.value.copy(G.sw); const k = G.tier === 'mobile' ? .8 : 1; G.U.uK.value.set(k, k);
   }
   /* async: builds the proxy rig and swaps in the sculpt. Falls back to the procedural body if the file is missing or the loader is absent. */
   function loadGLB(id, tier, base) {
@@ -460,6 +479,47 @@
     J.root.updateMatrixWorld(true); return rig;
   }
 
-  const BUILD = { violinist: buildViolinist, guitarist: buildGuitarist, vampire: buildVampire, white_queen_human: buildWhiteQueenHuman, white_queen_werewolf: buildWerewolf };
-  VG.L5 = { loadGLB, preloadGLB, buildSync, attachGLB, update, basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
+  /* ---------- White King: the Alucard-inspired royal (1.90 m with the hair, the hat on top) ----------
+     Standard 17-joint skeleton scaled by K = 1.90 / 1.66; the file (white_king_<tier>.glb) has no finger bones, the sculpt's hands are mittens, so the proxy's fingers are only visible in proxy mode.
+     Props in the file (not joints): hat (on head), king_hw (spiked pauldrons, plate bands, the silver chain), king_mask (the 3D half-mask), lightning_strips (the chain's lightning, see lightningMaterial), the lens decals.
+     Anchors (proxy groups; chain_x / chain_shoulderL/R / lightning_core take the sculpt's measured positions when the file is attached): hand_grabL/R (palm centre), chain_x (where the chain crosses the chest), chain_shoulderL/R,
+     lightning_core, slam_L/R (the pauldron spike tips, for the shoulder slam), chain_tip (the end of the chain he throws: a free group on the root that the motion module moves). */
+  const KING_K = 1.90 / 1.66;
+  function buildWhiteKing() {
+    const K = KING_K, J = skeleton(K), D = J.root.userData.D, silver = toon('#d8dee9', { side: T.DoubleSide }), silverD = toon('#9aa3b2', { side: T.DoubleSide }), blk = toon('#101114'), boot = toon('#0b0b0e'), gun = toon('#4a4f58'), chain = toon('#b0b8c4'), hairC = toon('#eef2f7'), bone = toon('#eef2f7'), lensM = new T.MeshBasicMaterial({ color: '#0a0b0e' });
+    const HL = hand(J, 'L', 1, '#e8d8cc', '#0b0b0e', false), HR = hand(J, 'R', -1, '#e8d8cc', '#0b0b0e', false);
+    const rig = { id: 'white_king', height: 1.90, J, fingers: { L: HL.fingers, R: HR.fingers }, thumbs: { L: HL.thumb, R: HR.thumb }, props: {}, parts: {}, anchors: {}, glbAnchors: ['chain_x', 'chain_shoulderL', 'chain_shoulderR', 'lightning_core'] };
+    // torso: dark charcoal waistcoat under the long open silver coat with a popped collar
+    put(J.hips, cyl(.15 * K, .16 * K, .15 * K, 18), blk, { p: [0, .04, 0], s: [1, 1, .72] }); put(J.spine, cyl(.134 * K, .145 * K, .16 * K, 18), toon('#23252b'), { p: [0, .06, 0], s: [1, 1, .72] });
+    put(J.chest, loft(TORSO), silver, { s: [1.12, 1.05, .78], name: 'coatChest' }); put(J.chest, box(.15, .32, .012), toon('#23252b'), { p: [0, .05, .14], noInk: 1 }); put(J.neck, cyl(.046, .052, .1, 12), blk, { p: [0, .02, 0], noInk: 1 });
+    const col = grp(J.chest, 'collar', 0, .15, 0); [-1, 1].forEach(sd => put(col, ext([[sd * .06, 0], [sd * .11, .0], [sd * .115, .075], [sd * .07, .06]], .013, .003), silver, { p: [0, 0, .05], r: [-.14, 0, 0], name: 'collarWing' })); put(col, box(.22, .1, .014), silver, { p: [0, .05, -.09], r: [.3, 0, 0], name: 'collarBack' });
+    put(J.spine, box(.04, .035, .012), chain, { p: [0, .03, .122], noInk: 1 });   // the ornate belt buckle
+    // the coat tails: six panels hinged at the hips (the sway), hem at the ankles
+    [['skirtFL', .14, 1.05], ['skirtSL', 1.19, 1.05], ['skirtBL', 2.24, PI - 2.24], ['skirtBR', PI, PI - 2.24], ['skirtSR', 4.04, 1.05], ['skirtFR', 5.09, 1.05]].forEach(a => { const g = grp(J.hips, a[0], 0, 0, 0); rig.parts[a[0]] = g;
+      put(g, hang(new T.CylinderGeometry(.17 * K, .34 * K, .84 * K, 14, 1, true, a[1], a[2])), silver, { s: [1, 1, .8], name: a[0] + 'Mesh' }); });
+    // arms: silver sleeves, plate bands and the spiked gunmetal pauldrons; black gloves
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => { const ua = J['uA' + s], fa = J['fA' + s], th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s];
+      put(ua, sph(.06 * K, 12, 10), gun, { noInk: 1 }); put(ua, cyl(.05 * K, .045 * K, D.upper, 14), silver, { name: 'sleeveU' + s }); [.1, .2, .3].forEach(y => put(ua, new T.TorusGeometry(.049 * K, .007, 6, 16), gun, { p: [0, -y * K, 0], r: [PI / 2, 0, 0], noInk: 1 }));
+      for (let i = 0; i < 5; i++) put(ua, cone(.012, .06), gun, { p: [sd * (.03 + i * .014) * K, .06 * K, (i % 2 ? .03 : -.03)], r: [0, 0, -sd * (.5 + i * .12)], noInk: 1 });
+      put(fa, sph(.05 * K, 12, 8), silver, { noInk: 1 }); put(fa, cyl(.048 * K, .042 * K, D.fore, 14), silver, { name: 'sleeveF' + s });
+      put(th, cyl(.08 * K, .06 * K, D.thigh, 14), blk, { name: 'thigh' + s }); put(th, sph(.08 * K, 12, 10), blk, { noInk: 1 }); put(sh, cyl(.058 * K, .045 * K, D.shin, 14), blk, { name: 'shin' + s }); put(sh, sph(.054 * K, 10, 8), blk, { noInk: 1 });
+      put(ft, cyl(.056, .064, .28, 12), boot, { p: [0, .17, 0] }); put(ft, caps(.057, .13), boot, { p: [0, -.03, .06], r: [PI / 2, 0, 0], s: [1, 1.15, .8] }); put(ft, box(.115, .03, .3), toon('#050506'), { p: [0, -.068, .06], noInk: 1 }); });
+    // the chain: a diagonal X over the chest and a loop round the ribs
+    const cx = grp(J.chest, 'chainX', 0, .02, .15); [[.7, 0], [-.7, 0]].forEach(a => put(cx, new T.TorusGeometry(.008, .0035, 5, 10), chain, { noInk: 1 })); put(J.chest, new T.TorusGeometry(.17, .009, 6, 26), chain, { p: [0, -.08, 0], r: [PI / 2, 0, 0], s: [1.08, .8, 1], noInk: 1 });
+    [[1, .7], [-1, -.7]].forEach(([sd, a]) => { const bar = put(J.chest, cyl(.007, .007, .36, 6), chain, { p: [sd * .0, .06, .14], r: [0, 0, a], noInk: 1 }); bar.position.y += .18 * .0; });
+    // head: the half-mask, the round black lenses, the hair and the wide hat
+    const hd = J.head; put(hd, sph(.088, 16, 12), toon('#e8d8cc'), { p: [0, .065, 0], s: [1, 1.1, 1.02], name: 'skull' }); put(hd, new T.SphereGeometry(.094, 14, 10, 0, PI * 2, 0, 1.55), hairC, { p: [0, .075, -.012], r: [-.5, 0, 0], s: [1.04, 1.1, 1.1], name: 'hairCap' });
+    put(hd, box(.11, .1, .02), bone, { p: [0, -.012, .082], name: 'mask' }); [-1, 1].forEach(sd => put(hd, new T.CircleGeometry(.022, 18), lensM, { p: [sd * .04, .078, .092], noInk: 1, name: 'lens' }));
+    for (let i = 0; i < 5; i++) { const a = grp(hd, 'hairBack' + i, (i - 2) * .04, .12, -.085); put(a, caps(.026, .3), hairC, { p: [0, -.19, -.01], r: [.12, 0, (i - 2) * .05], noInk: 1 }); }
+    const hat = grp(hd, 'hat', 0, .12, 0); put(hat, new T.CylinderGeometry(.27, .27, .012, 26), silver, { p: [0, .0, 0], s: [1, 1, .85], name: 'brim' }); put(hat, new T.CylinderGeometry(.1, .115, .12, 16), silver, { p: [0, .065, 0], name: 'crown' });
+    J.root.updateMatrixWorld(true);
+    // anchors
+    const A = rig.anchors; A.mouth = grp(hd, 'mouthAnchor', 0, -.012, .09); A.chinTip = grp(hd, 'chinTip', 0, -.055, .06);
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => { A['hand_grab' + s] = grp(J['hand' + s], 'hand_grab' + s, 0, -.05, 0); A['chain_shoulder' + s] = grp(J.chest, 'chain_shoulder' + s, sd * .14, .2, 0); A['slam_' + s] = grp(J.chest, 'slam_' + s, sd * .27 * K, .26 * K, .0); });
+    A.chain_x = grp(J.chest, 'chain_x', 0, .03, .16); A.lightning_core = grp(J.chest, 'lightning_core', 0, .04, .16); A.chain_tip = grp(J.root, 'chain_tip', 0, 1.2, .5);
+    return rig;
+  }
+
+  const BUILD = { violinist: buildViolinist, guitarist: buildGuitarist, vampire: buildVampire, white_queen_human: buildWhiteQueenHuman, white_queen_werewolf: buildWerewolf, white_king: buildWhiteKing };
+  VG.L5 = { setLightning, loadGLB, preloadGLB, buildSync, attachGLB, update, basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
 })();
