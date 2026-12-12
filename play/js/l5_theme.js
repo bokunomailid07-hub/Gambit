@@ -9,8 +9,8 @@
 (function () {
   'use strict';
   const VG = window.VG, T = window.THREE, X = VG.S3, S = X.S, { tween, wait, ease, lerp } = X, PI = Math.PI;
-  const L5 = VG.L5, G = VG.L5G, I = VG.L5I, V5 = VG.L5V, XR = VG.L5X;
-  const WHO = { 'black:king': 'guitarist', 'black:bishop': 'violinist', 'black:pawn': 'vampire' }, IDS = ['guitarist', 'violinist', 'vampire'];
+  const L5 = VG.L5, G = VG.L5G, I = VG.L5I, V5 = VG.L5V, XR = VG.L5X, W5 = VG.L5W, GORE = VG.L5B;
+  const WHO = { 'black:king': 'guitarist', 'black:bishop': 'violinist', 'black:pawn': 'vampire', 'white:queen': 'queen' }, IDS = ['guitarist', 'violinist', 'vampire', 'white_queen_human', 'white_queen_werewolf'];
   const MOD = { guitarist: G, violinist: I, vampire: V5 };
   const tier = () => ((VG.ThemeRuntime && VG.ThemeRuntime.profile && VG.ThemeRuntime.profile.mobile) || (window.matchMedia && matchMedia('(pointer:coarse)').matches) ? 'mobile' : 'full');
   const phase = () => VG.SEQ._phase, face = (a, b) => VG.SEQ._face(a, b);
@@ -22,6 +22,7 @@
   function build(type, team) {
     const id = WHO[team + ':' + type];
     if (!id) return VG.W.build(type, team);
+    if (id === 'queen') return buildQueen(type, team);
     const rig = L5.buildSync(id, tier()), W0 = VG.W.build('pawn', 'white'), holder = new T.Group(), low = tier() === 'mobile';   // (a Theme 2 pawn only for its scale: the board is built for that height)
     const k = W0.hSq / 1.2 * 1; rig.J.root.scale.setScalar(rig.scale = id === 'vampire' ? 1.0 : 1.0);   // 1 rig unit = 1 board unit (see FIT below)
     const mod = MOD[id], fx = id === 'guitarist' ? G.makeFx(holder, low ? 'low' : 'full') : id === 'violinist' ? I.makeFx(holder, low ? 'low' : 'full') : V5.makeFx(holder);
@@ -45,6 +46,28 @@
     return ch;
   }
 
+
+  /* ---------- the White Queen: a calm man who tears himself into the Werewolf (two rigs in one actor; effects live in world space through a holder that cancels the actor's transform) ---------- */
+  const _wp = new T.Vector3(), _nk = new T.Vector3(), _hd = new T.Vector3(), _dh = new T.Vector3(), _hp = new T.Vector3(), _up = new T.Vector3(), _dd = new T.Vector3(), _cb = new T.Vector3(), _tv = new T.Vector3();
+  function buildQueen(type, team) {
+    const hum = L5.buildSync('white_queen_human', tier()), wol = L5.buildSync('white_queen_werewolf', tier()), g = new T.Group(), low = tier() === 'mobile', vh = new T.Group(), wh = new T.Group();
+    wol.J.root.visible = false; wh.matrixAutoUpdate = false; g.add(hum.J.root, wol.J.root, vh, wh);
+    const vfx = XR.makeFx(vh, low);
+    const ch = {
+      group: g, hSq: 1.8, l5: { id: 'queen', rig: hum, wolf: wol, mod: W5, vfx, holder: vh, whold: wh, t: 0, busy: false, uid: nextId++ }, type, team, def: { gait: {} }, reach: .9,
+      getPose() { return { p: new T.Vector3(), d: new T.Vector3(0, 1, 0), r: 0, two: 0 }; }, anchor() { return new T.Vector3(); }, mouth() { return new T.Vector3(); },
+      update(a, dt) {
+        const L = ch.l5; if (L.busy) return; L.t += dt;
+        if (!L.wfx) { L.wfx = W5.makeFx(wh); W5.fxOff(L.wfx); }
+        a.group.updateWorldMatrix(true, false); wh.matrix.copy(a.group.matrixWorld).invert(); wh.matrixWorldNeedsUpdate = true;   // the effects are authored in world space
+        if (a.speed > .12) { W5.manWalk(hum, a.gait / (6.2 * W5.MAN_WALK_V)); W5.fxAura(L.wfx, a.group, L.t, .3); }
+        else { W5.manIdle(hum, L.t); W5.fxAura(L.wfx, a.group, L.t, .45); }
+        if (L5.update) L5.update(hum, dt);
+      }
+    };
+    return ch;
+  }
+
   /* ---------- helpers ---------- */
   const go = (a, B, dur, e) => { const p0 = a.pos.clone(); return tween(dur, p => { a.pos.x = lerp(p0.x, B.x, p); a.pos.z = lerp(p0.z, B.z, p); }, e || ease.io); };
   const adj = (A, P, back) => { const d = P.clone().sub(A.pos).setY(0), L = d.length(); return A.pos.clone().addScaledVector(d.normalize(), Math.max(0, L - back)); };
@@ -63,7 +86,7 @@
 
   /* ---------- plain move ---------- */
   async function l5Move(A, B) {
-    const SP = { king: .72, bishop: .8, pawn: .8 }[A.type] || .8, n = stepsTo(A, B);
+    const SP = { king: .72, bishop: .8, pawn: .8, queen: 1.3 }[A.type] || .8, n = stepsTo(A, B);
     const vp = A.ch.l5 && A.ch.l5.id === 'vampire'; if (vp) { A.ch.l5.upT = 1; }
     face(A, B); await wait(vp ? .62 : .12); try { await go(A, B, (.9 / SP) * n + .3); } finally { if (vp) A.ch.l5.upT = 0; }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.18);
@@ -112,11 +135,63 @@
     try { await go(A, B, .9, ease.io); } finally { L.upT = 0; }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.15);
   }
+
+  async function capQueen(A, V, B) {
+    const L = A.ch.l5, H = L.rig, Wf = L.wolf, low = tier() === 'mobile', vh = V.ch.hSq || 1.66, vs = vh / 1.66, K = W5.K, TF = W5.TF, wh = L.whold;
+    face(A, V.pos); face(V, A.pos);
+    const stand = adj(A, V.pos, W5.VICT.z + .1); await go(A, stand, .9 + .1 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos); L.busy = true;
+    const fx = L.wfx || (L.wfx = W5.makeFx(wh)); W5.fxOff(fx);
+    const sync = () => { A.group.updateWorldMatrix(true, false); wh.matrix.copy(A.group.matrixWorld).invert(); wh.matrixWorldNeedsUpdate = true; };
+    const proxy = L5.build('violinist'); proxy.J.root.traverse(o => { if (o.isMesh) o.visible = false; }); proxy.J.root.scale.setScalar(vs); A.group.add(proxy.J.root);   // an invisible stand-in for the victim (as the Vampire's): the kill drives it, the real piece copies it
+    const vroot = V.ch.group, gore = GORE.makeFx(X.scene, low), cut = GORE.cutVictim(vroot), sn = Math.sin(A.yaw || 0), cs = Math.cos(A.yaw || 0), sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+    let howled = false, shirted = false, tPrev = 0, hBite = false, hRip = false, hThud = false, pHead = null, released = false, acc = { n: 0, w: 0 };
+    const emit = (key, rate, o, dir, spd, dt) => { acc[key] = (acc[key] || 0) + rate * dt * (low ? .5 : 1); const n = Math.floor(acc[key]); if (n > 0) { acc[key] -= n; gore.spray(o, dir, n, spd, .55, 1.7); } };
+    try {
+      // 1. the halt, the agony, the shirt tears, the swap, the howl
+      await stageTimeline(TF.end, t => {
+        sync(); const info = W5.transform({ human: H, wolf: Wf, fx }, t); fx.ring.position.set(A.pos.x, .04, A.pos.z);
+        if (L5.update) L5.update(info.sw > .5 ? Wf : H, .016);
+        if (t >= info.shirtT && !shirted) { shirted = true; shake(.2); }
+        if (t >= info.howlT && !howled) { howled = true; shake(.35); lens(A, V, .5, .3, .6); }
+      });
+      // 2. the kill
+      W5.fxOff(fx); H.J.root.visible = false; Wf.J.root.visible = true; W5.fade(Wf, 1); const ctx = { wolf: Wf, victim: proxy, fx, victimHeight: vh };
+      await stageTimeline(K.end, t => {
+        sync(); const r = W5.kill(ctx, t), info = r.info, dt = Math.max(0, t - tPrev); tPrev = t; if (L5.update) L5.update(Wf, .016);
+        proxy.J.root.updateMatrixWorld(true); proxy.J.root.getWorldPosition(_wp); V.pos.x = _wp.x; V.pos.z = _wp.z; V.zx = Math.max(0, _wp.y); vroot.rotation.order = 'YXZ'; vroot.rotation.x = proxy.J.root.rotation.x;
+        // the cut: head half-space at the proxy's neck, both wrists as half-cylinders
+        proxy.J.neck.getWorldPosition(_nk); proxy.J.head.getWorldPosition(_hd); _dh.copy(_hd).sub(_nk); cut.head(_nk, _dh, info.headOff);
+        ['L', 'R'].forEach(sd => { proxy.J['hand' + sd].getWorldPosition(_hp); proxy.J['uA' + sd].getWorldPosition(_up); _dd.copy(_hp).sub(_up); cut.hand(sd, _tv.copy(_hp).addScaledVector(_dd.normalize(), -.05 * vs), _dd, info.handsOff, .12 * vs); });
+        const bite = info.anchors.head_bite; _cb.set(bite[0], bite[1], bite[2]);
+        if (info.headOff && !pHead) { pHead = gore.head(_hd.clone(), vs); pHead.follow = p => { p.copy(_cb); p.y -= .02; }; }
+        if (pHead && !released && t >= K.back[0]) { released = true; gore.release(pHead, _tv.set(sn * .9, 1.1, cs * .9).clone()); }
+        if (info.headOff && !hBite) { hBite = true; hs(65); shake(.55); lens(A, V, .75, .5, .8); }
+        if (info.handsOff && !hRip) { hRip = true; hs(70); shake(.65); lens(A, V, .9, .6, 1);
+          ['L', 'R'].forEach(sd => { proxy.J['hand' + sd].getWorldPosition(_hp); _tv.copy(_hp).sub(_wp).setY(0); if (_tv.lengthSq() < 1e-4) _tv.set(sd === 'L' ? 1 : -1, 0, 0); _tv.normalize().multiplyScalar(2.1).setY(2.5); gore.hand(_hp.clone(), _tv.clone(), vs); }); }
+        if (info.headOff && t < K.biteT + 1.5) emit('n', 95 * (1 - Math.min(1, (t - K.biteT) / 1.5)), _nk, _dd.set(sn * .35, .9, cs * .35), 2.6, dt);
+        if (info.handsOff && t < K.ripT + 1.1) ['L', 'R'].forEach((sd, i) => { proxy.J['hand' + sd].getWorldPosition(_hp); _tv.copy(_hp).sub(_wp).setY(0).normalize(); emit('w' + i, 70 * (1 - Math.min(1, (t - K.ripT) / 1.1)), _hp, _dd.set(_tv.x, .45, _tv.z), 2.2, dt); });
+        if (info.thud && !hThud) { hThud = true; shake(.45); gore.pool(V.pos.x - sn * .15, V.pos.z - cs * .15, .62 * vs); } if (!info.thud) hThud = false;
+        gore.step(dt);
+      });
+      // 3. the beast straightens, the victim and the blood fade
+      await stageTimeline(1.6, t => { sync(); W5.after(ctx, t); if (L5.update) L5.update(Wf, .016); const a = 1 - sm((t - .35) / 1.1); XR.fade(vroot, a); gore.fade(a); gore.step(.016); });
+      // 4. the beast walks to the square and turns back into the man
+      face(A, B); const p0 = A.pos.clone();
+      await tween(.9, (p, raw) => { A.pos.x = lerp(p0.x, B.x, p); A.pos.z = lerp(p0.z, B.z, p); sync(); W5.beastWalk(Wf, raw * .9); if (L5.update) L5.update(Wf, .016); }, ease.io);
+      H.J.root.scale.setScalar(1); H.J.root.visible = true;
+      await tween(.8, (p, raw) => { sync(); W5.manIdle(H, 0); W5.fade(H, sm(raw)); W5.fade(Wf, 1 - sm(raw)); }, ease.lin);
+    } finally {
+      cut.restore(); gore.dispose(); A.group.remove(proxy.J.root); vroot.rotation.set(0, 0, 0); V.zx = 0; V.group.visible = false; V.dead = true;
+      H.J.root.scale.setScalar(1); H.J.root.visible = true; W5.fade(H, 1); Wf.J.root.visible = false; W5.fade(Wf, 1); W5.fxOff(fx); W5.manIdle(H, 0); L.busy = false;
+    }
+    X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.15);
+  }
   async function l5Cap(A, V, B) {
     const id = A.ch.l5.id, cam = VG.WM && VG.WM.camPush ? VG.WM.camPush(A, V, .6) : null;
     try {
       if (id === 'guitarist') await capSonic(A, V, B, pick(id, 3), id);
       else if (id === 'violinist') await capSonic(A, V, B, pick(id, 2), id);
+      else if (id === 'queen') await capQueen(A, V, B);
       else await capVampire(A, V, B);
     } finally { if (cam) cam(); }
   }
