@@ -5,7 +5,7 @@
      2. the palm fireball (anchors.palm): a swirling ball of fire with wisps and a few embers;
      3. the ground ring (anchors.ground): a swirling ring of low flames under the boots, dark smoke and rising embers.
    COST: two THREE.Points draws per mage (fire = additive, smoke = normal blending) and nothing else: no lights, no textures, no per-frame allocation. The particles live in a fixed pool
-   (Full 150 fire + 40 smoke, Low 70 + 18) simulated on the CPU (a few hundred small updates per mage), drawn as soft round sprites by a tiny shader that is SHARED between all mages (one program).
+   (Full 170 fire + 44 smoke, Low 110 + 22) simulated on the CPU (a few hundred small updates per mage), drawn as soft round sprites by a tiny shader that is SHARED between all mages (one program).
    The effects are written in WORLD coordinates: `holder` must cancel its parent's transform (the game sets holder.matrix = inverse(actor.matrixWorld) each frame, see l5_theme.js).
    API: make(holder, low) -> fx; step(fx, dt, anchors, k) (k 0..1 = intensity: 1 at rest, more when it casts);
         burst(fx, pos, n) (a flare of flames and embers at a world position); off(fx) (clear all and hide); dispose(fx).
@@ -13,7 +13,7 @@
 (function () {
   'use strict';
   const T = window.THREE, VG = (window.VG = window.VG || {}), PI = Math.PI, TAU = PI * 2;
-  const CORE = new T.Color('#ffd23f'), MID = new T.Color('#ff7b00'), TIP = new T.Color('#e63900'), EMB = new T.Color('#ff9a2a'), ASH = new T.Color('#2a2a2e');
+  const CORE = new T.Color('#ffd23f'), MID = new T.Color('#ff7b00'), TIP = new T.Color('#e63900'), EMB = new T.Color('#ff9a2a'), ASH = new T.Color('#4b4e58');
   const rnd = (a, b) => a + Math.random() * (b - a);
 
   /* one shared program per kind: soft round sprites sized in world units */
@@ -41,7 +41,7 @@
 
   function make(holder, low) {
     mats();
-    const NF = low ? 70 : 150, NS = low ? 18 : 40;
+    const NF = low ? 110 : 170, NS = low ? 22 : 44;
     const F = pointsOf(NF, MF), S = pointsOf(NS, MS); holder.add(F, S);
     const mk = n => { const a = []; for (let i = 0; i < n; i++) a.push({ on: false, age: 0, life: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s0: .1, s1: .02, kind: 0, ph: 0, ax: 0, az: 0 }); return a; };
     return { F, S, fp: mk(NF - 2), sp: mk(NS), t: 0, acc: { st: 0, pa: 0, pe: 0, gr: 0, sm: 0, ge: 0 }, low: !!low, fi: 0, si: 0, holder };
@@ -62,7 +62,7 @@
   function ramp(u, out) { if (u < .35) out.copy(CORE).lerp(MID, u / .35); else out.copy(MID).lerp(TIP, (u - .35) / .65); return out; }
 
   function step(fx, dt, A, k) {
-    if (!A) return; dt = Math.min(dt, .05); k = k == null ? 1 : k; fx.t += dt; const t = fx.t, lowK = fx.low ? .55 : 1, a = fx.acc;
+    if (!A) return; dt = Math.min(dt, .05); k = k == null ? 1 : k; fx.t += dt; const t = fx.t, lowK = fx.low ? .75 : 1, a = fx.acc;
     const o = A.orb, pl = A.palm, g = A.ground;
     // ---- emit ----
     if (o) { a.st += dt * 34 * k * lowK; while (a.st >= 1) { a.st -= 1; const r = rnd(0, .05), q = rnd(0, TAU);   // zone 1: tongues rising from the branch cage around the orb
@@ -70,10 +70,10 @@
     if (pl) { a.pa += dt * 20 * k * lowK; while (a.pa >= 1) { a.pa -= 1; const q = rnd(0, TAU), r = .055;   // zone 2: wisps licking up from the ball and orbiting it
         flame(fx, pl.x + Math.cos(q) * r, pl.y + rnd(-.03, .03), pl.z + Math.sin(q) * r, Math.cos(q + 1.6) * .25, rnd(.35, .7), Math.sin(q + 1.6) * .25, rnd(.35, .6), rnd(.075, .11), .02, 2, 0, q); }
       a.pe += dt * 6 * k * lowK; while (a.pe >= 1) { a.pe -= 1; flame(fx, pl.x + rnd(-.04, .04), pl.y + .03, pl.z + rnd(-.04, .04), rnd(-.12, .12), rnd(.2, .5), rnd(-.12, .12), rnd(.8, 1.4), .014, .006, 3, 0, 0); } }
-    if (g) { a.gr += dt * 60 * k * lowK; while (a.gr >= 1) { a.gr -= 1; const q = rnd(0, TAU), r = .28 + rnd(-.03, .03);   // zone 3: the ring of low flames, swirling
-        flame(fx, g.x + Math.cos(q) * r, g.y + .012, g.z + Math.sin(q) * r, -Math.sin(q) * .5, rnd(.22, .5), Math.cos(q) * .5, rnd(.4, .7), rnd(.085, .125), .02, 4, 0, q); }
-      a.sm += dt * 11 * k * lowK; while (a.sm >= 1) { a.sm -= 1; const q = rnd(0, TAU), r = rnd(.12, .3); smoke(fx, g.x + Math.cos(q) * r, g.y + .05, g.z + Math.sin(q) * r, -Math.sin(q) * .12 + rnd(-.04, .04), rnd(.28, .5), Math.cos(q) * .12 + rnd(-.04, .04), rnd(1.2, 1.9), .09, rnd(.28, .42)); }
-      a.ge += dt * 7 * k * lowK; while (a.ge >= 1) { a.ge -= 1; const q = rnd(0, TAU), r = rnd(.1, .3); flame(fx, g.x + Math.cos(q) * r, g.y + .06, g.z + Math.sin(q) * r, rnd(-.1, .1), rnd(.35, .8), rnd(-.1, .1), rnd(1, 1.8), .014, .005, 3, 0, 0); } }
+    if (g) { a.gr += dt * 120 * k * lowK; while (a.gr >= 1) { a.gr -= 1; const q = rnd(0, TAU), r = .46 + rnd(-.04, .04);   // zone 3: the ring of low flames, swirling
+        flame(fx, g.x + Math.cos(q) * r, g.y + .012, g.z + Math.sin(q) * r, -Math.sin(q) * .9, rnd(.12, .3), Math.cos(q) * .9, rnd(.35, .55), rnd(.1, .14), .02, 4, 0, q); }
+      a.sm += dt * 11 * k * lowK; while (a.sm >= 1) { a.sm -= 1; const q = rnd(0, TAU), r = rnd(.2, .46); smoke(fx, g.x + Math.cos(q) * r, g.y + .05, g.z + Math.sin(q) * r, -Math.sin(q) * .12 + rnd(-.04, .04), rnd(.28, .5), Math.cos(q) * .12 + rnd(-.04, .04), rnd(1.2, 1.9), .09, rnd(.28, .42)); }
+      a.ge += dt * 7 * k * lowK; while (a.ge >= 1) { a.ge -= 1; const q = rnd(0, TAU), r = rnd(.2, .46); flame(fx, g.x + Math.cos(q) * r, g.y + .06, g.z + Math.sin(q) * r, rnd(-.1, .1), rnd(.35, .8), rnd(-.1, .1), rnd(1, 1.8), .014, .005, 3, 0, 0); } }
 
     // ---- simulate + write ----
     const FP = fx.F.geometry, fpos = FP.attributes.position.array, fsz = FP.attributes.aSize.array, fcol = FP.attributes.aCol.array;
@@ -97,7 +97,7 @@
       p.age += dt; const u = p.age / p.life; if (u >= 1) { p.on = false; ssz[i] = 0; continue; }
       p.x += (p.vx + Math.sin(t * 1.7 + p.ph) * .05) * dt; p.y += p.vy * dt; p.z += (p.vz + Math.cos(t * 1.4 + p.ph) * .05) * dt; p.vy *= 1 - .25 * dt;
       spos[j] = p.x; spos[j + 1] = p.y; spos[j + 2] = p.z; ssz[i] = p.s0 + (p.s1 - p.s0) * Math.sqrt(u);
-      scol[c4] = ASH.r; scol[c4 + 1] = ASH.g; scol[c4 + 2] = ASH.b; scol[c4 + 3] = .5 * Math.sin(Math.min(1, u * 6) * PI * .5) * (1 - u);
+      scol[c4] = ASH.r; scol[c4 + 1] = ASH.g; scol[c4 + 2] = ASH.b; scol[c4 + 3] = .65 * Math.sin(Math.min(1, u * 6) * PI * .5) * (1 - u);
     }
     FP.attributes.position.needsUpdate = FP.attributes.aSize.needsUpdate = FP.attributes.aCol.needsUpdate = true;
     sg.attributes.position.needsUpdate = sg.attributes.aSize.needsUpdate = sg.attributes.aCol.needsUpdate = true;
