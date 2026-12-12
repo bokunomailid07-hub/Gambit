@@ -1385,13 +1385,19 @@ def make_devil_guitar(q):
 # ------------------------------------------------------------------------------------------------ baked colour texture (projected from the turnaround sheets)
 INPUTS = os.path.join(ROOT, 'tools', 'raw_glb', 'inputs', 'level5'); TEXSRC = os.path.join(RAW, 'tex')
 TEXON = True; TEXSUF = ''; TEXWARP = {}; TEXDBG = None                                                         # TEXSUF = '_tex' writes <id>_<tier>_tex.glb next to the old files
-def cut_sheet(src, box, out, width=560, pad=14, fill=None, paint=None):
+def cut_sheet(src, box, out, width=560, pad=14, fill=None, paint=None, ell=None, unblue=None):
     """one view of a multi-view turnaround sheet -> its own file in level5_raw/tex/ (the figure centred in a canvas of the paper colour: load_sheet wants the figure between 30 % and 72 % of the width). box = (x0, y0, x1, y1) in sheet pixels, y down."""
     os.makedirs(TEXSRC, exist_ok=True); dst = os.path.join(TEXSRC, out)
     if os.path.exists(dst): return dst
     img = bpy.data.images.load(os.path.join(INPUTS, src), check_existing=False); W, H = img.size; im = np.array(img.pixels[:], np.float32).reshape(H, W, 4)[::-1, :, :3].copy(); bpy.data.images.remove(img)
     bg = np.median(im[2:14, 2:14].reshape(-1, 3), 0)
     for fx0, fy0, fx1, fy1, fc in (fill or []): im[fy0:fy1, fx0:fx1] = fc                                      # paint a prop held in front of the figure over with the coat colour
+    for cx_, cy_, rx_, ry_, fc_ in (ell or []):                                                                  # filled ellipses (cx, cy, rx, ry, colour): the hair cap that takes the King's hat's place, the redrawn lenses
+        yy_, xx_ = np.ogrid[:im.shape[0], :im.shape[1]]; im[((xx_ - cx_) / rx_) ** 2 + ((yy_ - cy_) / ry_) ** 2 <= 1] = fc_
+    for ux0, uy0, ux1, uy1 in (unblue or []):                                                                    # the drawn lightning (blue-white glow) inside the rectangles is taken out: the game animates its own
+        sub_ = im[uy0:uy1, ux0:ux1]; m_ = np.zeros(im.shape[:2], bool); m_[uy0:uy1, ux0:ux1] = (sub_[..., 2] - sub_[..., 0] > .06) & (sub_[..., 2] > .70)
+        for _ in range(3): m_ = m_ | np.roll(m_, 1, 0) | np.roll(m_, -1, 0) | np.roll(m_, 1, 1) | np.roll(m_, -1, 1)
+        if m_.any(): im = inpaint(im, m_, blur=4)
     if paint:                                                                                                   # a held prop (the violin's brown wood, the bow's pale stick) taken out of the drawing: its pixels inside the rectangles are filled in from the coat around them
         m = np.zeros(im.shape[:2], bool)
         for px0, py0, px1, py1 in paint:
@@ -1496,6 +1502,16 @@ def cut_guitarist_views():
 def cut_wqh_views():
     """the human White Queen's turnaround sheet (864 x 1152: front, side facing left, back, 3/4): one view per file; the 3/4 is a cross-check only"""
     for nm, box in (('front', (34, 296, 258, 928)), ('side', (268, 296, 408, 928)), ('back', (418, 296, 634, 928))): cut_sheet('white_queen_human_turnaround.png', box, 'wqh_%s.png' % nm)
+
+
+def cut_king_views():
+    """the King's turnaround sheet (864 x 1152: front, left profile, back, 3/4): one view per file. The HAT is painted out of every view (it is its own prop; a flat silver hair cap takes its place, so the figure keeps its height), the face inset is taken out, the front's lenses are
+    redrawn over the cap (the landmarks for the head alignment) and the drawn lightning on the chest is inpainted (the game animates its own). The 3/4 view is not used."""
+    bg = (.961, .953, .902); hair = (.80, .82, .86); lens = (.063, .067, .078); sh = 'white_king_turnaround.png'
+    cut_sheet(sh, (20, 276, 272, 878), 'wk_front.png', fill=[(15, 274, 97, 360, bg), (20, 274, 262, 328, bg)], ell=[(148, 314, 26, 22, hair), (135, 333.5, 9, 8, lens), (157, 333.5, 9, 8, lens)], unblue=[(70, 380, 232, 560)])
+    cut_sheet(sh, (16, 276, 98, 362), 'wk_inset.png', fill=[(80, 306, 98, 332, (.80, .80, .77))])                  # the sheet's face inset (the mask, the nose cavity, the teeth): the front figure's hat brim pokes into it from the right
+    cut_sheet(sh, (276, 276, 424, 878), 'wk_side.png', fill=[(262, 274, 422, 330, bg)], ell=[(312, 318, 30, 26, hair)])
+    cut_sheet(sh, (414, 276, 652, 878), 'wk_back.png', fill=[(440, 274, 626, 333, bg)], ell=[(532, 322, 28, 22, hair)], unblue=[(440, 380, 625, 560)])
 
 
 def cut_wqw_views():
@@ -1649,6 +1665,23 @@ def fur_tone(P, N, out, fc):
     log('fur tone: texels', len(P), 'mean lum', round(float(lum.mean()), 3), '->', round(float((out @ np.array([.30, .59, .11])).mean()), 3)); return out
 
 
+def king_mask_texels(P, N, out, zc):
+    """the King's bone-white half-mask painted PER TEXEL (crisp at any atlas size; the vertex-colour version is as coarse as the mesh): the same layout as king_face (nose bridge to chin, nose cavity, a toothy grin with two long fangs, a thin dark edge line, pale skin beside it). Colours are sRGB."""
+    hx = lambda h: np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]); zm = zc - .078; head = P[P[:, 2] > zc - .14]; ylim = float(head[:, 1].min()) + .040
+    x, z, y = P[:, 0], P[:, 2], P[:, 1]; fx = (np.abs(x) < .11) & (z > zc - .14) & (z < zc + .04) & (y < ylim) & (N[:, 1] < -.10)
+    soft = smooth_step((.11 - np.abs(x)) / .03) * smooth_step((z - (zc - .15)) / .02) * smooth_step(((zc + .04) - z) / .02) * fx; c = out.copy()
+    w_s = soft * smooth_step(((zc + .02) - z) / .012); c = c * (1 - .7 * w_s)[:, None] + hx('#d9d6d6')[None, :] * (.7 * w_s)[:, None]
+    hw = .058 - .020 * np.clip((zm - z) / .05, 0, 1); inside = smooth_step((hw - np.abs(x)) / .003) * smooth_step(((zc - .020) - z) / .003) * smooth_step((z - (zc - .128)) / .003) * soft
+    c = c * (1 - inside)[:, None] + hx('#e9ecf1')[None, :] * inside[:, None]
+    def paint(wt, h):
+        nonlocal c; w = np.clip(wt * inside, 0, 1)[:, None]; c = c * (1 - w) + hx(h)[None, :] * w
+    paint(np.exp(-(((np.abs(x) - hw) / .0013) ** 2)) * .9, '#3b4048'); paint(np.exp(-((x / .007) ** 2 + ((z - (zc - .040)) / .011) ** 2)) * 1.0, '#16171b')
+    half = .036; hh = .0075 * np.sqrt(np.clip(1 - (x / half) ** 2, 0, 1)) + .0008; dz = z - zm; inw = 1 - smooth_step((np.abs(x) - half) / .0025)
+    paint((1 - smooth_step((np.abs(dz) - hh) / .0009)) * inw, '#101114'); paint((1 - smooth_step((np.abs(dz) - (hh - .0010)) / .0009)) * inw * (np.abs(np.sin(np.pi * x / .0052)) > .22), '#f6f7f9')
+    for sd in (1, -1): paint(inw * (np.abs(x - sd * .014) < .0036 * np.clip(1 - (zm - hh - z) / .016, 0, 1)) * ((z < zm - hh + .0010) & (z > zm - hh - .016)), '#fbfbfd')
+    return np.clip(c, 0, 1)
+
+
 def bake_tex(who, q, body, S, extra_warp=None):
     """Project the sheet views onto the unwrapped body (front / side / back, weighted by how squarely a texel faces each camera, occlusion-tested with a BVH), blend over the vertex-colour rasterisation (what no view sees keeps its painted colour),
     pad the islands, and attach the result to the body as a plain Principled BSDF image material. Returns the image."""
@@ -1702,6 +1735,7 @@ def bake_tex(who, q, body, S, extra_warp=None):
         lum_ = np.clip(out.mean(1, keepdims=True), .25, .8); out = out * (1 - k_ * zone)[:, None] + np.array(rgb_)[None, :] * (.86 + .3 * (lum_ - .25)) * (k_ * zone)[:, None]
         lz_, lh_ = ml; line = smooth_step(1 - np.abs(P[:, 2] - lz_) / lh_) * smooth_step((.024 - np.abs(P[:, 0])) / .006) * fz; out = out * (1 - .75 * line)[:, None] + np.array([.40, .26, .24])[None, :] * (.75 * line)[:, None]
     if cfg.get('fur'): out = fur_tone(P, N, out, cfg['fur'])
+    if cfg.get('king_mask') and cfg['king_mask'].get('mix', 1.0) > 0: km = king_mask_texels(P, N, out, cfg['king_mask']['z']); out = out * (1 - cfg['king_mask']['mix']) + km * cfg['king_mask']['mix']
     # lighten the sheet's drawn shadows a little (the game applies its own toon shading)
     if cfg.get('stubble'):
         out = clean_mouth(P, N, out, cfg['stubble'])
@@ -1764,6 +1798,9 @@ def vampire_warp(view, P, px, py, sc, sh):
 
 
 TEXWARP['vampire'] = vampire_warp
+KING_MASK_MIX = 1.0                                                                           # how much of the procedural mask (king_mask_texels) goes over the sheet's face inset layer
+TEX['white_king'] = dict(views=dict(front='wk_front.png', side='wk_side.png', back='wk_back.png'), side_front='left', head=.24, share=.38, layers=[dict(file='wk_front.png', kind='front', lm=dict(px=(280.0, 71.5, 22.0), x=.040, z=1.793)), dict(file='wk_back.png', kind='back'), dict(file='wk_side.png', kind='side', mir=.6),
+        dict(file='wk_inset.png', kind='front', y0=35.1, y1=450.8, xc=278.55, gain=3.0, force=.8, noforce=True, zone=lambda P, N: smooth_step((.075 - np.abs(P[:, 0])) / .012) * smooth_step((P[:, 2] - 1.69) / .012) * smooth_step((1.865 - P[:, 2]) / .012) * np.clip((-N[:, 1] - .2) / .4, 0, 1))], king_mask=dict(z=1.793, mix=KING_MASK_MIX))
 # ------------------------------------------------------------------------------------------------ White King (Alucard-inspired gothic royal): silver coat, wide hat, bone half-mask, spiked pauldrons, electrified chain
 KING_SK = .12                                                                                 # the hem keeps this share of the leg weights (the Violinist and Vampire use .12): the King's coat is wide and a deep step stretched it harder
 KING_HEM = .50                                                                                # below this height (x scale) the coat follows the legs like the boots; above it the hem is skirt
@@ -1927,7 +1964,7 @@ CFG = {'violinist': dict(raw='violinist', crop='violinist_body.png', arm_clamp=T
        'guitarist': dict(raw='guitarist', crop='guitarist_body.png', arm_clamp=True, leg_ramp=(.76, .90), tris=TRIS_GI, props=[('guitar', 'guitar', 1.21, -.38, 'guitar_prop.png')], tex=True),
        'white_queen_werewolf': dict(raw='white_queen_werewolf', crop='white_queen_werewolf_front.png', tex=True, tris={'full': dict(body=16300, prop=0), 'mobile': dict(body=5200, prop=0)}),
        'white_queen_human': dict(raw='white_queen_human', crop='white_queen_human_front.png', arm_clamp=True, leg_ramp=None, props=[], tex=True, tris={'full': dict(body=16200, prop=0), 'mobile': dict(body=5100, prop=0)}),
-       'white_king': dict(raw='white_king', crop='white_king_front.png', arm_clamp=True, leg_ramp=None, props=[], tris=TRIS_K, tex=False),
+       'white_king': dict(raw='white_king', crop='white_king_front.png', arm_clamp=True, leg_ramp=None, props=[], tris=TRIS_K, tex=True),
        'vampire': dict(raw='vampire', crop='vampire_front.png', arm_clamp=True, leg_ramp=None, props=[], fingers=True, tris=TRIS_V, feat_rows=.125, tex=True)}
 # anchor tables = play/js/l5_rigs.js (three x, y, z) -> Blender (x, -z, y)
 ANCH = {'violin': {'neckGrip': (0, 0, .30), 'chin': (-.07, .02, -.11), 'bridge': (0, -.05, -.02), 'scroll': (0, 0, .49), 'tail': (0, 0, -.17)},
@@ -2022,6 +2059,7 @@ def run(who, sizes=('full', 'mobile')):
             if who == 'guitarist': cut_guitarist_views()
             if who == 'violinist': cut_violinist_views(); exp = merge_beard(body, exp)
             if who == 'white_queen_human': cut_wqh_views()
+            if who == 'white_king': cut_king_views()
             bake_tex(who, q, body, 2048 if q == 'full' else 1024, extra_warp=TEXWARP.get(who))
         export(exp, os.path.join(OUT, who + '_' + q + TEXSUF + '.glb'), tex=bool(cfg.get('tex') and TEXON), uv=(who == 'white_king')); res[q] = n
         for e in exp: objs().remove(e, do_unlink=True)
