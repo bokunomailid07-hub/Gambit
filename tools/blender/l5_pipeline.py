@@ -2059,7 +2059,7 @@ def make_king_mask(body, ao, zc, q):
     def hwf(z): return (.058 - .020 * float(np.clip((zm - z) / .05, 0, 1))) * (1 - .55 * float(smooth_step((z0 + .035 - z) / .035))) * (1 - .22 * float(smooth_step((z - (z1 - .016)) / .016)))
     g2 = lambda u, s: math.exp(-(u / s) ** 2)
     def relief(x, z):                                                                                                                                                          # -y = toward the camera: 4 mm base, a clear nasal ridge, cheekbones, a soft chin
-        dy = -.0075 - .0085 * g2(x, .0105) * float(smooth_step((z - (zc - .084)) / .014) * smooth_step(((zc - .030) - z) / .014)); dy -= .0042 * g2(abs(x) - .040, .012) * g2(z - (zc - .066), .014); return dy
+        dy = -.0125 - .0085 * g2(x, .0105) * float(smooth_step((z - (zc - .084)) / .014) * smooth_step(((zc - .030) - z) / .014)); dy -= .0042 * g2(abs(x) - .040, .012) * g2(z - (zc - .066), .014); return dy
     Y = [[None] * nx for _ in range(nz)]; X = [[0.0] * nx for _ in range(nz)]; Z = [0.0] * nz
     for j in range(nz):
         Z[j] = z0 + (z1 - z0) * j / (nz - 1); hw = hwf(Z[j])
@@ -2080,6 +2080,14 @@ def make_king_mask(body, ao, zc, q):
     loop = [(0, i) for i in range(nx)] + [(j, nx - 1) for j in range(1, nz)] + [(nz - 1, i) for i in range(nx - 2, -1, -1)] + [(j, 0) for j in range(nz - 2, 0, -1)]            # the boundary, once round
     for k in range(len(loop)):
         a, b = idx(*loop[k]), idx(*loop[(k + 1) % len(loop)]); T += [(a, n0 + a, n0 + b), (a, n0 + b, b)]
+    cl = 0; zs_ = np.array(Z)                                                                                                                                                # hair (or anything else of the sculpt) forward of the plate's base surface goes back behind it: the grin and fangs stay clear from every angle
+    for v in body.data.vertices:
+        co = v.co
+        if abs(co.x) > .082 or co.z < z0 - .012 or co.z > z1 + .004: continue
+        j = int(np.argmin(np.abs(zs_ - co.z))); xr = np.array([X[j][i] for i in range(nx)]); i = int(np.argmin(np.abs(xr - float(np.clip(co.x, xr[0], xr[-1])))))
+        lim = Y[j][i] + .0020
+        if co.y < lim: v.co.y = lim; cl += 1
+    body.data.update(); log('white_king mask: hair / face vertices pushed behind the plate:', cl)
     U = [((v[0] + XW) / (2 * XW), (v[2] - z0) / (z1 - z0)) for v in V]; P.add(V, T, 0, 'head')
     S = 512 if full else 256; img = bpy.data.images.new('l5_king_plate_' + q, S, S, alpha=False); img.colorspace_settings.name = 'sRGB'
     img.pixels.foreach_set(np.concatenate([king_plate_tex(S, zc, z0, z1, XW).astype(np.float32), np.ones((S, S, 1), np.float32)], 2).ravel()); img.update()

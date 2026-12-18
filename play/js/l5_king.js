@@ -4,7 +4,7 @@
    because solve() ends in rig.glbSync). The chain's lightning is driven through VG.L5.setLightning (1 = the idle crackle, up to ~2.5 while he electrocutes).
 
    States so far (the kill and the aftermath come next):
-     stand      the royal stance: tall, feet a shoulder width apart, arms relaxed slightly outward (an A-pose), chin up
+     stand      the royal stance: tall, feet a shoulder width apart, arms relaxed slightly outward (an A-pose), chin down under the brim
      idle       stand + slow, powerful breathing, a faint head turn, the coat tails swaying in the storm wind, the chain's lightning crackling
      walk       a slow, deliberate, heavy stride (WALK_T s per stride pair), the right hand resting near the chain on his chest, the coat trailing back with speed */
 (function () {
@@ -13,8 +13,8 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), sm = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); }, mixn = (a, b, u) => a + (b - a) * u;
   const WALK_T = 2.2, STRIDE = .30, WALK_V = 4 * STRIDE / WALK_T;                  // a full stride pair takes WALK_T s and the root advances 4 * STRIDE per pair: .55 m/s
 
-  const STAND = () => ({ hip: { p: [0, 0, 0], r: [0, 0, 0] }, spine: [0, 0, 0], chest: [-.02, 0, 0], neck: [-.02, 0, 0], head: [-.04, 0, 0], footL: { p: [.14, 0, 0], yaw: -.08, toe: 0 }, footR: { p: [-.14, 0, 0], yaw: .08, toe: 0 },
-    handL: { p: [.33, -.47, .02], q: [0, 0, 0], pole: [.6, -.3, -.5] }, handR: { p: [-.33, -.47, .02], q: [0, 0, 0], pole: [-.6, -.3, -.5] }, curlL: .28, curlR: .28, thumbL: .2, thumbR: .2 });
+  const STAND = () => ({ hip: { p: [0, 0, 0], r: [0, 0, 0] }, spine: [0, 0, 0], chest: [-.02, 0, 0], neck: [.02, 0, 0], head: [.08, 0, 0], footL: { p: [.14, 0, 0], yaw: -.08, toe: 0 }, footR: { p: [-.14, 0, 0], yaw: .08, toe: 0 },
+    handL: { p: [.27, -.48, .05], q: [0, 0, 0], pole: [.12, -.5, -.85] }, handR: { p: [-.27, -.48, .05], q: [0, 0, 0], pole: [-.12, -.5, -.85] }, curlL: .28, curlR: .28, thumbL: .2, thumbR: .2 });
 
   /* the coat tails: the same panel sway the Vampire uses; negative rotation.x = the hem trails BACK. `wind` pushes them a little sideways in the storm. */
   function sway(rig, t, speed, wind) {
@@ -37,9 +37,9 @@
   function walk(rig, t) {
     const P = STAND(), ph = (t / WALK_T) % 1, ph2 = (ph + .5) % 1, cyc = 2 * PI * ph, fl = foot(ph), fr = foot(ph2);
     P.footL = { p: [.12, fl.y, fl.z], yaw: -.05, toe: fl.toe }; P.footR = { p: [-.12, fr.y, fr.z], yaw: .05, toe: fr.toe };
-    P.hip = { p: [0, -.014 * Math.cos(2 * cyc) - .05, 0], r: [0, .07 * Math.sin(cyc), .025 * Math.sin(cyc)] }; P.spine = [.05, -.05 * Math.sin(cyc), -.02 * Math.sin(cyc)]; P.chest = [.02, -.05 * Math.sin(cyc), 0]; P.neck = [-.03, 0, 0]; P.head = [-.06, .03 * Math.sin(cyc), 0];
-    P.handL = { p: [.31, -.47, .02 - .09 * Math.sin(cyc)], q: [0, 0, 0], pole: [.6, -.3, -.5] };
-    P.handR = { p: [-.13, -.14, .17], q: [-.5, 0, 0], pole: [-.6, -.1, -.4] }; P.curlR = .7; P.thumbR = .5;           // the right hand rests near the heavy chain on his chest
+    P.hip = { p: [0, -.014 * Math.cos(2 * cyc) - .05, 0], r: [0, .07 * Math.sin(cyc), .025 * Math.sin(cyc)] }; P.spine = [.05, -.05 * Math.sin(cyc), -.02 * Math.sin(cyc)]; P.chest = [.02, -.05 * Math.sin(cyc), 0]; P.neck = [.02, 0, 0]; P.head = [.07, .03 * Math.sin(cyc), 0];
+    P.handL = { p: [.27, -.48, .04 - .09 * Math.sin(cyc)], q: [0, 0, 0], pole: [.12, -.5, -.85] };
+    P.handR = { p: [-.13, -.14, .17], q: [-.5, 0, 0], pole: [-.2, -.15, -.8] }; P.curlR = .7; P.thumbR = .5;           // the right hand rests near the heavy chain on his chest
     L5.solve(rig, P); sway(rig, t, WALK_V, .4); rig.wind = null; L5.setLightning(rig, 1 + .2 * Math.sin(t * 4.1)); return P;
   }
   VG.L5K = { WALK_T, WALK_V, STRIDE, STAND, sway, stand, idle, walk };
