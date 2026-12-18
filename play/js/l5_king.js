@@ -14,7 +14,7 @@
   const WALK_T = 2.2, STRIDE = .30, WALK_V = 4 * STRIDE / WALK_T;                  // a full stride pair takes WALK_T s and the root advances 4 * STRIDE per pair: .55 m/s
 
   const STAND = () => ({ hip: { p: [0, 0, 0], r: [0, 0, 0] }, spine: [0, 0, 0], chest: [-.02, 0, 0], neck: [.02, 0, 0], head: [.08, 0, 0], footL: { p: [.14, 0, 0], yaw: -.08, toe: 0 }, footR: { p: [-.14, 0, 0], yaw: .08, toe: 0 },
-    handL: { p: [.27, -.48, .05], q: [0, 0, 0], pole: [.12, -.5, -.85] }, handR: { p: [-.27, -.48, .05], q: [0, 0, 0], pole: [-.12, -.5, -.85] }, curlL: .28, curlR: .28, thumbL: .2, thumbR: .2 });
+    handL: { p: [.245, -.48, .06], q: [0, 0, 0], pole: [.08, -.5, -.85] }, handR: { p: [-.245, -.48, .06], q: [0, 0, 0], pole: [-.08, -.5, -.85] }, curlL: .28, curlR: .28, thumbL: .2, thumbR: .2 });
 
   /* the coat tails: the same panel sway the Vampire uses; negative rotation.x = the hem trails BACK. `wind` pushes them a little sideways in the storm. */
   function sway(rig, t, speed, wind) {
@@ -38,7 +38,7 @@
     const P = STAND(), ph = (t / WALK_T) % 1, ph2 = (ph + .5) % 1, cyc = 2 * PI * ph, fl = foot(ph), fr = foot(ph2);
     P.footL = { p: [.12, fl.y, fl.z], yaw: -.05, toe: fl.toe }; P.footR = { p: [-.12, fr.y, fr.z], yaw: .05, toe: fr.toe };
     P.hip = { p: [0, -.014 * Math.cos(2 * cyc) - .05, 0], r: [0, .07 * Math.sin(cyc), .025 * Math.sin(cyc)] }; P.spine = [.05, -.05 * Math.sin(cyc), -.02 * Math.sin(cyc)]; P.chest = [.02, -.05 * Math.sin(cyc), 0]; P.neck = [.02, 0, 0]; P.head = [.07, .03 * Math.sin(cyc), 0];
-    P.handL = { p: [.27, -.48, .04 - .09 * Math.sin(cyc)], q: [0, 0, 0], pole: [.12, -.5, -.85] };
+    P.handL = { p: [.245, -.48, .05 - .09 * Math.sin(cyc)], q: [0, 0, 0], pole: [.08, -.5, -.85] };
     P.handR = { p: [-.13, -.14, .17], q: [-.5, 0, 0], pole: [-.2, -.15, -.8] }; P.curlR = .7; P.thumbR = .5;           // the right hand rests near the heavy chain on his chest
     L5.solve(rig, P); sway(rig, t, WALK_V, .4); rig.wind = null; L5.setLightning(rig, 1 + .2 * Math.sin(t * 4.1)); return P;
   }

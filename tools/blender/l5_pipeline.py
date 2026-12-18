@@ -110,6 +110,53 @@ def fit_arms(o, J, fit_y=False):
     return J
 
 
+KING_ADD = (7.0, 1.5)                                                                       # degrees the sculpt's upper arm / forearm are rotated inward about the shoulder (upper arm: from 17 to 10 off vertical) and the forearm's TOTAL inward turn (it hung 3 degrees outward: it now hangs straight)
+KING_J0 = None                                                                              # the fitted joints BEFORE the adduction (the deformation is defined against them)
+
+
+def _rot_xz(co, pivot, deg, sd):
+    r = math.radians(deg) * sd; dx = co[:, 0] - pivot[0]; dz = co[:, 2] - pivot[2]; out = co.copy(); out[:, 0] = pivot[0] + dx * math.cos(r) + dz * math.sin(r); out[:, 2] = pivot[2] - dx * math.sin(r) + dz * math.cos(r); return out
+
+
+def _king_arm_chain(J0, s_, sd):
+    au, af = KING_ADD; sh = np.array(J0['uA' + s_]); el = np.array(J0['fA' + s_]); hd = np.array(J0['hand' + s_]); el2 = _rot_xz(el[None, :], sh, au, sd)[0]
+    hd2 = _rot_xz(_rot_xz(hd[None, :], sh, au, sd), el2, af - au, sd)[0]; return sh, el, hd, el2, hd2
+
+
+def king_adduct_J(J0):
+    """the joints after the adduction: the elbow and wrist turn about the shoulder / elbow like the mesh does"""
+    J = dict(J0)
+    for s_, sd in (('L', 1), ('R', -1)): _, _, _, el2, hd2 = _king_arm_chain(J0, s_, sd); J['fA' + s_] = tuple(el2); J['hand' + s_] = tuple(hd2)
+    return J
+
+
+def king_adduct(co, J0):
+    """bake the adduction into the rest geometry: every vertex of the sleeve / pauldron / glove (near the arm's axis and outboard of the torso flank) is rotated inward about the shoulder, the forearm and glove then by a further turn about the elbow, blended over the elbow.
+    Vertices of the torso and coat are not touched, so the arm sinks into the flank at the armpit instead of tearing it."""
+    out = co.copy(); a = np.zeros(len(co))
+    for s_, sd in (('L', 1), ('R', -1)):
+        sh, el, hd, el2, hd2 = _king_arm_chain(J0, s_, sd); au, af = KING_ADD
+        d = np.minimum(np.minimum(seg_dist(co, sh, el), seg_dist(co, el, hd)), seg_dist(co, hd, hd + np.array((0, 0, -.12))))
+        w = smooth_step((.13 - d) / .05) * smooth_step((co[:, 0] * sd - .205) / .035) * (co[:, 0] * sd > 0)
+        U = _rot_xz(co, sh, au, sd); F = _rot_xz(U, el2, af - au, sd); wf = smooth_step((el[2] + .06 - co[:, 2]) / .12)[:, None]
+        out += w[:, None] * ((1 - wf) * (U - co) + wf * (F - co)); a = np.maximum(a, w)
+    return out
+
+
+def king_adduct_inv(P, J0):
+    p0 = P.copy()
+    for _ in range(8): p0 = P - (king_adduct(p0, J0) - p0)
+    return p0
+
+
+def king_arm_warp(view, P, px, py, sc):
+    """the texture sheets show the ORIGINAL arms: sample them where each texel of the adducted arm came from"""
+    P0 = king_adduct_inv(P, KING_J0)
+    if view == 'front': px = px + (P0[:, 0] - P[:, 0]) / sc
+    elif view == 'back': px = px - (P0[:, 0] - P[:, 0]) / sc
+    return px, py - (P0[:, 2] - P[:, 2]) / sc
+
+
 PARENT = {'hips': None, 'spine': 'hips', 'chest': 'spine', 'neck': 'chest', 'head': 'neck'}
 for _s in 'LR': PARENT.update({'uA' + _s: 'chest', 'fA' + _s: 'uA' + _s, 'hand' + _s: 'fA' + _s, 'th' + _s: 'hips', 'sh' + _s: 'th' + _s, 'ft' + _s: 'sh' + _s})
 
@@ -1803,6 +1850,7 @@ def bake_tex(who, q, body, S, extra_warp=None):
                 k_ = lsep / (2 * lm['x'] / sc); px = xc_ + (px - xc_) * (1 + hw_ * (k_ - 1)) + hw_ * (lmx - xc_)
             log('bake', L['file'], 'landmark px', round(lmx, 1), round(lmy, 1), 'sep', round(lsep, 1), 'head shift z cm', round(100 * (lmy - pm) * sc * -1, 2))
         elif extra_warp and view in ('front', 'back', 'side') and not L.get('nowarp'): px, py = extra_warp(view, P, px, py, sc, sh)
+        if cfg.get('arm_warp') and not L.get('nowarp') and 'inset' not in L['file']: px, py = king_arm_warp(view, P, px, py, sc)
         cosv = (N * d).sum(1); thr = np.where(P[:, 2] > hi[2] - .30, .25, .5)                              # faces beyond 60 degrees are dropped on the body; the head (which turns away faster) accepts 75 degrees so the sculpt's face is not left to the painted vertex colours
         w = np.clip((cosv - thr) / (1 - thr), 0, 1) ** 1.2
         if L.get('zone'):
@@ -1903,7 +1951,7 @@ def vampire_warp(view, P, px, py, sc, sh):
 TEXWARP['vampire'] = vampire_warp
 KING_MASK_MIX = 0.0                                                                          # how much of the procedural mask (king_mask_texels) goes over the sheet's face inset layer
 TEX['white_king'] = dict(views=dict(front='wk_front.png', side='wk_side.png', back='wk_back.png'), side_front='left', head=.24, share=.38, layers=[dict(file='wk_front.png', kind='front', lm=dict(px=(280.0, 71.5, 22.0), x=.040, z=1.793)), dict(file='wk_back.png', kind='back'), dict(file='wk_side.png', kind='side', mir=.6),
-        dict(file='wk_inset.png', kind='front', y0=35.1, y1=450.8, xc=278.55, gain=3.0, force=.8, noforce=True, zone=lambda P, N: smooth_step((.075 - np.abs(P[:, 0])) / .012) * smooth_step((P[:, 2] - 1.69) / .012) * smooth_step((1.865 - P[:, 2]) / .012) * np.clip((-N[:, 1] - .2) / .4, 0, 1))], king_mask=dict(z=1.793, mix=KING_MASK_MIX), coat_clean=True, rough=.26)
+        dict(file='wk_inset.png', kind='front', y0=35.1, y1=450.8, xc=278.55, gain=3.0, force=.8, noforce=True, zone=lambda P, N: smooth_step((.075 - np.abs(P[:, 0])) / .012) * smooth_step((P[:, 2] - 1.69) / .012) * smooth_step((1.865 - P[:, 2]) / .012) * np.clip((-N[:, 1] - .2) / .4, 0, 1))], king_mask=dict(z=1.793, mix=KING_MASK_MIX), coat_clean=True, rough=.26, arm_warp=True)
 # ------------------------------------------------------------------------------------------------ White King (Alucard-inspired gothic royal): silver coat, wide hat, bone half-mask, spiked pauldrons, electrified chain
 KING_SK = .12                                                                                 # the hem keeps this share of the leg weights (the Violinist and Vampire use .12): the King's coat is wide and a deep step stretched it harder
 KING_HEM = .56                                                                                # below this height (x scale) the coat follows the legs like the boots; above it the hem is skirt
@@ -2083,9 +2131,9 @@ def make_king_mask(body, ao, zc, q):
     cl = 0; zs_ = np.array(Z)                                                                                                                                                # hair (or anything else of the sculpt) forward of the plate's base surface goes back behind it: the grin and fangs stay clear from every angle
     for v in body.data.vertices:
         co = v.co
-        if abs(co.x) > .082 or co.z < z0 - .012 or co.z > z1 + .004: continue
+        if abs(co.x) > .082 or co.z < z0 - .075 or co.z > z1 + .004: continue
         j = int(np.argmin(np.abs(zs_ - co.z))); xr = np.array([X[j][i] for i in range(nx)]); i = int(np.argmin(np.abs(xr - float(np.clip(co.x, xr[0], xr[-1])))))
-        lim = Y[j][i] + .0020
+        lim = Y[j][i] + (.0020 if co.z >= z0 - .012 else .0060)                                                                                           # below the plate (jaw, chin, throat) the sculpt's hair mass goes back behind the chin's depth too
         if co.y < lim: v.co.y = lim; cl += 1
     body.data.update(); log('white_king mask: hair / face vertices pushed behind the plate:', cl)
     U = [((v[0] + XW) / (2 * XW), (v[2] - z0) / (z1 - z0)) for v in V]; P.add(V, T, 0, 'head')
@@ -2718,7 +2766,9 @@ def run(who, sizes=('full', 'mobile')):
     cfg = CFG[who]; k = BODY_H[who] / 1.66
     for o in list(objs()): objs().remove(o, do_unlink=True)
     body0 = import_raw(cfg['raw'], who + '_hi'); normalise(body0, BODY_H[who]); clean_character(who, body0)
-    J = fit_arms(body0, joint_table(k), fit_y=(who == 'white_king')); res = {}; log(who, 'elbow / wrist x', round(J['fAL'][0], 3), round(J['handL'][0], 3), round(J['fAR'][0], 3), round(J['handR'][0], 3))
+    J = fit_arms(body0, joint_table(k), fit_y=(who == 'white_king')); res = {}; global KING_J0
+    if who == 'white_king': KING_J0 = J; J = king_adduct_J(KING_J0)
+    log(who, 'elbow / wrist x', round(J['fAL'][0], 3), round(J['handL'][0], 3), round(J['fAR'][0], 3), round(J['handR'][0], 3))
     for q in sizes:
         t = cfg.get('tris', TRIS)[q]; tgt = t['body'] - t.get('pre', 0)
         for attempt in range(3):                                                                # the Vampire's hands and seam patches add triangles: re-decimate until the body lands on the budget
@@ -2726,7 +2776,7 @@ def run(who, sizes=('full', 'mobile')):
             n = decimate(body, tgt); smooth_shade(body); col, feat = project_colours(body, cfg['crop'], feat_rows=cfg.get('feat_rows', .16), glove_fix=bool(cfg.get('fingers'))); sk = add_masks(body, who, col, DIM['hips'] * k)
             Jq, parent, tips, finfo = J, None, None, None; armblk = None; fixed = None; flat = None; extra = None
             if who == 'white_king':
-                co_, F_, col_, att_ = mesh_arrays(body); co_, F_, col_, att_ = king_face(co_, F_, col_, att_, float(co_[:, 2].max()) - KING_EYE, q == 'mobile'); set_mesh(body, co_, F_, col_, att_); sk = att_['_SKIRT']
+                co_, F_, col_, att_ = mesh_arrays(body); co_, F_, col_, att_ = king_face(co_, F_, col_, att_, float(co_[:, 2].max()) - KING_EYE, q == 'mobile'); co_ = king_adduct(co_, KING_J0); set_mesh(body, co_, F_, col_, att_); sk = att_['_SKIRT']
             if who in ('violinist', 'guitarist'):
                 co_, F_, col_, att_ = mesh_arrays(body)
                 if who == 'violinist': co_, F_, col_, att_, extra = violinist_detail(co_, F_, col_, att_, eye_line_g(feat, float(co_[:, 2].max())), q == 'mobile')
@@ -2784,7 +2834,7 @@ def run(who, sizes=('full', 'mobile')):
         if who == 'violinist': exp += make_beard_and_bun(extra, ao, q == 'mobile') + [make_hw_violinist(body, ao, Jq, q)]
         if who == 'guitarist': exp += [make_hw_guitarist(body, ao, Jq, q)]
         if who == 'white_king':
-            smooth_forehead(body, zc); TEX['white_king']['skin_zone'] = dict(z=(zc - .040, zc + .075), xm=.074, col=tuple(_srgb('#d8d2cc')), mix=.96); KING_ZS.update(hips=float(Jq['hips'][2]), spine=float(Jq['spine'][2]), chest=float(Jq['chest'][2])); hw_, paths_ = make_king_hw(body, ao, Jq, q); exp += [hw_, make_king_lightning(ao, paths_, q), make_hat(ao, zc, q, body), make_king_mask(body, ao, zc, q)] + king_anchors(body, ao, Jq, paths_)
+            smooth_forehead(body, zc); TEX['white_king']['skin_zone'] = dict(z=(zc - .205, zc + .075), xm=.080, col=tuple(_srgb('#d8d2cc')), mix=.96); KING_ZS.update(hips=float(Jq['hips'][2]), spine=float(Jq['spine'][2]), chest=float(Jq['chest'][2])); hw_, paths_ = make_king_hw(body, ao, Jq, q); exp += [hw_, make_king_lightning(ao, paths_, q), make_hat(ao, zc, q, body), make_king_mask(body, ao, zc, q)] + king_anchors(body, ao, Jq, paths_)
         if who == 'guitarist':
             cg, ex = cigarette(body, ao, zc); exp += [cg] + ex; exp += strap_anchors(body, ao)
         if who == 'vampire': exp += ([] if MASK_ON else fangs(body, ao, zc)) + vampire_anchors(body, ao, finfo, zc) + [make_hardware(body, ao, Jq, q), make_claws(ao, FJ, tips, q, flat_mat('claw_black', '#0a0a0e', .16))]
