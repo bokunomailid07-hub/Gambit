@@ -242,7 +242,7 @@ def project_colours(o, crop, face_dir=-1, head_z=None, lift=(.78, 1.25), feat_ro
             out[sd] = ((cx - xc) * sc, lo[2] + (1 - (cy - y0) / (y1 - y0)) * (hi[2] - lo[2]), r_px * sc)
         return out
     r_, g_, b_ = im0[..., 0], im0[..., 1], im0[..., 2]; top_rows = np.zeros_like(fig); top_rows[y0:y0 + int((y1 - y0) * feat_rows)] = True                        # the face is in the top 16 % of the figure (12.5 % for the Vampire, whose red collar starts at 13.5 %)
-    feat = {'red': blobs((r_ > .60) & (g_ < .32) & (b_ < .32) & top_rows), 'green': blobs((g_ > r_ + .12) & (g_ > b_ + .04) & (g_ > .42) & top_rows)}
+    feat = {'red': blobs((r_ > .60) & (g_ < .32) & (b_ < .32) & top_rows), 'green': blobs((g_ > r_ + .12) & (g_ > b_ + .04) & (g_ > .42) & top_rows), 'cyan': blobs((b_ > .70) & (g_ > .62) & (r_ < .55) & top_rows)}
     return col, feat
 
 
@@ -2763,6 +2763,7 @@ def clean_character(who, o):                                                    
 def run(who, sizes=('full', 'mobile')):
     if who == 'white_queen_werewolf': return run_ww(sizes)
     if who == 'white_pawn': return run_wp(sizes)
+    if who in ('devil', 'angel'): return run_da(who, sizes)                                  # l5_da.py (loaded at the end of this file)
     cfg = CFG[who]; k = BODY_H[who] / 1.66
     for o in list(objs()): objs().remove(o, do_unlink=True)
     body0 = import_raw(cfg['raw'], who + '_hi'); normalise(body0, BODY_H[who]); clean_character(who, body0)
@@ -2855,3 +2856,7 @@ def run(who, sizes=('full', 'mobile')):
         export(exp, os.path.join(OUT, who + '_' + q + TEXSUF + '.glb'), tex=bool(cfg.get('tex') and TEXON), uv=(who == 'white_king')); res[q] = n
         for e in exp: objs().remove(e, do_unlink=True)
     return res
+
+
+_DA = os.path.join(os.path.dirname(globals().get('__file__', os.path.join(ROOT, 'tools', 'blender', 'l5_pipeline.py'))), 'l5_da.py')                          # the Devil and the Angel (no-face hard-surface characters)
+if os.path.exists(_DA): exec(compile(open(_DA, encoding='utf-8').read(), _DA, 'exec'), globals())

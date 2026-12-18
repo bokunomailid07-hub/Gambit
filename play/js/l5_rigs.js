@@ -351,10 +351,10 @@
     m.customProgramCacheKey = () => 'l5light'; m.userData.U = U; return m;
   }
   function setLightning(rig, k) { const G = rig.glb; if (G && G.light) G.light.userData.U.uI.value = k; rig.lightK = k; }
-  function inkSkinned(mesh) {
-    const m = new T.MeshBasicMaterial({ color: '#0b0a0e', side: T.BackSide });
-    m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', '#include <skinning_vertex>\n transformed += normalize(objectNormal) * .0035;'); };
-    m.customProgramCacheKey = () => 'l5inkskin';
+  function inkSkinned(mesh, w) {   // w: hull offset in metres (the Devil and the Angel use a thicker, darker line: the Solo Leveling look)
+    w = w || .0035; const m = new T.MeshBasicMaterial({ color: w > .004 ? '#050408' : '#0b0a0e', side: T.BackSide });
+    m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', '#include <skinning_vertex>\n transformed += normalize(objectNormal) * ' + w.toFixed(4) + ';'); };
+    m.customProgramCacheKey = () => 'l5inkskin' + w;
     const k = new T.SkinnedMesh(mesh.geometry, m); k.bind(mesh.skeleton, mesh.bindMatrix); k.userData.ink = 1; k.frustumCulled = false; return k;
   }
   const glbCache = {}, _gm = new T.Matrix4(), _gq = new T.Quaternion(), _gv = new T.Vector3();
@@ -365,12 +365,14 @@
     const U = { uT: { value: 0 }, uSwing: { value: new T.Vector3() }, uK: { value: new T.Vector2(1, 1) } }, sway = swayMaterial(U), plain = toon('#ffffff', { vertexColors: true, side: T.DoubleSide });
     let body = null; const KING = rig.id === 'white_king';
     root.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; o.castShadow = true;
+      if (rig.daX && o.material && /^im_(eye|pulse)/.test(o.material.name) && !o.material.userData.l5p) { const m = o.material; m.emissiveIntensity = /eye_devil/.test(m.name) ? 2.2 : 2.0; m.userData.l5p = m.emissiveIntensity; m.userData.l5ph = (rig.glbPulse || []).length; (rig.glbPulse = rig.glbPulse || []).push(m); }   // Devil / Angel: the glow pulses (update)
       if (KING && o.name === 'lightning_strips') { rig.glbLight = rig.glbLight || lightningMaterial(); o.material = rig.glbLight; o.renderOrder = 5; return; }   // the chain's lightning: a scrolling, crackling additive ribbon (uT / uI)
       if (o.material && ((KING && o.material.metalness > .5) || (/^(vm_|vs_|im_)/.test(o.material.name) && o.material.metalness > .3)) && !o.material.userData.l5k) { const m = o.material.clone(); m.metalness = .35; m.roughness = Math.max(.4, m.roughness); if (m.emissive && !m.emissive.getHex()) { m.emissive.copy(m.color).multiplyScalar(.30); m.emissiveIntensity = 1; } m.userData.l5k = 1; o.material = m; }   // no environment map in the game: full metal reads black, so metal parts keep a lit base colour
       const map = o.material && o.material.map;   // a baked colour texture (projected from the turnaround sheet) replaces the vertex colours; files without one keep working
       if (o.geometry.attributes.color || (map && o.geometry.attributes.uv)) { const sw = o.isSkinnedMesh && o.geometry.attributes._skirt; o.material = sw ? (map ? swayMaterial(U, map) : sway) : (map ? new T.MeshToonMaterial({ map, gradientMap: RAMP, side: T.DoubleSide }) : plain); if (sw) body = o; }
       else if (o.material && o.material.emissive) { o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity, 1.4); if (/^im_flame/.test(o.material.name) && !o.material.userData.l5f) { o.material.userData.l5f = o.material.emissiveIntensity; (rig.glbFlames = rig.glbFlames || []).push(o.material); } } });   // the Violinist's green flame eyes: update() flickers them
-    if (body && !rig.noInk) body.add(inkSkinned(body));   // (the werewolf has no outline hull: where its sleeve / coat seam opens, the hull showed through as black cracks)
+    if (body && !rig.noInk) body.add(inkSkinned(body, rig.inkW));
+    if (rig.daX) root.traverse(o => { if (o.isSkinnedMesh && !o.userData.ink && o !== body && o.material && !/^im_/.test(o.material.name)) o.add(inkSkinned(o, rig.inkW)); });   // wings, halo, sword: the same bold outline as the body   // (the werewolf has no outline hull: where its sleeve / coat seam opens, the hull showed through as black cracks)
     const rq = new T.Quaternion().copy(J.root.getWorldQuaternion(new T.Quaternion())).invert(), restW = {}, parW = {};
     Object.keys(bones).forEach(n => { restW[n] = bones[n].getWorldQuaternion(new T.Quaternion()).premultiply(rq); parW[n] = bones[n].parent.getWorldQuaternion(new T.Quaternion()).premultiply(rq); });
     /* props: the proxy prop keeps its group; its anchors take the position / rotation of the file's empties (measured on the sculpt by the pipeline), expressed in the prop mesh's frame */
@@ -384,13 +386,14 @@
     if (rig.strap && byName.strap_shoulder && byName.strap_back) { rig.strapPts = ['strap_shoulder', 'strap_back'].map(n => J.chest.worldToLocal(byName[n].getWorldPosition(new T.Vector3()))); }
     const fb = [];   // finger bones (fgL0_a .. fgR3_c, thumbL_a, thumbL_b, ...): the same retarget, from the proxy's finger pivots. The Vampire's file has them, the Violinist's and Guitarist's do not.
     ['L', 'R'].forEach(s => { if (rig.fingers && rig.fingers[s]) rig.fingers[s].forEach((f, i) => f.forEach((p, j) => { const n = 'fg' + s + i + '_' + 'abc'[j]; if (bones[n]) fb.push([bones[n], p, n]); })); if (rig.thumbs && rig.thumbs[s]) rig.thumbs[s].forEach((p, j) => { const n = 'thumb' + s + '_' + 'ab'[j]; if (bones[n]) fb.push([bones[n], p, n]); }); });
-    const restPos = bones.hips.position.clone(), hq = parW.hips.clone().invert();
+    const restPos = bones.hips.position.clone(), hq = parW.hips.clone().invert(), haloB = bones.halo, haloRest = haloB ? haloB.position.clone() : null, hq2 = haloB ? parW.halo.clone().invert() : null;   // haloB: the Angel's halo bone (a child of head): the pose module bobs it through J.halo.position
     if (rig.glbAnchors) rig.glbAnchors.forEach(n => { const e = byName[n], a = rig.anchors[n]; if (!e || !a || !a.parent) return; e.updateMatrixWorld(true); a.position.copy(a.parent.worldToLocal(e.getWorldPosition(_gv).clone())); });   // the sculpt's measured chest anchors (chain_x, chain_shoulderL/R, lightning_core) replace the proxy's guesses
     rig.glb = { tier, root, bones, byName, U, light: rig.glbLight || null };
     rig.glbSync = () => {
       J.root.updateMatrixWorld(true);
       for (const n in J) { const b = bones[n]; if (b) b.quaternion.copy(parW[n]).invert().multiply(J[n].quaternion).multiply(restW[n]); }
       fb.forEach(f => f[0].quaternion.copy(parW[f[2]]).invert().multiply(f[1].quaternion).multiply(restW[f[2]]));
+      if (haloB && J.halo) { _gv.copy(J.halo.position).applyQuaternion(hq2); haloB.position.copy(haloRest).add(_gv); }
       _gv.copy(J.hips.position); _gv.y -= (J.root.userData.D || DIM).hips; bones.hips.position.copy(restPos).add(_gv.applyQuaternion(hq));
       root.updateMatrixWorld(true);
       Object.keys(nodes).forEach(k => { const n = nodes[k], g = rig.props[k].group; g.updateMatrixWorld(true); _gm.copy(n.parent.matrixWorld).invert().multiply(g.matrixWorld).decompose(n.position, n.quaternion, n.scale); n.updateMatrixWorld(true); });
@@ -403,6 +406,7 @@
     if (!G.prev) { G.prev = hp.clone(); G.sw = new T.Vector3(); } const vel = hp.clone().sub(G.prev).divideScalar(dt); G.prev.copy(hp);
     const tgt = vel.multiplyScalar(-.05); tgt.x = clamp(tgt.x, -.1, .1); tgt.y = 0; tgt.z = clamp(tgt.z, -.1, .1); if (rig.wind) tgt.add(rig.wind); G.sw.lerp(tgt, 1 - Math.exp(-dt * 7));
     if (rig.glbFlames) { G.ft = (G.ft || 0) + dt; rig.glbFlames.forEach((m, i) => { const t = G.ft * (i ? 9.1 : 6.3) + i * 1.9; m.emissiveIntensity = m.userData.l5f * (.84 + .12 * Math.sin(t) + .07 * Math.sin(t * 2.7 + 1) + .05 * Math.sin(t * 5.3 + i)); }); }   // flame shimmer: two layers out of phase, +-15 %
+    if (rig.glbPulse) { G.pt = (G.pt || 0) + dt; rig.glbPulse.forEach(m => { const t = G.pt * (1 + .18 * (m.userData.l5ph || 0)); m.emissiveIntensity = m.userData.l5p * (1 + .20 * Math.sin(t * 2.4) + .08 * Math.sin(t * 6.1 + 1)); }); }   // Devil / Angel: the eye slits, seam lights, blade core and wing tips breathe (+-28 %)
     G.U.uT.value += dt; if (G.light) G.light.userData.U.uT.value += dt; G.U.uSwing.value.copy(G.sw); const k = G.tier === 'mobile' ? .8 : 1; G.U.uK.value.set(k, k);
   }
   /* async: builds the proxy rig and swaps in the sculpt. Falls back to the procedural body if the file is missing or the loader is absent. */
@@ -544,6 +548,23 @@
     J.root.updateMatrixWorld(true); return rig;
   }
 
-  const BUILD = { violinist: buildViolinist, guitarist: buildGuitarist, vampire: buildVampire, white_queen_human: buildWhiteQueenHuman, white_queen_werewolf: buildWerewolf, white_king: buildWhiteKing, white_pawn: buildWhitePawn };
+  /* ---------- Devil and Angel: the no-face hard-surface pair (files devil_<tier>.glb / angel_<tier>.glb, see tools/blender/l5_da.py) ----------
+     Standard 17-joint skeleton scaled by K = helmet top / 1.63. Extra joints the pose modules drive and glbSync retargets: wing_L/R (child of chest), wingB_L/R (the outer wing, child of wing_L) and, for the Angel, halo (child of head: J.halo.position bobs it, J.halo.rotation spins it).
+     Props in the file (not joints): eye_slits (emissive), wings_<tier>, and for the Angel halo, sword_<tier> (bone handR, weight 1.0), seam_lights. Anchors: hand_grabL/R, chinTip; eye_L / eye_R are the file's empties on the visor (the Devil's eye trails). */
+  const DA = { devil: { K: 1.826 / 1.63, h: 1.95, ink: .0058 }, angel: { K: 1.90 / 1.63, h: 1.90, ink: .0052 } };
+  function buildDA(id) {
+    const c = DA[id], K = c.K, J = skeleton(K), D = J.root.userData.D, dev = id === 'devil', dark = toon(dev ? '#2a2426' : '#1c1f26'), trim = toon(dev ? '#4a151b' : '#d8d5ce'), gl = dev ? '#1a1a1f' : '#1c1f26';
+    const HL = hand(J, 'L', 1, gl, gl, false), HR = hand(J, 'R', -1, gl, gl, false), rig = { id, height: c.h, J, fingers: { L: HL.fingers, R: HR.fingers }, thumbs: { L: HL.thumb, R: HR.thumb }, props: {}, parts: {}, anchors: {}, daX: true, inkW: c.ink };
+    put(J.hips, cyl(.15 * K, .16 * K, .15 * K, 18), dark, { p: [0, .04, 0], s: [1, 1, .72] }); put(J.spine, cyl(.134 * K, .145 * K, .16 * K, 18), dark, { p: [0, .06, 0], s: [1, 1, .72] }); put(J.chest, loft(TORSO), dark, { s: [1.1, 1.05, .78], name: 'chest' });
+    put(J.head, sph(.095, 14, 10), trim, { p: [0, .065, 0], s: [1, 1.15, 1.05], name: 'helmet' });
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => { const ua = J['uA' + s], fa = J['fA' + s], th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s]; put(ua, cyl(.05 * K, .045 * K, D.upper, 10), dark); put(fa, cyl(.045 * K, .04 * K, D.fore, 10), dark); put(th, cyl(.075 * K, .06 * K, D.thigh, 10), dark); put(sh, cyl(.055 * K, .045 * K, D.shin, 10), dark); put(ft, box(.11, .08, .28), dark, { p: [0, -.02, .06] }); });
+    ['L', 'R'].forEach(s => { J['wing_' + s] = grp(J.chest, 'wing_' + s, 0, 0, 0); J['wingB_' + s] = grp(J['wing_' + s], 'wingB_' + s, 0, 0, 0); });
+    if (!dev) J.halo = grp(J.head, 'halo', 0, .2, 0);
+    const A = rig.anchors; A.mouth = grp(J.head, 'mouthAnchor', 0, -.012, .09); A.chinTip = grp(J.head, 'chinTip', 0, -.055, .06); A.eye_L = grp(J.head, 'eye_L', .05, .075, .09); A.eye_R = grp(J.head, 'eye_R', -.05, .075, .09);
+    [['L', 1], ['R', -1]].forEach(([s, sd]) => { A['hand_grab' + s] = grp(J['hand' + s], 'hand_grab' + s, 0, -.05, 0); A['slam_' + s] = grp(J.chest, 'slam_' + s, sd * .27 * K, .26 * K, 0); });
+    J.root.updateMatrixWorld(true); return rig;
+  }
+
+  const BUILD = { devil: () => buildDA('devil'), angel: () => buildDA('angel'), violinist: buildViolinist, guitarist: buildGuitarist, vampire: buildVampire, white_queen_human: buildWhiteQueenHuman, white_queen_werewolf: buildWerewolf, white_king: buildWhiteKing, white_pawn: buildWhitePawn };
   VG.L5 = { setLightning, loadGLB, preloadGLB, buildSync, attachGLB, update, basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
 })();
