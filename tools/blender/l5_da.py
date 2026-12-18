@@ -201,7 +201,11 @@ DA_LIFT = {'devil': (.80, 1.30), 'angel': (.92, 1.08)}                          
 def _hex_lin(h): return np.array([int(h[i:i + 2], 16) / 255. for i in (1, 3, 5)], np.float32) ** 2.2
 
 
-def angel_repaint(body, col, co):
+DA_PAL = {'angel': dict(lo='#8b9098', hi='#aab0b8', cloth='#1e2126', helm='#c2c7cf', visor='#d6dae0', seam='#1b1e24'),
+          'devil': dict(lo='#4a4f5a', hi='#747a86', cloth='#2e2528', helm='#3c3f49', visor='#1a1b21', seam='#0b0c0f')}                # the Devil: lifted gunmetal plates, dried-blood charcoal trench, obsidian helm, a crimson trim round the mask
+
+
+def angel_repaint(body, col, co, who='angel'):
     """the sheet's plates (chest, pauldrons, forearm / shin guards, knee plates, helmet) are light silver-grey and the coat, trousers, straps and under-armour are charcoal; the projected colours blur the two together and the moonlit scene then crushes them. Repaint: a PLATE weight from the projected luminance (smoothed over the mesh, and diffused from the front-facing vertices onto the sides and back so a pauldron stays a plate all the way round), plates -> silver #8b9098 .. #aab0b8 with the sheet's own luminance as the variation, cloth -> charcoal #1e2126 (a little variation), the helmet -> a lighter silver #c2c7cf (the visor face lighter still)."""
     n = len(co); me = body.data; ed = np.array([e.vertices[:] for e in me.edges]); a_, b_ = ed[:, 0], ed[:, 1]; nrm = np.array([v.normal for v in me.vertices]); front = -nrm[:, 1] > .25
     ls = (np.clip(col, 0, 1) ** (1 / 2.2)).mean(1); deg = np.bincount(np.concatenate([a_, b_]), minlength=n).astype(np.float32) + 1e-6
@@ -229,13 +233,16 @@ def angel_repaint(body, col, co):
         new = ~known & (cn > 0); wk[new] = acc[new] / cn[new]; known = known | new
         if known.all(): break
     wp = np.where(front, wp, np.maximum(wk, zone)); wp = blur(wp.astype(np.float32), 1); wp = smooth_step((wp - .38) / .14).astype(np.float32)      # a crisp plate / cloth boundary: the plates read as plates, not a gradient
-    zt = co[:, 2].max(); helm = smooth_step((co[:, 2] - (zt - .235)) / .03); visor = helm * smooth_step((-nrm[:, 1] - .35) / .3) * smooth_step(((zt - .17) - co[:, 2]) / .03 + 1)
-    t = np.clip((ls_s - lo_) / .25, 0, 1)[:, None]; silver = _hex_lin('#8b9098') * (1 - t) + _hex_lin('#aab0b8') * t
+    zt = float(co[np.abs(co[:, 0]) < .045][:, 2].max()); helm = smooth_step((co[:, 2] - (zt - .235)) / .03); visor = helm * smooth_step((-nrm[:, 1] - .35) / .3) * smooth_step(((zt - .17) - co[:, 2]) / .03 + 1)
+    t = np.clip((ls_s - lo_) / .25, 0, 1)[:, None]; PL = DA_PAL[who]; silver = _hex_lin(PL['lo']) * (1 - t) + _hex_lin(PL['hi']) * t
     vr = (.88 + .24 * np.clip((ls - ls_s) * 3 + .5, 0, 1))[:, None]; silver = silver * vr
-    cl = _hex_lin('#1e2126') * (.80 + .55 * np.clip(ls_s / max(lo_, .1), 0, 1))[:, None]
+    cl = _hex_lin(PL['cloth']) * (.80 + .55 * np.clip(ls_s / max(lo_, .1), 0, 1))[:, None]
     out = wp[:, None] * silver + (1 - wp[:, None]) * cl
-    hel = _hex_lin('#c2c7cf') * (.92 + .16 * np.clip(ls_s, 0, 1))[:, None]; out = helm[:, None] * hel + (1 - helm[:, None]) * out
-    out = np.where((visor > .5)[:, None], _hex_lin('#d6dae0') * np.ones((n, 1)), out)
+    hel = _hex_lin(PL['helm']) * (.92 + .16 * np.clip(ls_s, 0, 1))[:, None]; out = helm[:, None] * hel + (1 - helm[:, None]) * out
+    out = np.where((visor > .5)[:, None], _hex_lin(PL['visor']) * np.ones((n, 1)), out)
+    if who == 'devil':
+        rr = col[:, 0] / (col[:, 1] + col[:, 2] + 1e-4); blood = smooth_step((rr - 1.1) / .8) * (1 - helm) * (col[:, 0] > .012); out = out * (1 - .75 * blood[:, None]) + _hex_lin('#7a1c27') * (.75 * blood[:, None])           # dried-blood accents where the sheet is red
+        horn = smooth_step(((co[:, 2] - (zt - .02)) + 4 * np.maximum(np.abs(co[:, 0]) - .06, 0)) / .03) * (co[:, 2] > zt - .12); out = out * (1 - horn[:, None]) + np.clip(col * 1.5, 0, 1) * horn[:, None]   # the horns keep their sheet colour (a red-brown), lifted
     seam = np.zeros(n, np.float32)                                                                                                     # crisp dark seams (vertex colour, zero triangles): plate / cloth boundaries, the visor perimeter, the brow line, the chest centre line and the pauldron edge
     def edge_seam(m):
         d = m[a_] != m[b_]; seam[a_[d]] = 1; seam[b_[d]] = 1
@@ -245,7 +252,7 @@ def angel_repaint(body, col, co):
     brow = (helm > .5) & front & (np.abs(co[:, 2] - (zt - .135)) < .007) & (np.abs(co[:, 0] - xc_) < .10); seam[brow] = 1
     if ZJ:
         cl_ = (np.abs(co[:, 0] - ZJ['chest'][0]) < .009) & front & (co[:, 2] > ZJ['chest'][2] - .27) & (co[:, 2] < ZJ['chest'][2] + .02); seam[cl_] = 1
-    out = out * (1 - seam[:, None]) + _hex_lin('#1b1e24') * seam[:, None]
+    out = out * (1 - seam[:, None]) + _hex_lin(PL['seam']) * seam[:, None]
     log('angel', 'seam vertices', int(seam.sum()))
     log('angel', 'repaint: plate weight mean', round(float(wp.mean()), 3), 'plates >.5:', int((wp > .5).sum()), 'of', n, 'helmet verts', int((helm > .5).sum()))
     return np.clip(out, 0, 1).astype(np.float32)
@@ -260,7 +267,7 @@ def da_fix_colours(body, col, who):
     for b in np.unique(band[bad]):
         m = ok & (np.abs(band - b) <= 1); out[bad & (band == b), :3] = np.median(lin[m], 0) if m.sum() > 20 else allm
     log(who, 'paper-coloured vertices repaired:', int(bad.sum()))
-    if who == 'angel': out = angel_repaint(body, out, co)
+    out = angel_repaint(body, out, co, who)
     ca = body.data.color_attributes['Col']; ca.data.foreach_set('color', np.concatenate([out, np.ones((len(out), 1))], 1).astype(np.float32).ravel()); body.data.update(); return out
 
 
