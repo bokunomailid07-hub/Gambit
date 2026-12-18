@@ -26,10 +26,10 @@
     const rig = L5.buildSync(id, tier()), W0 = VG.W.build('pawn', 'white'), holder = new T.Group(), low = tier() === 'mobile';
     if (id === 'white_king') rig.J.root.traverse(o => {   // the baked silver-white coat blows out and turns periwinkle under the blue moon: a neutral grey multiplier keeps it silver; the mask stays bone-white (excluded from the tint, slightly emissive so the cool light can't turn it blue); the hat is a touch darker so the brim reads
       if (!o.isMesh || o.userData.ink || !o.material) return; const m = o.material;
-      if (m.map && m.color) m.color.set('#a39b92');
+      if (m.map && m.color) m.color.set('#938b82');
       else if (m.name === 'mask_bone') { m.color.set('#f2eee2'); m.emissive.set('#2b2820'); m.emissiveIntensity = 1; }
       else if (m.name === 'mask_teeth') { m.color.set('#ffffff'); m.emissive.set('#26241f'); }
-      else if (m.name === 'hat_silver') { m.color.set('#b9bec9'); m.metalness = .55; m.roughness = .42; }
+      else if (m.name === 'hat_silver') { m.color.set('#8a8d95'); m.metalness = .55; m.roughness = .42; }
     });
     const k = W0.hSq / 1.2 * 1; rig.J.root.scale.setScalar(rig.scale = id === 'vampire' ? 1.0 : 1.0);   // 1 rig unit = 1 board unit (see FIT below)
     const mod = MOD[id], fx = id === 'guitarist' ? G.makeFx(holder, low ? 'low' : 'full') : id === 'violinist' ? I.makeFx(holder, low ? 'low' : 'full') : (id === 'white_pawn' || id === 'white_king') ? null : V5.makeFx(holder);
@@ -68,7 +68,7 @@
   const _root = { position: new T.Vector3() }, _wp = new T.Vector3(), _nk = new T.Vector3(), _hd = new T.Vector3(), _dh = new T.Vector3(), _hp = new T.Vector3(), _up = new T.Vector3(), _dd = new T.Vector3(), _cb = new T.Vector3(), _tv = new T.Vector3();
   function buildQueen(type, team) {
     const hum = L5.buildSync('white_queen_human', tier()), wol = L5.buildSync('white_queen_werewolf', tier()), g = new T.Group(), low = tier() === 'mobile', vh = new T.Group(), wh = new T.Group();
-    wol.J.root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material && o.material.color) { if (o.material.map) o.material.color.set('#8a93a3'); else o.material.color.setScalar(.55); } });   // the baked silver-white fur blows out under the moon: a cool slate multiplier keeps it silver but lets the fur shading read
+    wol.J.root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material && o.material.color) { if (o.material.map) o.material.color.set('#aaa59e'); else o.material.color.setScalar(.55); } });   // the baked silver-white fur blows out under the moon: a cool slate multiplier keeps it silver but lets the fur shading read
     wol.J.root.visible = false; wh.matrixAutoUpdate = false; g.add(hum.J.root, wol.J.root, vh, wh);
     const vfx = XR.makeFx(vh, low);
     const ch = {
