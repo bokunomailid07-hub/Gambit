@@ -663,7 +663,7 @@ def face_decals(who, body, ao, feat):
                 yface = min(ys_); n0 = Vector((0, -1, 0)); lens = metal_mat('lens_black', '#08090c', .08, .9); rim = metal_mat('shade_rim_k', '#aab2c0', .22, 1.0)       # jet-black lenses, thin silver wire
                 for sd in (1, -1):
                     c0 = Vector((sd * xs, yface, zc)); out.append(disc('shade_rim' + ('L' if sd > 0 else 'R'), c0, n0, .0292, rim, lift=.0100)); out.append(disc('shade_lens' + ('L' if sd > 0 else 'R'), c0, n0, .0250, lens, lift=.0112))
-                gap = xs - .0292; out.append(disc('shade_bridge', Vector((0, yface, zc + .0075)), n0, max(gap, .004), rim, sx=1.0, sz=.0013 / max(gap, .004), lift=.0106))      # a thin straight wire bridge between the rims, just above the mask's nose
+                gap = xs - .0292; out.append(disc('shade_bridge', Vector((0, yface, zc + .0075)), n0, max(gap, .004), rim, sx=1.0, sz=.0019 / max(gap, .004), lift=.0106))      # a thin straight wire bridge between the rims, just above the mask's nose
             for o in out: bind_to_head(o, ao)
             return out, zc
         for sd in (1, -1):
@@ -1901,7 +1901,7 @@ def vampire_warp(view, P, px, py, sc, sh):
 
 
 TEXWARP['vampire'] = vampire_warp
-KING_MASK_MIX = 1.0                                                                           # how much of the procedural mask (king_mask_texels) goes over the sheet's face inset layer
+KING_MASK_MIX = 0.0                                                                          # how much of the procedural mask (king_mask_texels) goes over the sheet's face inset layer
 TEX['white_king'] = dict(views=dict(front='wk_front.png', side='wk_side.png', back='wk_back.png'), side_front='left', head=.24, share=.38, layers=[dict(file='wk_front.png', kind='front', lm=dict(px=(280.0, 71.5, 22.0), x=.040, z=1.793)), dict(file='wk_back.png', kind='back'), dict(file='wk_side.png', kind='side', mir=.6),
         dict(file='wk_inset.png', kind='front', y0=35.1, y1=450.8, xc=278.55, gain=3.0, force=.8, noforce=True, zone=lambda P, N: smooth_step((.075 - np.abs(P[:, 0])) / .012) * smooth_step((P[:, 2] - 1.69) / .012) * smooth_step((1.865 - P[:, 2]) / .012) * np.clip((-N[:, 1] - .2) / .4, 0, 1))], king_mask=dict(z=1.793, mix=KING_MASK_MIX), coat_clean=True, rough=.26)
 # ------------------------------------------------------------------------------------------------ White King (Alucard-inspired gothic royal): silver coat, wide hat, bone half-mask, spiked pauldrons, electrified chain
@@ -1910,7 +1910,7 @@ KING_HEM = .56                                                                  
 KING_CUFF = .052                                                                              # radius (x scale) round the forearm / hand that counts as sleeve and mitten in the seam split
 KING_RAMP = .10                                                                                # how far (x scale) outboard of the torso edge the arm bones fade in (the others use .06): a wider band spreads the armpit stretch
 KING_EYE = .107                                                                              # the sunglasses' centre line under the top of the hair (the hat is a separate prop, the crop has it painted out)
-TRIS_K = {'full': dict(body=11200, prop=0), 'mobile': dict(body=3500, prop=0)}
+TRIS_K = {'full': dict(body=9300, prop=0), 'mobile': dict(body=3050, prop=0)}
 
 
 def metal_mat(name, hexcol, rough, metallic):
@@ -1930,9 +1930,14 @@ def parts_object(P, name, mats, ao, uv=None, smooth_mats=()):
     m = o.modifiers.new('Armature', 'ARMATURE'); m.object = ao; o.parent = ao; return o
 
 
-def make_hat(ao, zc, q):
+def make_hat(ao, zc, q, body=None):
     """the wide-brimmed gothic hat as its OWN prop on the head bone: a flared brim whose side wings sweep up to points (front and back droop a little), a creased crown, a dark studded band. Materials: hat_silver, hat_band, hat_stud."""
     full = q == 'full'; P = Parts(); HAT, BAND, STUD = 0, 1, 2; seg = 28 if full else 18; zb = zc + .033; cy = .006; inner = (.100, .110); Rx, Ry = .335, .300
+    if body is not None:                                                                                    # the crown is sized to the MEASURED head at the band height, so the sculpt's forehead / hair cap can never poke through the front and hide the band and the emblem
+        zq = zb + .02; yf = ray(body, (0, -.7, zq), (0, 1, 0), 1.4)[0]; yb = ray(body, (0, .7, zq), (0, -1, 0), 1.4)[0]; xl = ray(body, (-.5, .0, zq), (1, 0, 0), 1.0)[0]; xr = ray(body, (.5, .0, zq), (-1, 0, 0), 1.0)[0]
+        if yf is not None and yb is not None: cy = (float(yf[1]) + float(yb[1])) / 2; inner = (inner[0], max(inner[1], (float(yb[1]) - float(yf[1])) / 2 + .014))
+        if xl is not None and xr is not None: inner = (max(inner[0], (float(xr[0]) - float(xl[0])) / 2 + .012), inner[1])
+        log('white_king hat crown', 'cy', round(cy, 3), 'half sizes', tuple(round(v, 3) for v in inner))
     ang = [2 * math.pi * i / seg for i in range(seg)]
     def brim(a, f):
         wing = abs(math.cos(a)) ** 6; ox, oy = Rx * (1 + .10 * wing), Ry; x = (inner[0] + (ox - inner[0]) * f) * math.cos(a); y = cy + (inner[1] + (oy - inner[1]) * f) * math.sin(a)
@@ -1942,11 +1947,11 @@ def make_hat(ao, zc, q):
         b = len(P.V); P.add([v for ring in (rings[r], rings[r + 1]) for v in ring], [(i, (i + 1) % seg, seg + (i + 1) % seg) for i in range(seg)] + [(i, seg + (i + 1) % seg, seg + i) for i in range(seg)], HAT, 'head')
     # real thickness: the brim gets an underside 1.5 cm below the top (1.2 at the crown, 1.8 at the rim) and a rolled gothic edge: the top surface turns over a 3-step round (out, down, back under) into the underside
     QS = [(i, (i + 1) % seg, seg + (i + 1) % seg) for i in range(seg)] + [(i, seg + (i + 1) % seg, seg + i) for i in range(seg)]
-    edge = rings[-1]; prof = [(.0045, -.0030), (.0058, -.0085), (.0035, -.0140), (-.0005, -.0175)]                  # rolled edge: (outward, down) steps, the last one tucks under the brim
+    edge = rings[-1]; prof = [(.0045, -.0025), (.0058, -.0075), (.0035, -.0122), (-.0005, -.0150)]                  # rolled edge: (outward, down) steps, the last one tucks under the brim
     prev = edge
     for dd, dz in prof:
         nxt = [v + np.array([dd * math.cos(a_), dd * math.sin(a_), dz]) for v, a_ in zip(edge, ang)]; P.add(prev + nxt, QS, HAT, 'head'); prev = nxt
-    u_rings = [[v - np.array([0, 0, .012 + .006 * F_[r]]) for v in rings[r]] for r in range(len(rings))]; u_rings[-1] = prev                  # the underside: 1.2 cm under the crown, 1.8 cm at the rim, meeting the rolled edge
+    u_rings = [[v - np.array([0, 0, .015]) for v in rings[r]] for r in range(len(rings))]; u_rings[-1] = prev                  # the underside: 1.2 cm under the crown, 1.8 cm at the rim, meeting the rolled edge
     for r in range(len(rings) - 1): P.add(u_rings[r + 1] + u_rings[r], QS, HAT, 'head')
     H = .140; js = (0, .25, .5, .75, 1.0); cr = []
     for t in js:
@@ -1962,7 +1967,11 @@ def make_hat(ao, zc, q):
         P.add(rr[0] + rr[1], [(i, (i + 1) % seg, seg + (i + 1) % seg) for i in range(seg)] + [(i, seg + (i + 1) % seg, seg + i) for i in range(seg)], BAND, 'head')
         if full:
             for i in range(0, seg, 2): p = (rr[0][i] + rr[1][i]) / 2; n = np.array([p[0], p[1] - cy, 0]); P.rivet(p, n, .0055, STUD, 'head')
-    mats = [metal_mat('hat_silver', '#d8dee9', .25, .85), flat_mat('hat_band', '#0d0e11', .45), metal_mat('hat_stud', '#cfd6df', .3, .8)]
+    t_ = .020 / H; yf = cy - inner[1] * (1 - .12 * t_ ** 1.5) * 1.035 - .0012; ne = 14                                           # the round silver emblem on the front of the band: a bevelled disc with a domed centre
+    ring_ = lambda r_, dy: [np.array([r_ * math.cos(2 * math.pi * k / ne), yf + dy, zb + .020 + r_ * math.sin(2 * math.pi * k / ne)]) for k in range(ne)]
+    em = ring_(.0165, .0) + ring_(.0110, -.0022) + [np.array([0, yf - .0045, zb + .020])]
+    P.add(em, [(k, (k + 1) % ne, ne + (k + 1) % ne) for k in range(ne)] + [(k, ne + (k + 1) % ne, ne + k) for k in range(ne)] + [(ne + k, ne + (k + 1) % ne, 2 * ne) for k in range(ne)], STUD, 'head')
+    mats = [metal_mat('hat_silver', '#d8dee9', .25, .85), flat_mat('hat_band', '#25282e', .5), metal_mat('hat_stud', '#cfd6df', .3, .8)]
     o = parts_object(P, 'hat_' + q, mats, ao); log('white_king hat', q, len(P.T), 'triangles'); return o
 
 
@@ -1986,7 +1995,7 @@ def make_king_hw(body, ao, J, q):
         for i in range(len(pts) - 1):
             a, b = np.array(pts[i]), np.array(pts[i + 1]); d = b - a; L = np.linalg.norm(d); d /= L + 1e-9; n = np.array(nrm[i], float); n /= np.linalg.norm(n) + 1e-9; t = np.cross(d, n); t /= np.linalg.norm(t) + 1e-9
             c = (a + b) / 2 + n * .003; q_ = t if i % 2 == 0 else n                                                       # alternate links lie flat to the coat and stand edge-on: the interlocked look
-            rt = .0032 if full else .0048; Aa = min(L * .66, half) - rt * .4; Bb = (wide if i % 2 == 0 else wide * .8) - rt * .3; P.link(c, d, q_, Aa, max(Bb, rt * 1.3), rt, CH, bone, 8 if full else 6, 4)
+            rt = .0032 if full else .0048; Aa = min(L * .66, half) - rt * .4; Bb = (wide if i % 2 == 0 else wide * .8) - rt * .3; P.link(c, d, q_, Aa, max(Bb, rt * 1.3), rt, CH, bone, 6 if full else 5, 4)
     for s_, sd in (('L', 1), ('R', -1)):
         spk = 0
         for j, xx in enumerate(np.linspace(.13, .31, 6)):                                       # spikes along the crest of the pauldron, alternating front and back of the crest line
@@ -2007,54 +2016,71 @@ def make_king_hw(body, ao, J, q):
     o = parts_object(P, 'king_hw_' + q, mats, ao); log('white_king hardware', q, len(P.T), 'triangles'); return o, paths
 
 
+def king_plate_tex(S, zc, z0, z1, xw):
+    """the half-mask's painted pattern, per texel in the plate's planar UV space (u = (x + xw) / (2 xw), v = (z - z0) / (z1 - z0); image row 0 = v 0): ivory base, a bold black edge line, a nose cavity, cheekbone lines, a wide grin with white teeth,
+    two long upper fangs and two short lower ones, jaw lines from the mouth corners to the chin. The 3D plate stays completely solid, so nothing fragile is modelled. Returns (S, S, 3) sRGB."""
+    u = (np.arange(S) / (S - 1.0))[None, :] * np.ones((S, 1)); v = (np.arange(S) / (S - 1.0))[:, None] * np.ones((1, S))
+    x = -xw + 2 * xw * u; z = z0 + (z1 - z0) * v; ax = np.abs(x); aa = 2 * xw / S * 1.2; zm = zc - .078; zn = zc - .052
+    ivory = np.array([.949, .933, .886]); black = np.array([.045, .047, .055]); c = np.ones((S, S, 3)) * ivory
+    def put(w, col):
+        nonlocal c; w = np.clip(w, 0, 1)[..., None]; c = c * (1 - w) + np.array(col) * w
+    def band(d, w): return 1 - smooth_step((np.abs(d) - w) / aa)                                                           # a line of half width w around d = 0
+    hw = (.058 - .020 * np.clip((zm - z) / .05, 0, 1)) * (1 - .55 * smooth_step((z0 + .035 - z) / .035)) * (1 - .22 * smooth_step((z - (z1 - .016)) / .016))
+    ed = np.minimum(np.minimum(hw - ax, z1 - z), z - z0); put(1 - smooth_step((ed - .0022) / aa), black)                         # the bold outline of the plate
+    put(band(z - (zn - .004 - .020 * (ax / .058) ** 2), .0011) * (ax > .012) * (ax < .054), black)                             # cheekbone lines from the nose outward and down
+    put(band(x, .0009) * (z > zn + .010), black)                                                                               # the nasal bridge line
+    nc = (x / .0068) ** 2 + ((z - (zn + .001)) / .0108) ** 2; put(1 - smooth_step((nc - 1) / (aa * 150)), black)               # the nose cavity (a solid painted shape)
+    for sd in (1, -1):                                                                                                          # jaw lines: from the mouth corners down and in to the chin
+        s_ = np.clip((zm - .004 - z) / (zm - .004 - (z0 + .008)), 0, 1); jx = sd * (.039 - .016 * s_ ** 1.2); put(band(x - jx, .0016) * (z < zm - .004) * (z > z0 + .008), black)
+    put(band(x, .0011) * (z > z0 + .008) * (z < z0 + .024), black)                                                              # chin line
+    half = .039; zmc = zm + .007 * (ax / half) ** 2; hh = .0105 * np.sqrt(np.clip(1 - (x / half) ** 2, 0, 1)) + .0016; inm = np.clip((half - ax) / aa, 0, 1)
+    put((1 - smooth_step((np.abs(z - zmc) - hh) / aa)) * inm, black)                                                           # the open grin: a solid black patch
+    tz = np.abs(z - (zmc + .0040)) < .0050; tooth = (np.abs(np.sin(np.pi * x / .0060)) > .20) & tz & (ax < half - .003); put(tooth.astype(float) * inm, (.97, .96, .93))                        # upper teeth, black gaps
+    bz = np.abs(z - (zmc - .0050)) < .0042; tl = (np.abs(np.sin(np.pi * (x + .003) / .0060)) > .20) & bz & (ax < half - .006); put(tl.astype(float) * inm, (.97, .96, .93))                # lower teeth
+    for sd in (1, -1):
+        cx = sd * .0200; zt, tip = zmc + .0090, zm - .0185; k = np.clip((z - tip) / (zt - tip), 0, 1); w_ = .0040 * k * (z <= zt) * (z >= tip); dx = np.abs(x - cx)
+        put((dx < w_ + .0012) * (z <= zt + .0012) * (z >= tip - .0012), black); put((dx < w_ - .0002) * (z <= zt) * (z >= tip), (.99, .985, .97))                         # long upper fangs, outlined
+        cx2 = sd * .0105; zt2, tip2 = zm - .0090, zm + .0040; k2 = np.clip((tip2 - z) / (tip2 - zt2), 0, 1); w2 = .0030 * k2 * (z >= zt2) * (z <= tip2); d2 = np.abs(x - cx2)
+        put((d2 < w2 + .0008) * (z >= zt2 - .0008) * (z <= tip2 + .0008), black); put((d2 < w2 - .0002) * (z >= zt2) * (z <= tip2), (.99, .985, .97))                              # short lower fangs
+    return np.clip(c, 0, 1)
+
+
 def make_king_mask(body, ao, zc, q):
-    """a thin contoured bone-white half-mask SHELL over the nose bridge, cheeks and jaw, bound 100% to `head` (it follows the sculpt's face, 4 mm proud of it, rounded at the chin): a raised nasal ridge, a dark nose cavity and mouth slot drawn as their own flat patches in front of the shell, a row of teeth and two long fangs.
-    Materials: mask_bone (#eef2f7, rough .25), mask_cavity (#14151a), mask_teeth (#f6f7f9). Flat-shaded, so every facet catches its own highlight. The painted mask (king_mask_texels) stays underneath as the base colour."""
-    full = q == 'full'; P = Parts(); nx, nz = (25, 17) if full else (15, 11); zm = zc - .078; z0, z1 = zc - .128, zc - .032; G = [[None] * nx for _ in range(nz)]; A = lambda *v: np.array(v, float)
+    """ONE solid, watertight, angular ivory half-mask plate (`head` bone, weight 1.0): a contoured outer surface over the nose bridge, cheeks and chin, an inner surface a few mm under it and a rim joining the two. About 180 triangles Full, 76 Mobile, smooth shaded.
+    No cavities, teeth or fangs are modelled: the whole black gothic skull / jaw / fang pattern is painted on the plate's flat planar UV island (king_plate_tex), so decimation and rigging cannot turn it into smudges. Material mask_plate (#f2eee2 base, roughness .26)."""
+    full = q == 'full'; nx, nz = (9, 5) if full else (5, 4); zm = zc - .078; z0, z1 = zc - .128, zc - .032; XW = .058; A = lambda *v: np.array(v, float); P = Parts(); zn = zc - .052
     def face_y(x, z):
         loc, _ = ray(body, (x, -.7, z), (0, 1, 0), 1.4); return None if loc is None else float(loc[1])
-    zn = zc - .052; g2 = lambda u, s: math.exp(-(u / s) ** 2)
-    def relief(x, z):                                                                                                                                                       # shell offset along y (negative = toward the camera): the base 4 mm, a sharp nasal bridge, cheekbone ridges, recessed nose and mouth cavities
-        ax = abs(x); dy = -.0042 - .0105 * g2(x, .0062) * float(smooth_step((z - (zc - .084)) / .010) * smooth_step(((zc - .030) - z) / .010))                                     # the bridge: narrow and tall
-        dy -= .0050 * g2(ax - .042, .0075) * g2(z - (zc - .066), .012)                                                                                                       # cheekbone edges
-        dy += .0055 * g2(x, .0085) * g2(z - zn, .0125) + .0040 * g2(x, .034) * g2(z - zm, .0085)                                                                              # the nose cavity and the mouth slot sit back
-        return dy
+    def hwf(z): return (.058 - .020 * float(np.clip((zm - z) / .05, 0, 1))) * (1 - .55 * float(smooth_step((z0 + .035 - z) / .035))) * (1 - .22 * float(smooth_step((z - (z1 - .016)) / .016)))
+    g2 = lambda u, s: math.exp(-(u / s) ** 2)
+    def relief(x, z):                                                                                                                                                          # -y = toward the camera: 4 mm base, a clear nasal ridge, cheekbones, a soft chin
+        dy = -.0075 - .0085 * g2(x, .0105) * float(smooth_step((z - (zc - .084)) / .014) * smooth_step(((zc - .030) - z) / .014)); dy -= .0042 * g2(abs(x) - .040, .012) * g2(z - (zc - .066), .014); return dy
+    Y = [[None] * nx for _ in range(nz)]; X = [[0.0] * nx for _ in range(nz)]; Z = [0.0] * nz
     for j in range(nz):
-        z = z0 + (z1 - z0) * j / (nz - 1); hw = (.058 - .020 * float(np.clip((zm - z) / .05, 0, 1))) * (1 - .55 * float(smooth_step((z0 + .035 - z) / .035))) * (1 - .22 * float(smooth_step((z - (z1 - .016)) / .016)))              # a rounded chin, softly tapered brow edge
+        Z[j] = z0 + (z1 - z0) * j / (nz - 1); hw = hwf(Z[j])
         for i in range(nx):
-            x = -hw + 2 * hw * i / (nx - 1); y = face_y(x, z)
-            if y is None: continue
-            G[j][i] = (x, y, z)
-    for _ in range(4):                                                                                                                                                       # the sculpt's face is lumpy: relax the sampled depth over the grid (3x3 mean, borders kept), THEN add the designed relief on top
-        Y = [[None if v is None else v[1] for v in r] for r in G]
+            X[j][i] = -hw + 2 * hw * i / (nx - 1); dxs, dzs = 2 * hw / (nx - 1), (z1 - z0) / (nz - 1)                        # the forward-most face point within a cell around the vertex: the plate can then never sink into a bulge (the nose) between its coarse vertices
+            ys_ = [face_y(X[j][i] + a * dxs * .7, Z[j] + b * dzs * .7) for a in (-1, -.5, 0, .5, 1) for b in (-1, 0, 1)]; ys_ = [y for y in ys_ if y is not None]; Y[j][i] = min(ys_) if ys_ else None
+    med = float(np.median([y for r in Y for y in r if y is not None])); Y = [[med if y is None else y for y in r] for r in Y]
+    for _ in range(6):
+        Y2 = [r[:] for r in Y]
         for j in range(nz):
-            for i in range(nx):
-                if Y[j][i] is None: continue
-                nb = [Y[jj][ii] for jj in range(max(0, j - 1), min(nz, j + 2)) for ii in range(max(0, i - 1), min(nx, i + 2)) if Y[jj][ii] is not None]; G[j][i] = (G[j][i][0], .4 * Y[j][i] + .6 * sum(nb) / len(nb), G[j][i][2])
-    G = [[None if v is None else (v[0], v[1] + relief(v[0], v[2]), v[2]) for v in r] for r in G]
-    vid = {}; gv = []
-    for j in range(nz):
-        for i in range(nx):
-            if G[j][i] is not None: vid[(j, i)] = len(gv); gv.append(G[j][i])
-    gt = []
+            for i in range(nx): nb = [Y[jj][ii] for jj in range(max(0, j - 1), min(nz, j + 2)) for ii in range(max(0, i - 1), min(nx, i + 2))]; Y2[j][i] = min(Y[j][i], .5 * Y[j][i] + .5 * sum(nb) / len(nb))
+        Y = Y2
+    dep = .0100; out_ = [[A(X[j][i], Y[j][i] + relief(X[j][i], Z[j]), Z[j]) for i in range(nx)] for j in range(nz)]; in_ = [[A(X[j][i] * .96, Y[j][i] + dep, Z[j]) for i in range(nx)] for j in range(nz)]
+    V = [v for r in out_ for v in r] + [v for r in in_ for v in r]; n0 = nx * nz; T = []; idx = lambda j, i: j * nx + i
     for j in range(nz - 1):
         for i in range(nx - 1):
-            ks = [(j, i), (j, i + 1), (j + 1, i + 1), (j + 1, i)]
-            if all(k_ in vid for k_ in ks): a_, b_, c_, d_ = (vid[k_] for k_ in ks); gt += [(a_, b_, c_), (a_, c_, d_)]
-    P.add(gv, gt, 0, 'head')                                                                                                                                                 # ONE patch with shared vertices, so it can be shaded smooth
-    ys = [v[1] for r in G for v in r if v is not None]; ym = (face_y(0.0, zm) or float(np.median(ys))) + relief(0.0, zm) - .0006; yn = (face_y(0.0, zn) or float(np.median(ys))) + relief(0.0, zn) - .0006
-    P.box(A(0, ym - .0010, zm), A(1, 0, 0), A(0, 1, 0), A(0, 0, 1), .036, .0008, .0098, 1, 'head')                                                                         # the mouth slot
-    P.box(A(0, yn - .0010, zc - .052), A(1, 0, 0), A(0, 1, 0), A(0, 0, 1), .0070, .0008, .0105, 1, 'head')                                                                  # the nose cavity
-    tx = [-.0275 + .011 * k for k in range(6)] if full else [-.022, -.011, 0, .011, .022]
-    for x in tx: P.box(A(x, ym - .0022, zm + .0045), A(1, 0, 0), A(0, 1, 0), A(0, 0, 1), .0050, .0024, .0036, 2, 'head')
-    if full:
-        for x in tx: P.box(A(x + .0055, ym - .0022, zm - .0058), A(1, 0, 0), A(0, 1, 0), A(0, 0, 1), .0046, .0022, .0030, 2, 'head')
-    for sd in (-1, 1):                                                                                                                                                       # distinct pointed fangs: long upper ones, short lower ones that meet them
-        m = 5 if full else 4; cx = sd * .0195
-        V = [A(cx + .0030 * math.cos(2 * math.pi * a / m), ym - .0030 + .0028 * math.sin(2 * math.pi * a / m), zm + .0090) for a in range(m)] + [A(cx, ym - .0040, zm - .0185)]; P.add(V, [(a, (a + 1) % m, m) for a in range(m)], 2, 'head')
-        V = [A(cx + sd * .0105 + .0024 * math.cos(2 * math.pi * a / m), ym - .0028 + .0022 * math.sin(2 * math.pi * a / m), zm - .0088) for a in range(m)] + [A(cx + sd * .0105, ym - .0036, zm + .0050)]; P.add(V, [(a, (a + 1) % m, m) for a in range(m)], 2, 'head')
-    mats = [flat_mat('mask_bone', '#eef2f7', .25), flat_mat('mask_cavity', '#14151a', .6), flat_mat('mask_teeth', '#f6f7f9', .3)]
-    o = parts_object(P, 'king_mask_' + q, mats, ao, smooth_mats=(0,)); log('white_king mask', q, len(P.T), 'triangles'); return o
+            a, b, c_, d = idx(j, i), idx(j, i + 1), idx(j + 1, i + 1), idx(j + 1, i); T += [(a, b, c_), (a, c_, d)]; T += [(n0 + a, n0 + c_, n0 + b), (n0 + a, n0 + d, n0 + c_)]
+    loop = [(0, i) for i in range(nx)] + [(j, nx - 1) for j in range(1, nz)] + [(nz - 1, i) for i in range(nx - 2, -1, -1)] + [(j, 0) for j in range(nz - 2, 0, -1)]            # the boundary, once round
+    for k in range(len(loop)):
+        a, b = idx(*loop[k]), idx(*loop[(k + 1) % len(loop)]); T += [(a, n0 + a, n0 + b), (a, n0 + b, b)]
+    U = [((v[0] + XW) / (2 * XW), (v[2] - z0) / (z1 - z0)) for v in V]; P.add(V, T, 0, 'head')
+    S = 512 if full else 256; img = bpy.data.images.new('l5_king_plate_' + q, S, S, alpha=False); img.colorspace_settings.name = 'sRGB'
+    img.pixels.foreach_set(np.concatenate([king_plate_tex(S, zc, z0, z1, XW).astype(np.float32), np.ones((S, S, 1), np.float32)], 2).ravel()); img.update()
+    mat = bpy.data.materials.new('mask_plate_' + q); mat.use_nodes = True; nt = mat.node_tree; bs = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'); tx = nt.nodes.new('ShaderNodeTexImage'); tx.image = img; nt.links.new(tx.outputs['Color'], bs.inputs['Base Color'])
+    bs.inputs['Roughness'].default_value = .26; bs.inputs['Metallic'].default_value = 0.0; mat.use_backface_culling = False
+    o = parts_object(P, 'king_mask_' + q, [mat], ao, uv=U, smooth_mats=(0,)); log('white_king mask plate', q, len(T), 'triangles, watertight rim of', len(loop), 'edges'); return o
 
 
 # ------------------------------------------------------------------------------------------------ hard-surface face masks: the Vampire's half-mask + rigid shades, the Violinist's full filigree mask + green flame eyes
@@ -2696,7 +2722,7 @@ def run(who, sizes=('full', 'mobile')):
         if who == 'violinist': exp += make_beard_and_bun(extra, ao, q == 'mobile') + [make_hw_violinist(body, ao, Jq, q)]
         if who == 'guitarist': exp += [make_hw_guitarist(body, ao, Jq, q)]
         if who == 'white_king':
-            smooth_forehead(body, zc); KING_ZS.update(hips=float(Jq['hips'][2]), spine=float(Jq['spine'][2]), chest=float(Jq['chest'][2])); hw_, paths_ = make_king_hw(body, ao, Jq, q); exp += [hw_, make_king_lightning(ao, paths_, q), make_hat(ao, zc, q), make_king_mask(body, ao, zc, q)] + king_anchors(body, ao, Jq, paths_)
+            smooth_forehead(body, zc); KING_ZS.update(hips=float(Jq['hips'][2]), spine=float(Jq['spine'][2]), chest=float(Jq['chest'][2])); hw_, paths_ = make_king_hw(body, ao, Jq, q); exp += [hw_, make_king_lightning(ao, paths_, q), make_hat(ao, zc, q, body), make_king_mask(body, ao, zc, q)] + king_anchors(body, ao, Jq, paths_)
         if who == 'guitarist':
             cg, ex = cigarette(body, ao, zc); exp += [cg] + ex; exp += strap_anchors(body, ao)
         if who == 'vampire': exp += ([] if MASK_ON else fangs(body, ao, zc)) + vampire_anchors(body, ao, finfo, zc) + [make_hardware(body, ao, Jq, q), make_claws(ao, FJ, tips, q, flat_mat('claw_black', '#0a0a0e', .16))]
