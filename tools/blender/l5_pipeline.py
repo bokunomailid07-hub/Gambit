@@ -1555,7 +1555,7 @@ TEX = {'violinist': dict(views=dict(front='violinist_front.png', side='violinist
         dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=1.5, zone=zone_new_front, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981), noforce=True),
         dict(file='guitarist_nf.png', kind='front', cols=(0, 1), y0=64, y1=1115, xc=435.0, gain=3.2, force=.8, zone=zone_gface, noforce=True, lm=dict(color='red', rows=(120, 230), cols=(380, 520), x=.0319, z=1.4981)),
         dict(file='guitarist_nb.png', kind='back', cols=(0, 1), y0=67, y1=1116, xc=434.5, gain=1.5, zone=zone_new_back),
-        dict(file='guitarist_ns.png', kind='side', cols=(0, 1), y0=69, y1=1115, xc=404.0, yc=-.105, gain=1.5, zone=zone_new_side, mir=.6, lm=dict(color='red', rows=(120, 200), cols=(380, 440), x=.0319, z=1.4981))]), 'white_queen_werewolf': dict(views=dict(front='wqw_front.png', side='wqw_side.png', back='wqw_back.png'), side_front='left', head=.50, share=.38, fur=dict(mix=.8, contrast=1.10), layers=[dict(file='wqw_front.png', kind='front', lm=dict(px=(274.5, 84.0, 45.0), x=.108, z=2.0)), dict(file='wqw_back.png', kind='back'), dict(file='wqw_side.png', kind='side', gain=.45)]), 'white_queen_human': dict(views=dict(front='wqh_front.png', side='wqh_side.png', back='wqh_back.png'), side_front='left', head=.24, share=.38, beard=(1.502, 1.590, .082, (.80, .79, .78), .7, (1.545, .005)), layers=[dict(file='wqh_front.png', kind='front', lm=dict(px=(281.1, 76.3, 24.2), x=.037, z=1.627)), dict(file='wqh_back.png', kind='back'), dict(file='wqh_side.png', kind='side')]), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10), keep=(1.452, 1.705, .086, .12))}
+        dict(file='guitarist_ns.png', kind='side', cols=(0, 1), y0=69, y1=1115, xc=404.0, yc=-.105, gain=1.5, zone=zone_new_side, mir=.6, lm=dict(color='red', rows=(120, 200), cols=(380, 440), x=.0319, z=1.4981))]), 'white_queen_werewolf': dict(views=dict(front='wqw_front.png', side='wqw_side.png', back='wqw_back.png'), side_front='left', head=.50, share=.38, fur=dict(mix=.8, contrast=1.10, soft=.88, r=7, passes=4, strands=.085), layers=[dict(file='wqw_front.png', kind='front', lm=dict(px=(274.5, 84.0, 45.0), x=.108, z=2.0)), dict(file='wqw_back.png', kind='back'), dict(file='wqw_side.png', kind='side', gain=.45)]), 'white_queen_human': dict(views=dict(front='wqh_front.png', side='wqh_side.png', back='wqh_back.png'), side_front='left', head=.24, share=.38, beard=(1.502, 1.590, .082, (.80, .79, .78), .7, (1.545, .005)), layers=[dict(file='wqh_front.png', kind='front', lm=dict(px=(281.1, 76.3, 24.2), x=.037, z=1.627)), dict(file='wqh_back.png', kind='back'), dict(file='wqh_side.png', kind='side')]), 'vampire': dict(views=dict(front='vampire_pawn_front.png', side='vampire_pawn_side.png', back='vampire_pawn_back.png'), side_front='right', head=.24, share=.38, force=(.34, .255, .10), keep=(1.452, 1.705, .086, .12))}
 
 
 def _dil(a, k):   # grey dilation / erosion by 3x3 rolls (k = +1 max, -1 min)
@@ -1717,7 +1717,30 @@ def king_coat_clean(P, N, out, idx, mask, S, ztop, hex_='#c8cdd6'):
     log('king coat clean: coat texels', int(sel.sum()), 'median lum', round(Lm, 3)); return out * (1 - w) + np.clip(col, 0, 1) * w
 
 
-KING_ZS = {}                                                                                     # rig heights the back-detail pass needs (set by run: hips, spine, chest)
+def masked_blur(A, W, r, passes):
+    """separable box blur of an (S, S, c) atlas that only averages texels with W > 0 (normalised by the weight), `passes` times. Cumulative sums, so it is fast at 2048 x 2048."""
+    def box(X, ax):
+        Xp = np.pad(X, [(r + 1, r) if a == ax else (0, 0) for a in range(X.ndim)], mode='edge'); cs = np.cumsum(Xp, axis=ax, dtype=np.float64); n = X.shape[ax]
+        hi = np.take(cs, np.arange(2 * r + 1, 2 * r + 1 + n), axis=ax); lo = np.take(cs, np.arange(0, n), axis=ax); return (hi - lo).astype(np.float32)
+    for _ in range(passes):
+        Aw = A * W[..., None]; Ab = box(box(Aw, 0), 1); Wb = box(box(W, 0), 1); A = np.where(W[..., None] > 0, Ab / np.maximum(Wb, 1e-6)[..., None], A)
+    return A
+
+
+def fur_soften(P, N, out, idx, mask, S, fc):
+    """the werewolf's projected colours come from a ~10 mm-per-pixel drawing and a hard best-view choice, so the coat breaks into hard-edged rectangular blocks. Blur the colours in the ATLAS (masked: only real texels count), keep a share of the original for scars and
+    markings, then (after the fur toning) add fine strand noise: short vertical strands (the fur lies down the body) 5 mm wide, so the surface reads as fur and not as a smooth stone."""
+    r = max(2, int(fc.get('r', 7) * S / 2048)); A = np.zeros((S, S, 3), np.float32); W = np.zeros((S, S), np.float32); A[idx] = out; W[idx] = 1.0
+    B = masked_blur(A, W, r, fc.get('passes', 4))[idx]; k = fc.get('soft', .85); return out * (1 - k) + B * k
+
+
+def fur_strands(P, out, amp=.085):
+    x, y, z = P[:, 0], P[:, 1], P[:, 2]
+    def cell(sx, sy, sz): c = np.floor(np.stack([x * sx, y * sy, z * sz], 1)); h = np.sin(c @ np.array([12.9898, 78.233, 37.719])) * 43758.5453; return h - np.floor(h)
+    n = .6 * cell(190, 190, 38) + .4 * cell(95, 95, 20); return np.clip(out * (1 + amp * 2 * (n - .5))[:, None], 0, 1)
+
+
+KING_ZS = {}                                                                                   # rig heights the back-detail pass needs (set by run: hips, spine, chest)
 
 
 def king_back_texels(P, N, out, S):
@@ -1808,7 +1831,10 @@ def bake_tex(who, q, body, S, extra_warp=None):
         bz0, bz1, xm_, rgb_, k_, ml = cfg['beard']; fz = np.clip((-N[:, 1] - .05) / .3, 0, 1); zone = smooth_step((P[:, 2] - bz0) / .02) * smooth_step((bz1 - P[:, 2]) / .03) * smooth_step((xm_ - np.abs(P[:, 0])) / .012) * fz
         lum_ = np.clip(out.mean(1, keepdims=True), .25, .8); out = out * (1 - k_ * zone)[:, None] + np.array(rgb_)[None, :] * (.86 + .3 * (lum_ - .25)) * (k_ * zone)[:, None]
         lz_, lh_ = ml; line = smooth_step(1 - np.abs(P[:, 2] - lz_) / lh_) * smooth_step((.024 - np.abs(P[:, 0])) / .006) * fz; out = out * (1 - .75 * line)[:, None] + np.array([.40, .26, .24])[None, :] * (.75 * line)[:, None]
-    if cfg.get('fur'): out = fur_tone(P, N, out, cfg['fur'])
+    if cfg.get('fur'):
+        if cfg['fur'].get('soft', 0) > 0: out = fur_soften(P, N, out, idx, mask, S, cfg['fur'])
+        out = fur_tone(P, N, out, cfg['fur'])
+        if cfg['fur'].get('strands', 0) > 0: out = fur_strands(P, out, cfg['fur']['strands'])
     if cfg.get('coat_clean'): out = king_coat_clean(P, N, out, idx, mask, S, hi[2] - .20)
     if cfg.get('king_mask') and cfg['king_mask'].get('back', True): out = king_back_texels(P, N, out, S)
     if cfg.get('king_mask') and cfg['king_mask'].get('mix', 1.0) > 0: km = king_mask_texels(P, N, out, cfg['king_mask']['z']); out = out * (1 - cfg['king_mask']['mix']) + km * cfg['king_mask']['mix']
