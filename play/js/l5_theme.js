@@ -26,7 +26,7 @@
     const rig = L5.buildSync(id, tier()), W0 = VG.W.build('pawn', 'white'), holder = new T.Group(), low = tier() === 'mobile';
     if (id === 'white_king') rig.J.root.traverse(o => {   // the baked silver-white coat blows out and turns periwinkle under the blue moon: a neutral grey multiplier keeps it silver; the mask stays bone-white (excluded from the tint, slightly emissive so the cool light can't turn it blue); the hat is a touch darker so the brim reads
       if (!o.isMesh || o.userData.ink || !o.material) return; const m = o.material;
-      if (m.map && m.color) m.color.set('#b0aeab');
+      if (m.map && m.color) m.color.set('#a39b92');
       else if (m.name === 'mask_bone') { m.color.set('#f2eee2'); m.emissive.set('#2b2820'); m.emissiveIntensity = 1; }
       else if (m.name === 'mask_teeth') { m.color.set('#ffffff'); m.emissive.set('#26241f'); }
       else if (m.name === 'hat_silver') { m.color.set('#b9bec9'); m.metalness = .55; m.roughness = .42; }
