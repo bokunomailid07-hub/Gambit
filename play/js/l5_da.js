@@ -22,7 +22,8 @@
   function halo(rig, t, k) { const J = rig.J; if (!J.halo) return; J.halo.position.set(0, .022 * Math.sin(t * 1.35) * k, 0); J.halo.rotation.set(.03 * Math.sin(t * .7) * k, t * .35, .02 * Math.sin(t * .9 + 1) * k); }
 
   function make(id) {
-    const dev = id === 'devil', ARM = dev ? .48 : .50, WALK_T = dev ? 2.0 : 2.2, STRIDE = dev ? .30 : .29, WALK_V = 4 * STRIDE / WALK_T, S = () => STAND(ARM);
+    const dev = id === 'devil', ARM = dev ? .48 : .50, WALK_T = dev ? 2.0 : 2.2, STRIDE = dev ? .30 : .29, WALK_V = 4 * STRIDE / WALK_T, SWORD_X = dev ? 0 : -.10,   // the Angel's sword arm angles about 17 degrees out so the blade shows from the front
+      S = () => { const P = STAND(ARM); if (SWORD_X) { P.handR.p[0] += SWORD_X; P.handR.pole[0] += SWORD_X * .6; } return P; };
     const sway = (rig, t, speed, wind) => {   // the torn coat: the same panel sway as the other coats, when the proxy has panels (it does not: the file's _SKIRT mask sways in the shader, driven by rig.wind)
       rig.wind = new T.Vector3(.04 * Math.sin(t * .8) * (wind || 0), 0, .03 * Math.sin(t * .55 + 1) * (wind || 0) - speed * .02);
     };
@@ -39,7 +40,7 @@
       P.hip = { p: [0, -.014 * Math.cos(2 * cyc) - .05, 0], r: [0, .07 * Math.sin(cyc), .025 * Math.sin(cyc)] }; P.spine = [.05, -.05 * Math.sin(cyc), -.02 * Math.sin(cyc)]; P.chest = [.02, -.05 * Math.sin(cyc), 0]; P.neck = [.02, 0, 0]; P.head = [.07, .03 * Math.sin(cyc), 0];
       P.handL = { p: [.245, -ARM, .05 - .09 * Math.sin(cyc)], q: [0, 0, 0], pole: [.08, -.5, -.85] };
       if (dev) P.handR = { p: [-.245, -ARM, .05 + .09 * Math.sin(cyc)], q: [0, 0, 0], pole: [-.08, -.5, -.85] };                    // the Devil swings both arms a little
-      else P.handR = { p: [-.25, -ARM, .07], q: [0, 0, 0], pole: [-.08, -.5, -.85] };                                              // the Angel's sword arm hangs still
+      else P.handR = { p: [-.25 + SWORD_X, -ARM, .07], q: [0, 0, 0], pole: [-.08 + SWORD_X * .6, -.5, -.85] };                                              // the Angel's sword arm hangs still
       wings(rig, t, WS.open + .10, WS.fold + .12, .8); halo(rig, t, .7); L5.solve(rig, P); sway(rig, t, WALK_V, .4); return P;
     }
     return { WALK_T, WALK_V, STRIDE, STAND: S, stand, idle, walk, wings, halo };

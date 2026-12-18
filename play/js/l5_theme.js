@@ -11,6 +11,7 @@
   const VG = window.VG, T = window.THREE, X = VG.S3, S = X.S, { tween, wait, ease, lerp } = X, PI = Math.PI;
   const L5 = VG.L5, G = VG.L5G, I = VG.L5I, V5 = VG.L5V, XR = VG.L5X, W5 = VG.L5W, GORE = VG.L5B;
   const WHO = { 'black:king': 'guitarist', 'black:bishop': 'violinist', 'black:pawn': 'vampire', 'white:queen': 'queen', 'white:pawn': 'white_pawn', 'white:king': 'white_king', 'black:queen': 'devil', 'white:bishop': 'angel' }, IDS = ['guitarist', 'violinist', 'vampire', 'white_queen_human', 'white_queen_werewolf', 'white_pawn', 'white_king', 'devil', 'angel'];
+  const DEV_TINT = '#a89296', ANG_TINT = '#d2d6dc';
   const MOD = { guitarist: G, violinist: I, vampire: V5, white_pawn: VG.L5P, white_king: VG.L5K, devil: VG.L5DV, angel: VG.L5AN };
   const tier = () => ((VG.ThemeRuntime && VG.ThemeRuntime.profile && VG.ThemeRuntime.profile.mobile) || (window.matchMedia && matchMedia('(pointer:coarse)').matches) ? 'mobile' : 'full');
   const phase = () => VG.SEQ._phase, face = (a, b) => VG.SEQ._face(a, b);
@@ -24,6 +25,9 @@
     if (!id) return VG.W.build(type, team);
     if (id === 'queen') return buildQueen(type, team);
     const rig = L5.buildSync(id, tier()), W0 = VG.W.build('pawn', 'white'), holder = new T.Group(), low = tier() === 'mobile';
+    if (id === 'devil' || id === 'angel') rig.J.root.traverse(o => {   // moonlight washes the baked colours out (the Devil grey-pink, the Angel bright blue-grey): a darker multiplier keeps the Solo Leveling contrast so the eye slits, halo and blade core read; props (im_/vm_ materials) keep their own colours
+      if (!o.isMesh || o.userData.ink || !o.material || !(o.material.map || o.material.vertexColors) || !o.material.color) return; o.material.color.set(id === 'devil' ? DEV_TINT : ANG_TINT);
+    });
     if (id === 'white_king') rig.J.root.traverse(o => {   // the baked silver-white coat blows out and turns periwinkle under the blue moon: a neutral grey multiplier keeps it silver; the mask stays bone-white (excluded from the tint, slightly emissive so the cool light can't turn it blue); the hat is a touch darker so the brim reads
       if (!o.isMesh || o.userData.ink || !o.material) return; const m = o.material;
       if (m.map && m.color) m.color.set('#938b82');

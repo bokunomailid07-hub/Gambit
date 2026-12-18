@@ -74,12 +74,14 @@ def eye_slits(body, ao, who, feat, ztop, q, hw=None, hh=.0085):
     xs = [abs(ctr[1][0]), abs(ctr[-1][0])]; xm = (xs[0] + xs[1]) / 2; zc = (ctr[1][1] + ctr[-1][1]) / 2                                   # symmetric about the helmet: the mean of the two measured blobs
     hw = hw or (.030 if who == 'devil' else .026); xm = float(np.clip(xm, .052 if who == 'angel' else .045, .075)); log(who, 'eye slits: x', round(xm, 3), 'z', round(zc, 3), 'blobs', {k: (round(v[0], 3), round(v[1], 3)) for k, v in ctr.items()})
     NS = 7 if q == 'full' else 4
+    zs_ = np.array([v.co[2] for v in body.data.vertices]); xs_ = np.array([v.co[0] for v in body.data.vertices]); hm = (np.abs(zs_ - zc) < .03) & (np.abs(xs_) < .16); xc = float((xs_[hm].min() + xs_[hm].max()) / 2) if hm.sum() > 20 else 0.0     # the sculpt's helmet is not centred on x = 0: the slits mirror about ITS midline
+    log(who, 'visor midline x', round(xc, 4))
     for sd in (1, -1):
         rows = []
         for j in (0, 1):
             row = []
             for i in range(NS):
-                u = i / (NS - 1) * 2 - 1; x = sd * (xm + u * hw * (1 if sd > 0 else 1)); slant = (u * sd) * (.0035 if who == 'devil' else .0)         # the Devil's slits slant down toward the nose (menacing); the Angel's are level
+                u = i / (NS - 1) * 2 - 1; x = xc + sd * (xm + u * hw); slant = (u * sd) * (.0035 if who == 'devil' else .0)         # the Devil's slits slant down toward the nose (menacing); the Angel's are level
                 z = zc + slant + (j - .5) * hh * 2 * (1 - .55 * abs(u)) * (1.0 if who == 'devil' else .8); hits = [surf(body, x + dx, z + dz_) for dx in (-.005, 0, .005) for dz_ in (-.005, 0, .005)]; hits = [h for h in hits if h[0] is not None]
                 if hits: loc, nrm = min(hits, key=lambda h: h[0][1])                                                         # the front-most point of a 1 cm patch: the helmet's ridges never poke through the strip
                 else: loc, nrm = np.array([x, -.1, z]), np.array([0, -1, 0])
@@ -160,7 +162,7 @@ def angel_halo(ao, ctx, q):
 
 def angel_sword(ao, ctx, q):
     """the plasma / rail-edge greatsword in the right fist: dark-titanium hilt, a swept crossguard, a long blade with a glowing ice-blue core and edge lines. Point-down (the sheet's carry), tilted out and forward. Every vertex is handR's, weight 1.0."""
-    full = q == 'full'; P = PartsW(); g = np.array(ctx['grip']); d = unit(np.array([-.13, -.16, -1.0])); u = unit(np.cross(d, (0, 1, 0))); w = unit(np.cross(d, u))                                        # d: hilt -> tip, u: across the blade (x-ish), w: blade thickness
+    full = q == 'full'; P = PartsW(); g = np.array(ctx['grip']); d = unit(np.array([-.30, -.34, -1.0])); u = unit(np.cross(d, (0, 1, 0))); w = unit(np.cross(d, u))                                        # d: hilt -> tip, u: across the blade (x-ish), w: blade thickness
     ti = metal_mat('vm_sword_ti', '#2a2e37', .4, .75); blade = metal_mat('vm_sword_blade', '#3b414c', .3, .8); cy = flat_mat('im_pulse_blade', DA_COL['cyan'], .3, DA_COL['cyan'], 2.0); cy.use_backface_culling = False
     B = 'handR'
     P.box(g - d * .105, u, w, d, .020, .020, .02, 0, B)                                                                            # pommel
