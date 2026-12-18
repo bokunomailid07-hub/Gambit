@@ -10,8 +10,8 @@
   'use strict';
   const VG = window.VG, T = window.THREE, X = VG.S3, S = X.S, { tween, wait, ease, lerp } = X, PI = Math.PI;
   const L5 = VG.L5, G = VG.L5G, I = VG.L5I, V5 = VG.L5V, XR = VG.L5X, W5 = VG.L5W, GORE = VG.L5B;
-  const WHO = { 'black:king': 'guitarist', 'black:bishop': 'violinist', 'black:pawn': 'vampire', 'white:queen': 'queen', 'white:pawn': 'white_pawn' }, IDS = ['guitarist', 'violinist', 'vampire', 'white_queen_human', 'white_queen_werewolf', 'white_pawn'];
-  const MOD = { guitarist: G, violinist: I, vampire: V5, white_pawn: VG.L5P };
+  const WHO = { 'black:king': 'guitarist', 'black:bishop': 'violinist', 'black:pawn': 'vampire', 'white:queen': 'queen', 'white:pawn': 'white_pawn', 'white:king': 'white_king' }, IDS = ['guitarist', 'violinist', 'vampire', 'white_queen_human', 'white_queen_werewolf', 'white_pawn', 'white_king'];
+  const MOD = { guitarist: G, violinist: I, vampire: V5, white_pawn: VG.L5P, white_king: VG.L5K };
   const tier = () => ((VG.ThemeRuntime && VG.ThemeRuntime.profile && VG.ThemeRuntime.profile.mobile) || (window.matchMedia && matchMedia('(pointer:coarse)').matches) ? 'mobile' : 'full');
   const phase = () => VG.SEQ._phase, face = (a, b) => VG.SEQ._face(a, b);
   const v3 = X.v3, hash = (i, s) => { const x = Math.sin(i * 12.9898 + s * 78.233) * 43758.5453; return x - Math.floor(x); };
@@ -25,13 +25,17 @@
     if (id === 'queen') return buildQueen(type, team);
     const rig = L5.buildSync(id, tier()), W0 = VG.W.build('pawn', 'white'), holder = new T.Group(), low = tier() === 'mobile';   // (a Theme 2 pawn only for its scale: the board is built for that height)
     const k = W0.hSq / 1.2 * 1; rig.J.root.scale.setScalar(rig.scale = id === 'vampire' ? 1.0 : 1.0);   // 1 rig unit = 1 board unit (see FIT below)
-    const mod = MOD[id], fx = id === 'guitarist' ? G.makeFx(holder, low ? 'low' : 'full') : id === 'violinist' ? I.makeFx(holder, low ? 'low' : 'full') : id === 'white_pawn' ? null : V5.makeFx(holder);
+    const mod = MOD[id], fx = id === 'guitarist' ? G.makeFx(holder, low ? 'low' : 'full') : id === 'violinist' ? I.makeFx(holder, low ? 'low' : 'full') : (id === 'white_pawn' || id === 'white_king') ? null : V5.makeFx(holder);
     const vfx = XR.makeFx(holder, low), g = new T.Group(); g.add(rig.J.root, holder);
     const ch = {
-      group: g, hSq: id === 'vampire' ? 1.75 : id === 'white_pawn' ? 1.3 : 1.66, l5: { id, rig, mod, fx, vfx, holder, t: 0, busy: false, uid: nextId++ }, type, team, def: { gait: {} }, reach: .9,
+      group: g, hSq: id === 'vampire' ? 1.75 : id === 'white_pawn' ? 1.3 : id === 'white_king' ? 1.9 : 1.66, l5: { id, rig, mod, fx, vfx, holder, t: 0, busy: false, uid: nextId++ }, type, team, def: { gait: {} }, reach: .9,
       getPose() { return { p: new T.Vector3(), d: new T.Vector3(0, 1, 0), r: 0, two: 0 }; }, anchor() { return new T.Vector3(); }, mouth() { return new T.Vector3(); },
       update(a, dt, t) {
         const L = ch.l5; if (L.busy) return; L.t += dt; const rg = L.rig;
+        if (id === 'white_king') {   // the royal stance and a slow, heavy stride; the chain's lightning crackles in both (L5K sets the idle surge)
+          if (a.speed > .12) mod.walk(rg, a.gait / (6.2 * mod.WALK_V)); else mod.idle(rg, L.t);
+          if (L5.update) L5.update(rg, dt); return;
+        }
         if (id === 'white_pawn') {   // levitates 14 cm above the square (the file's feet are on y = 0); the idle carries the bob, the cloak sway and the faint tilt; the flames follow the anchors
           mod.idle(rg, L.t); rg.J.root.position.y = mod.HOVER; if (L5.update) L5.update(rg, dt);
           g.updateWorldMatrix(true, false); L.fh.matrix.copy(g.matrixWorld).invert(); L.fh.matrixWorldNeedsUpdate = true; rg.J.root.updateMatrixWorld(true);
@@ -93,7 +97,7 @@
 
   /* ---------- plain move ---------- */
   async function l5Move(A, B) {
-    const SP = { king: .72, bishop: .8, pawn: .8, queen: 1.3 }[A.type] || .8, n = stepsTo(A, B);
+    const SP = A.ch.l5.id === 'white_king' ? .5 : ({ king: .72, bishop: .8, pawn: .8, queen: 1.3 }[A.type] || .8), n = stepsTo(A, B);   // (the White King walks at his own heavy stride: .55 m/s)
     const vp = A.ch.l5 && A.ch.l5.id === 'vampire'; if (vp) { A.ch.l5.upT = 1; }
     face(A, B); await wait(vp ? .62 : .12); try { await go(A, B, (.9 / SP) * n + .3); } finally { if (vp) A.ch.l5.upT = 0; }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.18);
@@ -195,12 +199,12 @@
     }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.15);
   }
-  /* placeholder strike for the White Pawn (its real finisher comes later): it walks up, a flare of flames, the victim is gone */
+  /* placeholder strike for the White Pawn and the White King (their real finishers come later): it walks up, a flare (flames for the mage, a lightning surge for the king), the victim is gone */
   async function capPawn(A, V, B) {
-    const L = A.ch.l5; face(A, V.pos); face(V, A.pos);
+    const L = A.ch.l5, king = L.id === 'white_king'; face(A, V.pos); face(V, A.pos);
     const stand = adj(A, V.pos, 1.5); await go(A, stand, .9 + .1 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos);
-    VG.L5FIRE.burst(L.fire, _tv.copy(V.pos).setY(.9), 44); hs(60); shake(.35); lens(A, V, .5, .3, .5);
-    await wait(.55); V.group.visible = false; V.dead = true;
+    if (king) L5.setLightning(L.rig, 2.5); else VG.L5FIRE.burst(L.fire, _tv.copy(V.pos).setY(.9), 44); hs(60); shake(.35); lens(A, V, .5, .3, .5);
+    await wait(.55); V.group.visible = false; V.dead = true; if (king) L5.setLightning(L.rig, 1);
     await go(A, B, .6, ease.io);
   }
   async function l5Cap(A, V, B) {
@@ -209,7 +213,7 @@
       if (id === 'guitarist') await capSonic(A, V, B, pick(id, 3), id);
       else if (id === 'violinist') await capSonic(A, V, B, pick(id, 2), id);
       else if (id === 'queen') await capQueen(A, V, B);
-      else if (id === 'white_pawn') await capPawn(A, V, B);
+      else if (id === 'white_pawn' || id === 'white_king') await capPawn(A, V, B);
       else await capVampire(A, V, B);
     } finally { if (cam) cam(); }
   }
