@@ -236,6 +236,17 @@ def angel_repaint(body, col, co):
     out = wp[:, None] * silver + (1 - wp[:, None]) * cl
     hel = _hex_lin('#c2c7cf') * (.92 + .16 * np.clip(ls_s, 0, 1))[:, None]; out = helm[:, None] * hel + (1 - helm[:, None]) * out
     out = np.where((visor > .5)[:, None], _hex_lin('#d6dae0') * np.ones((n, 1)), out)
+    seam = np.zeros(n, np.float32)                                                                                                     # crisp dark seams (vertex colour, zero triangles): plate / cloth boundaries, the visor perimeter, the brow line, the chest centre line and the pauldron edge
+    def edge_seam(m):
+        d = m[a_] != m[b_]; seam[a_[d]] = 1; seam[b_[d]] = 1
+    vm_ = (visor > .5) & front; ring = np.zeros(n, bool); d_ = vm_[a_] != vm_[b_]; ring[a_[d_]] = True; ring[b_[d_]] = True; seam[ring & ~vm_ & (co[:, 2] > zt - .30)] = 1      # the visor perimeter only (a one-vertex ring)
+    log('angel', 'visor verts', int(vm_.sum()), 'ring', int(ring.sum()))
+    xc_ = float(np.median(co[(helm > .5) & front][:, 0])) if ((helm > .5) & front).sum() > 10 else 0.0
+    brow = (helm > .5) & front & (np.abs(co[:, 2] - (zt - .135)) < .007) & (np.abs(co[:, 0] - xc_) < .10); seam[brow] = 1
+    if ZJ:
+        cl_ = (np.abs(co[:, 0] - ZJ['chest'][0]) < .009) & front & (co[:, 2] > ZJ['chest'][2] - .27) & (co[:, 2] < ZJ['chest'][2] + .02); seam[cl_] = 1
+    out = out * (1 - seam[:, None]) + _hex_lin('#1b1e24') * seam[:, None]
+    log('angel', 'seam vertices', int(seam.sum()))
     log('angel', 'repaint: plate weight mean', round(float(wp.mean()), 3), 'plates >.5:', int((wp > .5).sum()), 'of', n, 'helmet verts', int((helm > .5).sum()))
     return np.clip(out, 0, 1).astype(np.float32)
 

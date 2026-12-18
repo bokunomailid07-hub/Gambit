@@ -11,7 +11,7 @@
   const VG = window.VG, T = window.THREE, X = VG.S3, S = X.S, { tween, wait, ease, lerp } = X, PI = Math.PI;
   const L5 = VG.L5, G = VG.L5G, I = VG.L5I, V5 = VG.L5V, XR = VG.L5X, W5 = VG.L5W, GORE = VG.L5B;
   const WHO = { 'black:king': 'guitarist', 'black:bishop': 'violinist', 'black:pawn': 'vampire', 'white:queen': 'queen', 'white:pawn': 'white_pawn', 'white:king': 'white_king', 'black:queen': 'devil', 'white:bishop': 'angel' }, IDS = ['guitarist', 'violinist', 'vampire', 'white_queen_human', 'white_queen_werewolf', 'white_pawn', 'white_king', 'devil', 'angel'];
-  const DEV_TINT = '#a89296', ANG_TINT = '#cfd2d8';
+  const DEV_TINT = '#a89296', ANG_TINT = '#dcd3c6';
   const MOD = { guitarist: G, violinist: I, vampire: V5, white_pawn: VG.L5P, white_king: VG.L5K, devil: VG.L5DV, angel: VG.L5AN };
   const tier = () => ((VG.ThemeRuntime && VG.ThemeRuntime.profile && VG.ThemeRuntime.profile.mobile) || (window.matchMedia && matchMedia('(pointer:coarse)').matches) ? 'mobile' : 'full');
   const phase = () => VG.SEQ._phase, face = (a, b) => VG.SEQ._face(a, b);
