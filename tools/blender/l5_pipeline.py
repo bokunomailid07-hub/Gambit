@@ -1956,10 +1956,15 @@ def make_hat(ao, zc, q, body=None):
     H = .140; js = (0, .25, .5, .75, 1.0); cr = []
     for t in js:
         ring = []
-        for a in ang: s_ = abs(math.sin(a)); ring.append(np.array([inner[0] * (1 - .20 * t ** 2) * (1 - .10 * t) * math.cos(a), cy + inner[1] * (1 - .12 * t ** 1.5) * math.sin(a), zb + H * t - .016 * t ** 2 * s_ ** 3]))
+        for a in ang:
+            s_ = abs(math.sin(a)); x0 = inner[0] * (1 - .20 * t ** 2) * (1 - .10 * t) * math.cos(a); y0 = inner[1] * (1 - .12 * t ** 1.5) * math.sin(a)
+            pinch = .17 * t ** 1.6 * max(0.0, -math.sin(a)) * math.exp(-((abs(x0) - .050) / .024) ** 2)                      # the two front pinches of a styled hat: the crown's front corners draw in toward the top
+            x = x0 * (1 - pinch); y = y0 * (1 - .6 * pinch); crease = .020 * t ** 2 * math.exp(-(x / .026) ** 2)               # the centre crease: a dent running front to back along the top
+            ring.append(np.array([x, cy + y, zb + H * t - .016 * t ** 2 * s_ ** 3 - crease]))
         cr.append(ring)
     for r in range(len(cr) - 1): P.add(cr[r] + cr[r + 1], [(i, (i + 1) % seg, seg + (i + 1) % seg) for i in range(seg)] + [(i, seg + (i + 1) % seg, seg + i) for i in range(seg)], HAT, 'head')
-    top = np.array([0, cy, zb + H - .024]); P.add(cr[-1] + [top], [(i, (i + 1) % seg, seg) for i in range(seg)], HAT, 'head')
+    cap = [np.array([v[0] * .5, cy + (v[1] - cy) * .5, zb + H - .012 - .026 * math.exp(-((v[0] * .5) / .026) ** 2)]) for v in cr[-1]]; P.add(cr[-1] + cap, [(i, (i + 1) % seg, seg + (i + 1) % seg) for i in range(seg)] + [(i, seg + (i + 1) % seg, seg + i) for i in range(seg)], HAT, 'head')
+    top = np.array([0, cy, zb + H - .038]); P.add(cap + [top], [(i, (i + 1) % seg, seg) for i in range(seg)], HAT, 'head')
     for z0, z1 in ((.002, .038),):                                                              # the hatband: a thin ring hugging the lower crown
         rr = []
         for zz in (z0, z1):
@@ -2722,7 +2727,7 @@ def run(who, sizes=('full', 'mobile')):
         if who == 'violinist': exp += make_beard_and_bun(extra, ao, q == 'mobile') + [make_hw_violinist(body, ao, Jq, q)]
         if who == 'guitarist': exp += [make_hw_guitarist(body, ao, Jq, q)]
         if who == 'white_king':
-            smooth_forehead(body, zc); KING_ZS.update(hips=float(Jq['hips'][2]), spine=float(Jq['spine'][2]), chest=float(Jq['chest'][2])); hw_, paths_ = make_king_hw(body, ao, Jq, q); exp += [hw_, make_king_lightning(ao, paths_, q), make_hat(ao, zc, q, body), make_king_mask(body, ao, zc, q)] + king_anchors(body, ao, Jq, paths_)
+            smooth_forehead(body, zc); TEX['white_king']['skin_zone'] = dict(z=(zc - .040, zc + .075), xm=.074, col=tuple(_srgb('#d8d2cc')), mix=.96); KING_ZS.update(hips=float(Jq['hips'][2]), spine=float(Jq['spine'][2]), chest=float(Jq['chest'][2])); hw_, paths_ = make_king_hw(body, ao, Jq, q); exp += [hw_, make_king_lightning(ao, paths_, q), make_hat(ao, zc, q, body), make_king_mask(body, ao, zc, q)] + king_anchors(body, ao, Jq, paths_)
         if who == 'guitarist':
             cg, ex = cigarette(body, ao, zc); exp += [cg] + ex; exp += strap_anchors(body, ao)
         if who == 'vampire': exp += ([] if MASK_ON else fangs(body, ao, zc)) + vampire_anchors(body, ao, finfo, zc) + [make_hardware(body, ao, Jq, q), make_claws(ao, FJ, tips, q, flat_mat('claw_black', '#0a0a0e', .16))]
