@@ -3,7 +3,7 @@
    Three zones, all from the rig's anchors (L5P.anchors(rig), WORLD space):
      1. the staff crown (anchors.orb): flickering flame tongues rising from the branch cage around a glowing orb;
      2. the palm fireball (anchors.palm): a swirling ball of fire with wisps and a few embers;
-     3. the ground fire (anchors.ground): a ring of 14 upright, jagged flame tongues (radius .21 m: it stays inside its own square) with curling dark smoke and rising embers.
+     3. the ground fire (anchors.ground): a ring of 22 soft, overlapping flame cards (radius .21 m: it stays inside its own square) with curling dark smoke and rising embers.
    The tongues of all three zones are camera-facing ribbons (cylindrical billboards that lean a little toward the camera so they read from a high gameplay camera), drawn by one shader
    (two-octave value noise: jagged edges, a tip that breaks up, yellow-white base -> orange -> red-orange tips); their world positions and heights are written per frame into one dynamic buffer.
    COST: three draws per mage (ONE tongue mesh = every flame tongue of the three zones, the fire Points = additive, the smoke Points = normal blending) and nothing else: no lights, no textures, no per-frame allocation. The particles live in a fixed pool
@@ -47,7 +47,7 @@
     const fs = `varying vec2 vUv; varying float vSeed; varying float vT; varying float vKind;
       float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }
-      vec3 ramp(float v) { vec3 tip = vec3(.85, .15, .0), mid = vec3(1., .416, 0.), hot = vec3(1., .94, .47);
+      vec3 ramp(float v) { vec3 tip = vec3(1., .27, .0), mid = vec3(1., .5, .06), hot = vec3(1., .68, .10);   // #ff4500 tips -> orange -> #ffae19 base (no white-hot)
         return v < .5 ? mix(tip, mid, v / .5) : mix(mid, hot, (v - .5) / .5); }
       void main() {
         float y = vUv.y, x = vUv.x;
@@ -55,16 +55,16 @@
         vec2 q = vec2(x * 1.25 + vSeed * 9., y * 2.3 - t * 2.3);
         float nz = n(q) * .6 + n(q * 2.1 + vec2(3.7, -t * 1.4)) * .4;
         float xx = x + (nz - .5) * .95 * y;
-        float body = 1. - smoothstep(0., 1., abs(xx) / max(1. - .88 * y, .05));
-        float d = body * (1. - y * .50) + (nz - .5) * .75 * (.25 + y) - y * .30;
-        float a = smoothstep(.10, .34, d) * (1. - smoothstep(.86, 1., y));
+        float w = max(1. - .6 * y, .25); float body = exp(-pow(abs(xx) / w, 2.) * 2.4);   // a soft gaussian body: no hard triangle edges
+        float d = body * (1. - y * .55) + (nz - .5) * .5 * (.2 + y) - y * .12;
+        float a = smoothstep(.0, .95, d) * (1. - smoothstep(.3, 1., y)) * .62;   // soft alpha edge: flame cards, not hard triangles
         float v = clamp((1. - y) * .86 + (nz - .5) * .55 - .10 + d * .15, 0., 1.);       // heat falls with height: yellow-orange base, orange body, red tips
-        gl_FragColor = vec4(ramp(v) * (.78 + .38 * v), a);
+        gl_FragColor = vec4(ramp(v) * (.7 + .25 * v), a);
       }`;
     MR = new T.ShaderMaterial({ vertexShader: vs, fragmentShader: fs, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
     return MR;
   }
-  const NG = [14, 9], NP = [5, 4], NC = [7, 5];   // tongues per zone: [Full, Low]
+  const NG = [22, 13], NP = [5, 4], NC = [7, 5];   // tongues per zone: [Full, Low]
   function tongueGeo(n) {
     const pos = new Float32Array(n * 12), idx = [], g = new T.BufferGeometry();
     for (let i = 0; i < n; i++) { pos.set([-.5, 0, 0, .5, 0, 0, -.5, 1, 0, .5, 1, 0], i * 12); const a = i * 4; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
@@ -74,7 +74,7 @@
   }
   function tongueSet(low) {   // per-tongue constants: zone, angle, radius, base width, base height, seed
     const L = low ? 1 : 0, set = [];
-    for (let i = 0; i < NG[L]; i++) set.push({ z: 0, a: i / NG[L] * TAU + rnd(-.18, .18), r: .21 + rnd(-.015, .015), w: rnd(.12, .17), h: rnd(.19, .30), seed: i * .137 + .05, ph: rnd(0, TAU), sp: rnd(7, 11) });
+    for (let i = 0; i < NG[L]; i++) set.push({ z: 0, a: i / NG[L] * TAU + rnd(-.18, .18), r: .22 + rnd(-.02, .02), w: rnd(.17, .25), h: rnd(.15, .25), seed: i * .137 + .05, ph: rnd(0, TAU), sp: rnd(7, 11) });
     for (let i = 0; i < NP[L]; i++) set.push({ z: 1, a: i / NP[L] * TAU + rnd(-.3, .3), r: .035, w: rnd(.045, .06), h: rnd(.09, .15), seed: 1 + i * .171 + .03, ph: rnd(0, TAU), sp: rnd(9, 14) });
     for (let i = 0; i < NC[L]; i++) set.push({ z: 2, a: i / NC[L] * TAU + rnd(-.3, .3), r: .035, w: rnd(.07, .095), h: rnd(.20, .32), seed: 2 + i * .113 + .07, ph: rnd(0, TAU), sp: rnd(6, 10) });
     return set;
@@ -159,7 +159,7 @@
       p.age += dt; const u = p.age / p.life; if (u >= 1) { p.on = false; ssz[i] = 0; continue; }
       p.x += (p.vx + Math.sin(t * 1.7 + p.ph) * .05) * dt; p.y += p.vy * dt; p.z += (p.vz + Math.cos(t * 1.4 + p.ph) * .05) * dt; p.vy *= 1 - .25 * dt;
       spos[j] = p.x; spos[j + 1] = p.y; spos[j + 2] = p.z; ssz[i] = p.s0 + (p.s1 - p.s0) * Math.sqrt(u);
-      scol[c4] = ASH.r; scol[c4 + 1] = ASH.g; scol[c4 + 2] = ASH.b; scol[c4 + 3] = .35 * Math.sin(Math.min(1, u * 6) * PI * .5) * (1 - u);
+      scol[c4] = ASH.r; scol[c4 + 1] = ASH.g; scol[c4 + 2] = ASH.b; scol[c4 + 3] = .6 * Math.sin(Math.min(1, u * 6) * PI * .5) * (1 - u);
     }
     FP.attributes.position.needsUpdate = FP.attributes.aSize.needsUpdate = FP.attributes.aCol.needsUpdate = true;
     sg.attributes.position.needsUpdate = sg.attributes.aSize.needsUpdate = sg.attributes.aCol.needsUpdate = true;

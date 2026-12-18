@@ -24,7 +24,13 @@
     if (!id) return VG.W.build(type, team);
     if (id === 'queen') return buildQueen(type, team);
     const rig = L5.buildSync(id, tier()), W0 = VG.W.build('pawn', 'white'), holder = new T.Group(), low = tier() === 'mobile';
-    if (id === 'white_king') rig.J.root.traverse(o => { if (o.isMesh && !o.userData.ink && o.material && o.material.color && o.material.map) o.material.color.set('#aeb6c4'); });   // the baked silver-white coat blows out under the moon: a cool grey multiplier keeps it silver and lets the leather folds read   // (a Theme 2 pawn only for its scale: the board is built for that height)
+    if (id === 'white_king') rig.J.root.traverse(o => {   // the baked silver-white coat blows out and turns periwinkle under the blue moon: a neutral grey multiplier keeps it silver; the mask stays bone-white (excluded from the tint, slightly emissive so the cool light can't turn it blue); the hat is a touch darker so the brim reads
+      if (!o.isMesh || o.userData.ink || !o.material) return; const m = o.material;
+      if (m.map && m.color) m.color.set('#b0aeab');
+      else if (m.name === 'mask_bone') { m.color.set('#f2eee2'); m.emissive.set('#2b2820'); m.emissiveIntensity = 1; }
+      else if (m.name === 'mask_teeth') { m.color.set('#ffffff'); m.emissive.set('#26241f'); }
+      else if (m.name === 'hat_silver') { m.color.set('#b9bec9'); m.metalness = .55; m.roughness = .42; }
+    });
     const k = W0.hSq / 1.2 * 1; rig.J.root.scale.setScalar(rig.scale = id === 'vampire' ? 1.0 : 1.0);   // 1 rig unit = 1 board unit (see FIT below)
     const mod = MOD[id], fx = id === 'guitarist' ? G.makeFx(holder, low ? 'low' : 'full') : id === 'violinist' ? I.makeFx(holder, low ? 'low' : 'full') : (id === 'white_pawn' || id === 'white_king') ? null : V5.makeFx(holder);
     const vfx = XR.makeFx(holder, low), g = new T.Group(); g.add(rig.J.root, holder);
