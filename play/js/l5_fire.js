@@ -59,7 +59,7 @@
         float d = body * (1. - y * .55) + (nz - .5) * .5 * (.2 + y) - y * .12;
         float a = smoothstep(.0, .95, d) * (1. - smoothstep(.3, 1., y)) * .62;   // soft alpha edge: flame cards, not hard triangles
         float v = clamp((1. - y) * .86 + (nz - .5) * .55 - .10 + d * .15, 0., 1.);       // heat falls with height: yellow-orange base, orange body, red tips
-        gl_FragColor = vec4(ramp(v) * (.7 + .25 * v), a);
+        gl_FragColor = vec4(ramp(v) * (.7 + .25 * v) * 1.25, min(1., a * 1.25));   // 1.25x brighter / more opaque so the orange-yellow pops on dark stone
       }`;
     MR = new T.ShaderMaterial({ vertexShader: vs, fragmentShader: fs, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
     return MR;
