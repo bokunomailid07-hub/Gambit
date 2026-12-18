@@ -126,7 +126,7 @@ def devil_wings(ao, ctx, q):
 
 # ------------------------------------------------------------------------------------------------ Angel blade-wings, halo, sword, armour lights
 def angel_wings(ao, ctx, q):
-    full = q == 'full'; P = PartsW(); yb = ctx['yb']; dz = ctx['sh'] - 1.58; carbon = metal_mat('vm_wing_carbon', '#1c1f26', .38, .55); gun = metal_mat('vm_wing_pod', '#5a606b', .4, .7); cy = flat_mat('im_pulse_wing', DA_COL['cyan'], .4, DA_COL['cyan'], 2.0); cy.use_backface_culling = False
+    full = q == 'full'; P = PartsW(); yb = ctx['yb']; dz = ctx['sh'] - 1.58; carbon = metal_mat('vm_wing_carbon', '#3a4048', .38, .55); gun = metal_mat('vm_wing_pod', '#5a606b', .4, .7); cy = flat_mat('im_pulse_wing', DA_COL['cyan'], .4, DA_COL['cyan'], 2.0); cy.use_backface_culling = False
     NS = 4 if full else 3
     for sd in (1, -1):
         S = 'L' if sd > 0 else 'R'
@@ -198,6 +198,48 @@ def angel_lights(body, ao, J, q):
 DA_LIFT = {'devil': (.80, 1.30), 'angel': (.92, 1.08)}                                           # (gamma, gain) of the projected colours: the sheets are nearly black, a lift keeps the relief readable in the moonlit scene
 
 
+def _hex_lin(h): return np.array([int(h[i:i + 2], 16) / 255. for i in (1, 3, 5)], np.float32) ** 2.2
+
+
+def angel_repaint(body, col, co):
+    """the sheet's plates (chest, pauldrons, forearm / shin guards, knee plates, helmet) are light silver-grey and the coat, trousers, straps and under-armour are charcoal; the projected colours blur the two together and the moonlit scene then crushes them. Repaint: a PLATE weight from the projected luminance (smoothed over the mesh, and diffused from the front-facing vertices onto the sides and back so a pauldron stays a plate all the way round), plates -> silver #8b9098 .. #aab0b8 with the sheet's own luminance as the variation, cloth -> charcoal #1e2126 (a little variation), the helmet -> a lighter silver #c2c7cf (the visor face lighter still)."""
+    n = len(co); me = body.data; ed = np.array([e.vertices[:] for e in me.edges]); a_, b_ = ed[:, 0], ed[:, 1]; nrm = np.array([v.normal for v in me.vertices]); front = -nrm[:, 1] > .25
+    ls = (np.clip(col, 0, 1) ** (1 / 2.2)).mean(1); deg = np.bincount(np.concatenate([a_, b_]), minlength=n).astype(np.float32) + 1e-6
+    def blur(x, it):
+        for _ in range(it):
+            acc = np.zeros(x.shape, np.float32); np.add.at(acc, a_, x[b_]); np.add.at(acc, b_, x[a_]); x = (x + acc) / ((deg + 1) if x.ndim == 1 else (deg + 1)[:, None])
+        return x
+    ZJ = globals().get('_DA_J') or {}
+    def seg(p, a, b):
+        a = np.array(a, np.float32); b = np.array(b, np.float32); ab = b - a; t = np.clip(((p - a) @ ab) / float(ab @ ab), 0, 1); return np.linalg.norm(p - (a + t[:, None] * ab), axis=1)
+    zone = np.zeros(n, np.float32); zt0 = co[:, 2].max()
+    if ZJ:
+        for S in 'LR':
+            sd = 1 if S == 'L' else -1; out_ = (co[:, 0] * sd > .06)
+            sho = np.array(ZJ['uA' + S]); zone = np.maximum(zone, smooth_step((.15 - np.linalg.norm(co - sho + (0, 0, .02), axis=1)) / .05) * (co[:, 2] > sho[2] - .16))                       # pauldron
+            zone = np.maximum(zone, smooth_step((.085 - seg(co, ZJ['fA' + S], ZJ['hand' + S])) / .03) * (co[:, 2] < ZJ['fA' + S][2] + .02) * (co[:, 2] > ZJ['hand' + S][2] + .07))                  # forearm guard
+            zone = np.maximum(zone, smooth_step((.095 - seg(co, ZJ['sh' + S], ZJ['ft' + S])) / .03) * (co[:, 2] > ZJ['ft' + S][2] + .10) * (-nrm[:, 1] > -.1))                                   # shin guard
+            zone = np.maximum(zone, smooth_step((.085 - np.linalg.norm(co - np.array(ZJ['sh' + S]) + (0, .07, 0), axis=1)) / .03) * (-nrm[:, 1] > .2))                                         # knee plate
+        ch = ZJ['chest'][2]; zone = np.maximum(zone, smooth_step((.115 - np.abs(co[:, 0] - ZJ['chest'][0])) / .03) * smooth_step((co[:, 2] - (ch - .27)) / .03) * smooth_step(((ch + .02) - co[:, 2]) / .03) * smooth_step((-nrm[:, 1] - .2) / .3))   # chest plate
+    ls_s = blur(ls.astype(np.float32), 3); lo_ = float(np.percentile(ls_s[front], 64)); log('angel', 'plate luminance threshold', round(lo_, 3), 'p90', round(float(np.percentile(ls_s[front], 90)), 3)); wp = np.maximum(smooth_step((ls_s - lo_) / .07), zone).astype(np.float32)                                      # plate weight: the sheet's cloth is dark (< .30), its plates light (> .46)
+    known = front.copy(); wk = np.where(known, wp, 0.0).astype(np.float32)
+    for _ in range(60):                                                                                                            # diffuse onto the sides and back
+        acc = np.zeros(n, np.float32); cn = np.zeros(n, np.float32)
+        for u, v in ((a_, b_), (b_, a_)): np.add.at(acc, u, np.where(known[v], wk[v], 0)); np.add.at(cn, u, known[v].astype(np.float32))
+        new = ~known & (cn > 0); wk[new] = acc[new] / cn[new]; known = known | new
+        if known.all(): break
+    wp = np.where(front, wp, np.maximum(wk, zone)); wp = blur(wp.astype(np.float32), 1); wp = smooth_step((wp - .38) / .14).astype(np.float32)      # a crisp plate / cloth boundary: the plates read as plates, not a gradient
+    zt = co[:, 2].max(); helm = smooth_step((co[:, 2] - (zt - .235)) / .03); visor = helm * smooth_step((-nrm[:, 1] - .35) / .3) * smooth_step(((zt - .17) - co[:, 2]) / .03 + 1)
+    t = np.clip((ls_s - lo_) / .25, 0, 1)[:, None]; silver = _hex_lin('#8b9098') * (1 - t) + _hex_lin('#aab0b8') * t
+    vr = (.88 + .24 * np.clip((ls - ls_s) * 3 + .5, 0, 1))[:, None]; silver = silver * vr
+    cl = _hex_lin('#1e2126') * (.80 + .55 * np.clip(ls_s / max(lo_, .1), 0, 1))[:, None]
+    out = wp[:, None] * silver + (1 - wp[:, None]) * cl
+    hel = _hex_lin('#c2c7cf') * (.92 + .16 * np.clip(ls_s, 0, 1))[:, None]; out = helm[:, None] * hel + (1 - helm[:, None]) * out
+    out = np.where((visor > .5)[:, None], _hex_lin('#d6dae0') * np.ones((n, 1)), out)
+    log('angel', 'repaint: plate weight mean', round(float(wp.mean()), 3), 'plates >.5:', int((wp > .5).sum()), 'of', n, 'helmet verts', int((helm > .5).sum()))
+    return np.clip(out, 0, 1).astype(np.float32)
+
+
 def da_fix_colours(body, col, who):
     """the painted-out wing / halo / sword areas of the crop are paper-coloured: a vertex whose projection landed there (spikes, gauntlet edges) would take the paper colour. Those vertices take the median body colour of their own height band instead (the Devil: anything light that is not red; the Angel: a vertex within a hair of the paper colour)."""
     co = np.array([v.co for v in body.data.vertices]); lin = col[:, :3]; lum = lin.mean(1); sat = lin.max(1) - lin.min(1)
@@ -207,6 +249,7 @@ def da_fix_colours(body, col, who):
     for b in np.unique(band[bad]):
         m = ok & (np.abs(band - b) <= 1); out[bad & (band == b), :3] = np.median(lin[m], 0) if m.sum() > 20 else allm
     log(who, 'paper-coloured vertices repaired:', int(bad.sum()))
+    if who == 'angel': out = angel_repaint(body, out, co)
     ca = body.data.color_attributes['Col']; ca.data.foreach_set('color', np.concatenate([out, np.ones((len(out), 1))], 1).astype(np.float32).ravel()); body.data.update(); return out
 
 
@@ -229,7 +272,7 @@ def run_da(who, sizes=('full', 'mobile')):
         t = TRIS_DA[who][q]; tgt = t['body']
         for attempt in range(3):
             body = body0.copy(); body.data = body0.data.copy(); body.name = who + '_' + q; bpy.context.scene.collection.objects.link(body); bpy.context.view_layer.update()
-            n = decimate(body, tgt); smooth_shade(body); col, feat = project_colours(body, cfg['crop'], head_z=9.0, lift=DA_LIFT[who], feat_rows=.20); col = da_fix_colours(body, col, who); co = np.array([v.co for v in body.data.vertices]); zz = co[:, 2]
+            globals()['_DA_J'] = J; n = decimate(body, tgt); smooth_shade(body); col, feat = project_colours(body, cfg['crop'], head_z=9.0, lift=DA_LIFT[who], feat_rows=.20); col = da_fix_colours(body, col, who); co = np.array([v.co for v in body.data.vertices]); zz = co[:, 2]
             add_masks(body, who, col, DIM['hips'] * k)
             co_, F_, col_, att_ = mesh_arrays(body); co_ = king_adduct(co_, J0); set_mesh(body, co_, F_, col_, att_)                                            # the arms hang closer to the coat (the King's baked adduction: 7 degrees about the shoulder), before skinning
             co = np.array([v.co for v in body.data.vertices]); zz = co[:, 2]; legd = np.full(len(co), 9.0); near = np.full(len(co), 9.0)
