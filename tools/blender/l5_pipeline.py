@@ -16,7 +16,7 @@ RAW = os.path.join(ROOT, 'tools', 'raw_glb', 'level5_raw'); CROPS = os.path.join
 DIM = dict(hips=.93, spine=.08, chest=.22, neck=.16, head=.07, shW=.205, shY=.11, upper=.29, fore=.27, hipW=.09, hipY=-.035, thigh=.42, shin=.40, ankle=.075)
 BODY_H = {'violinist': 1.66, 'guitarist': 1.66, 'vampire': 1.75, 'white_queen_human': 1.80, 'white_queen_werewolf': 2.30, 'white_king': 1.90, 'white_pawn': 1.30}                      # total height incl. hair; the rig stands 1.63 m before hair
 TRIS = {'full': dict(body=14000, prop=3000), 'mobile': dict(body=4500, prop=1000)}
-TRIS_V = {'full': dict(body=14900, prop=0, pre=2900), 'mobile': dict(body=5400, prop=0, pre=900)}      # `pre`: what the hands, the face patch and the seam patches add after decimation, so the first attempt starts near the target      # the Vampire carries no prop: the whole budget goes to the body (decals and fangs add a few hundred)
+TRIS_V = {'full': dict(body=14900, prop=0, pre=2900), 'mobile': dict(body=4450, prop=0, pre=900)}      # `pre`: what the hands, the face patch and the seam patches add after decimation, so the first attempt starts near the target      # the Vampire carries no prop: the whole budget goes to the body (decals and fangs add a few hundred)
 
 
 def log(*a): print('[l5]', *a, flush=True)
@@ -2136,6 +2136,54 @@ def shell_tris(P, X, Z, Y, valid, mat_of, bone='head', hole=None):
             P.add([(X[a, b], Y[a, b], Z[a, b]) for a, b in c], [(0, 1, 2), (0, 2, 3)], mat_of(j, i, nz, nx), bone)
 
 
+def shell_closed(P, X, Z, Y, valid, mat_of, dep=.0090, bone='head'):
+    """a WATERTIGHT plate from a face_shell grid: one shared vertex per grid node on the outer surface, an inner copy `dep` behind it (tucked in 4 % so the rim hides inside the head), the outer and inner quads, and a rim joining the two along every boundary edge.
+    Shared vertices, so it shades smooth. The rim and the inner surface use the material of the last outer cell. Returns the triangle count."""
+    nz, nx = X.shape; vid = {}; V = []
+    for j in range(nz):
+        for i in range(nx):
+            if valid[j, i]: vid[(j, i)] = len(V); V.append(np.array((X[j, i], Y[j, i], Z[j, i])))
+    n0 = len(V); V += [np.array((v[0] * .96, v[1] + dep, v[2])) for v in V[:n0]]; T = []; M = []; ec = {}
+    for j in range(nz - 1):
+        for i in range(nx - 1):
+            ks = [(j, i), (j, i + 1), (j + 1, i + 1), (j + 1, i)]
+            if not all(k in vid for k in ks): continue
+            a, b, c, d = (vid[k] for k in ks); m = mat_of(j, i, nz, nx); T += [(a, b, c), (a, c, d), (n0 + a, n0 + c, n0 + b), (n0 + a, n0 + d, n0 + c)]; M += [m] * 4
+            for e in ((a, b), (b, c), (c, d), (d, a)): k = (min(e), max(e)); ec[k] = ec.get(k, 0) + 1; ec.setdefault(('o', k), e)
+    for k, cnt in list(ec.items()):
+        if isinstance(k[0], str) or cnt != 1: continue
+        a, b = ec[('o', k)]; T += [(a, n0 + a, n0 + b), (a, n0 + b, b)]; M += [M[-1] if M else 0] * 2
+    b0 = len(P.V); P.V += [tuple(v) for v in V]; P.G += [bone] * len(V); P.T += [(a + b0, b + b0, c + b0) for a, b, c in T]; P.M += M; return len(T)
+
+
+def tri_fill(img, p0, p1, p2, col, a=1.0):
+    """fill a triangle (pixel coordinates) into an (S, S, 3) image with a one-pixel soft edge"""
+    H, W, _ = img.shape; xs = [p0[0], p1[0], p2[0]]; ys = [p0[1], p1[1], p2[1]]; x0 = int(max(min(xs) - 2, 0)); x1 = int(min(max(xs) + 2, W - 1)); y0 = int(max(min(ys) - 2, 0)); y1 = int(min(max(ys) + 2, H - 1))
+    if x1 < x0 or y1 < y0: return
+    yy, xx = np.mgrid[y0:y1 + 1, x0:x1 + 1].astype(float); P_ = [np.array(p, float) for p in (p0, p1, p2)]; cov = np.ones(xx.shape)
+    area = (P_[1][0] - P_[0][0]) * (P_[2][1] - P_[0][1]) - (P_[2][0] - P_[0][0]) * (P_[1][1] - P_[0][1]); sg = 1.0 if area > 0 else -1.0
+    for k in range(3):
+        A_, B_ = P_[k], P_[(k + 1) % 3]; e = ((B_[0] - A_[0]) * (yy - A_[1]) - (B_[1] - A_[1]) * (xx - A_[0])) * sg / (np.hypot(B_[0] - A_[0], B_[1] - A_[1]) + 1e-9); cov = np.minimum(cov, np.clip(e + .5, 0, 1))
+    cv = (cov * a)[..., None]; img[y0:y1 + 1, x0:x1 + 1] = img[y0:y1 + 1, x0:x1 + 1] * (1 - cv) + np.asarray(col, float) * cv
+
+
+def recess_face(body, zlo, zhi, xm, depth, passes=8):
+    """smooth the raw sculpt's face between zlo and zhi (|x| < xm, front-facing vertices only: relax over the surface) and push it `depth` back into the head, so a mask shell built on it stands clear of every lump and no nose / lip geometry can poke through"""
+    me = body.data; n = len(me.vertices); co = np.array([v.co[:] for v in me.vertices]); nrm = np.array([v.normal[:] for v in me.vertices]); nb = [[] for _ in range(n)]
+    for e in me.edges: a, b = e.vertices; nb[a].append(b); nb[b].append(a)
+    yf = ray(body, (0, -.7, (zlo + zhi) / 2), (0, 1, 0), 1.4)[0]; yfront = float(yf[1]) if yf is not None else -.14
+    w = smooth_step((xm - np.abs(co[:, 0])) / .014) * smooth_step((co[:, 2] - zlo) / .012) * smooth_step((zhi - co[:, 2]) / .012) * (co[:, 1] < yfront + .06) * (nrm[:, 1] < -.10)
+    sel = np.nonzero(w > .02)[0]
+    for _ in range(passes):
+        new = co.copy()
+        for i in sel:
+            if nb[i]: new[i] = co[i] * (1 - .5 * w[i]) + co[nb[i]].mean(0) * (.5 * w[i])
+        co = new
+    co[sel, 1] += depth * w[sel]
+    for i in sel: me.vertices[i].co = co[i]
+    me.update(); log('face recessed:', len(sel), 'vertices, depth', depth); return len(sel)
+
+
 def tooth(P, x, ys, ztop, ztip, w, mat, d=.0030):
     """a 3-sided pyramid: base on the lip line (z = ztop), point at ztip, standing `d` proud of the surface at ys"""
     V = [np.array((x - w / 2, ys, ztop)), np.array((x + w / 2, ys, ztop)), np.array((x, ys - d * .6, ztop)), np.array((x, ys - d, ztip))]
@@ -2208,56 +2256,72 @@ def _light(hx, hz, gain=1.0):
 
 
 def paint_vampire_mask(S, relief, hw, zc, ext):
-    x0, x1, z0, z1 = ext; A = np.tile(_srgb('#16181d'), (S, S, 1)); gun = _srgb('#7b828e'); crim = _srgb('#7a121b'); R, hx, hz = _relief_maps(relief, ext, S)
+    """the Vampire's half-mask texture (planar UVs): obsidian lacquer (#15171c) with relief shading and gunmetal edge catches, a crimson (#7c141d) outline and jaw-line motif, breathing vents, nostril slits and a PAINTED snarl: a black grin with bone-white fangs outlined in crimson.
+    Nothing of the mouth is modelled, so the plate stays one clean solid."""
+    x0, x1, z0, z1 = ext; A = np.tile(_srgb('#15171c'), (S, S, 1)); gun = _srgb('#7b828e'); crim = _srgb('#7c141d'); bone = _srgb('#f1ece2'); R, hx, hz = _relief_maps(relief, ext, S)
     lit = np.clip(_light(hx, hz, 1.0) * 2.6, -1, 1); xs = np.linspace(x0, x1, S)[None, :]; zs = np.linspace(z0, z1, S)[:, None]
-    A = A + np.clip(lit, 0, 1)[..., None] ** 1.4 * .55 * (gun - A) + np.clip(-lit, 0, 1)[..., None] * .6 * (0 - A)                            # facets that face the light catch a gunmetal edge, the ones that face away fall to black
-    crest = np.clip((R - .55 * R.max()) / (.45 * R.max() + 1e-9), 0, 1)[..., None]; A = A + crest * .22 * (gun - A)                              # the nasal ridge's crest
-    bridge = np.exp(-((np.abs(xs) - .0125) / .0055) ** 2) * np.clip((zs - (zc - .062)) / .01, 0, 1) * np.clip(((zc - .030) - zs) / .01, 0, 1); A = A * (1 - .45 * bridge)[..., None]          # the shaded flanks of the nasal bridge
-    hwm = np.vectorize(hw)(zs[:, 0])[:, None]; inside = hwm - np.abs(xs); edge = np.clip(1 - inside / .0050, 0, 1) * (inside > -.001); top = np.clip(1 - (zc - .030 - zs) / .0040, 0, 1) * (zs < zc - .030 + .0005)
-    band = np.clip(np.maximum(edge, top), 0, 1)[..., None]; A = A * (1 - band * .85) + crim * band * .85 * (.8 + .5 * np.clip(lit, 0, 1)[..., None])                 # the crimson trim along the outline
-    px = lambda x, z: ((x - x0) / (x1 - x0) * (S - 1), (z - z0) / (z1 - z0) * (S - 1)); wpx = lambda m: m / (x1 - x0) * (S - 1)
+    A = A + np.clip(lit, 0, 1)[..., None] ** 1.4 * .60 * (gun - A) + np.clip(-lit, 0, 1)[..., None] * .55 * (0 - A)                            # facets that face the light catch a gunmetal edge, the ones that face away fall to black
+    crest = np.clip((R - .55 * R.max()) / (.45 * R.max() + 1e-9), 0, 1)[..., None]; A = A + crest * .28 * (gun - A)                              # the nasal ridge's crest
+    bridge = np.exp(-((np.abs(xs) - .0125) / .0055) ** 2) * np.clip((zs - (zc - .062)) / .01, 0, 1) * np.clip(((zc - .030) - zs) / .01, 0, 1); A = A * (1 - .45 * bridge)[..., None]
+    hwm = np.vectorize(hw)(zs[:, 0])[:, None]; inside = hwm - np.abs(xs); edge = np.clip(1 - inside / .0042, 0, 1) * (inside > -.001); top = np.clip(1 - (zc - .030 - zs) / .0036, 0, 1) * (zs < zc - .030 + .0005)
+    band = np.clip(np.maximum(edge, top), 0, 1)[..., None]; A = A * (1 - band * .9) + crim * band * .9 * (.85 + .45 * np.clip(lit, 0, 1)[..., None])                 # the crimson trim along the outline
+    px = lambda x, z: ((x - x0) / (x1 - x0) * (S - 1), (z - z0) / (z1 - z0) * (S - 1)); wpx = lambda m: max(m / (x1 - x0) * (S - 1), 1.5); zm = zc - .072
     for sd in (-1, 1):
         for k in range(3):                                                                                                                       # breathing vents: dark slots with a gunmetal lower lip
-            vx, vz = sd * .046, zc - .040 - .0085 * k
-            _stroke(A, [px(vx - .011, vz), px(vx + .011, vz)], wpx(.0036), (.012, .012, .02)); _stroke(A, [px(vx - .010, vz - .0021), px(vx + .010, vz - .0021)], max(wpx(.0010), 1.0), gun * .85)
+            vx, vz = sd * .047, zc - .042 - .0080 * k
+            _stroke(A, [px(vx - .010, vz), px(vx + .010, vz)], wpx(.0034), (.012, .012, .02)); _stroke(A, [px(vx - .009, vz - .0020), px(vx + .009, vz - .0020)], wpx(.0010), gun * .85)
         nx_, nz_ = sd * .0065, zc - .0585; _stroke(A, [px(nx_ - .0030, nz_), px(nx_ + .0030, nz_)], wpx(.0034), (.01, .01, .015))               # nostril slits
+        _stroke(A, [px(sd * .0385, zm + .0055), px(sd * .0470, zm - .0085), px(sd * .0420, zm - .0300), px(sd * .0270, zm - .0470), px(sd * .0090, zm - .0520)], wpx(.0017), crim)    # the jaw line: from the mouth corner, round the cheek plate to the chin
+        _stroke(A, [px(sd * .0300, zc - .0640), px(sd * .0420, zc - .0560), px(sd * .0540, zc - .0600)], wpx(.0013), crim * 1.1)                                                  # a cheek-plate accent
+    chin = [(0, zm - .046), (.0085, zm - .0345), (0, zm - .0230), (-.0085, zm - .0345), (0, zm - .046)]; _stroke(A, [px(*p) for p in chin], wpx(.0015), crim)               # a diamond on the chin
+    half = .036; zmc = lambda x: zm + .0045 * (x / half) ** 2; hh = lambda x: .0095 * math.sqrt(max(0.0, 1 - (x / half) ** 2)) + .0012
+    for xv in np.linspace(-half, half, 60):                                                                                                       # the snarl: a wide black grin whose corners curve up
+        _stroke(A, [px(xv, zmc(xv) - hh(xv)), px(xv, zmc(xv) + hh(xv))], wpx(2 * half / 58 + .0004), (.006, .006, .008))
+    xk = [-.0305 + .0087 * k for k in range(8)]
+    for x in xk:                                                                                                                                 # small upper and lower teeth
+        if abs(abs(x) - .0175) > .0045: tri_fill(A, px(x - .0031, zmc(x) + .0070), px(x + .0031, zmc(x) + .0070), px(x, zmc(x) - .0035), bone * .96)
+    for x in [-.0250 + .0100 * k for k in range(6)]:
+        if abs(abs(x) - .0110) > .003: tri_fill(A, px(x - .0029, zmc(x) - .0070), px(x + .0029, zmc(x) - .0070), px(x, zmc(x) + .0018), bone * .9)
+    for sd in (-1, 1):                                                                                                                           # long upper fangs and short lower ones, outlined in crimson
+        xf = sd * .0175; tri_fill(A, px(xf - .0046, zmc(xf) + .0080), px(xf + .0046, zmc(xf) + .0080), px(xf, zm - .0225), crim); tri_fill(A, px(xf - .0036, zmc(xf) + .0080), px(xf + .0036, zmc(xf) + .0080), px(xf, zm - .0200), bone)
+        xl = sd * .0110; tri_fill(A, px(xl - .0040, zmc(xl) - .0080), px(xl + .0040, zmc(xl) - .0080), px(xl, zm + .0105), crim); tri_fill(A, px(xl - .0030, zmc(xl) - .0080), px(xl + .0030, zmc(xl) - .0080), px(xl, zm + .0085), bone)
     return np.clip(A, 0, 1)
 
 
 def paint_violinist_mask(S, relief, hw, zc, xs_e, ext):
-    x0, x1, z0, z1 = ext; ivory = _srgb('#d6d0c4'); pew = _srgb('#3b3834'); A = np.tile(ivory, (S, S, 1)); R, hx, hz = _relief_maps(relief, ext, S)
-    lit = _light(hx, hz, 1.0) * 3.0; A = A * (1 + .30 * np.clip(lit, -1, 1))[..., None]                                                           # relief shading baked in (light from the upper left)
-    ao = np.clip((_box(R.copy(), 14) - R) / .005, -1, 1); A = A * (1 - .20 * np.clip(ao, 0, 1))[..., None]                                          # the recesses (sockets, under the brow, beside the nose) go darker
+    """the Violinist's full mask texture (planar UVs): antique ivory-silver (#d8d2c5) with soft contour shading and BOLD dark pewter (#36332e) filigree: big cheek and temple spirals, brow and forehead scrollwork, nose-flank S-curves, jaw vines, a dotted border, almond eye surrounds with wings."""
+    x0, x1, z0, z1 = ext; ivory = _srgb('#d8d2c5'); pew = _srgb('#36332e'); A = np.tile(ivory, (S, S, 1)); R, hx, hz = _relief_maps(relief, ext, S)
+    lit = _light(hx, hz, 1.0) * 3.0; A = A * (1 + .18 * np.clip(lit, -1, 1))[..., None]                                                           # a quiet contour so the filigree is the contrast
+    ao = np.clip((_box(R.copy(), 14) - R) / .005, -1, 1); A = A * (1 - .10 * np.clip(ao, 0, 1))[..., None]
     xs = np.linspace(x0, x1, S)[None, :]; zs = np.linspace(z0, z1, S)[:, None]; g = lambda v: np.exp(-v * v)
-    brow = g((zs - (zc + .012)) / .010) * (np.abs(xs) > .006); cheek = g((np.abs(xs) - .047) / .014) * g((zs - (zc - .050)) / .018); A = A * (1 - .22 * brow - .16 * cheek)[..., None]        # brow and cheekbone shading
-    lips = g((zs - (zc - .079)) / .0070) * g(xs / .024); A = A * (1 - lips)[..., None] + _srgb('#b6a595') * lips[..., None]                                    # the lips a shade warmer
-    px = lambda x, z: ((x - x0) / (x1 - x0) * (S - 1), (z - z0) / (z1 - z0) * (S - 1)); wpx = lambda m: max(m / (x1 - x0) * (S - 1), 1.6); P_ = lambda pts: [px(x, z) for x, z in pts]
-    wm, wn = wpx(.0021), wpx(.0013)
-    def arc(xa, za, xb, zb, bulge, n=9):
-        return [(xa + (xb - xa) * t, za + (zb - za) * t + bulge * math.sin(math.pi * t)) for t in np.linspace(0, 1, n)]
+    lips = g((zs - (zc - .079)) / .0070) * g(xs / .024); A = A * (1 - lips)[..., None] + _srgb('#b6a595') * lips[..., None]
+    px = lambda x, z: ((x - x0) / (x1 - x0) * (S - 1), (z - z0) / (z1 - z0) * (S - 1)); wpx = lambda m: max(m / (x1 - x0) * (S - 1), 2.0); P_ = lambda pts: [px(x, z) for x, z in pts]
+    wb, wm, wn = wpx(.0034), wpx(.0026), wpx(.0017)
+    def arc(xa, za, xb, zb, bulge, n=10): return [(xa + (xb - xa) * t, za + (zb - za) * t + bulge * math.sin(math.pi * t)) for t in np.linspace(0, 1, n)]
     for sd in (-1, 1):
-        _stroke(A, P_(_spiral(sd * .047, zc - .052, .017, 6.4, sd, .4, 22)), wm, pew)                                                              # cheek scroll
-        _stroke(A, P_(arc(sd * .060, zc - .036, sd * .044, zc - .104, sd * .006, 12)), wm, pew); _stroke(A, P_(arc(sd * .057, zc - .046, sd * .042, zc - .096, sd * .004, 12)), wn, pew)    # a vine from it down to the jaw
-        _stroke(A, P_(_spiral(sd * .052, zc + .031, .012, 6.0, -sd, 1.0, 18)), wm, pew); _stroke(A, P_(arc(sd * .040, zc + .036, sd * .062, zc + .046, sd * .004, 8)), wn, pew)             # temple scroll + tendril
-        _stroke(A, P_(arc(sd * .012, zc + .033, sd * .056, zc + .027, sd * .005, 12)), wm, pew); _stroke(A, P_(arc(sd * .014, zc + .040, sd * .052, zc + .036, sd * .004, 12)), wn, pew)       # the double brow line
-        _stroke(A, P_(_spiral(sd * .020, zc + .043, .0085, 5.4, sd, 2.0, 14)), wn, pew)                                                           # forehead scrolls
-        _stroke(A, P_(_spiral(sd * .016, zc - .108, .0090, 5.4, -sd, 0.5, 14)), wn, pew)                                                           # chin scrolls
-        for t in np.linspace(0, 1, 40):                                                                                                         # the eye surround: a dark almond outline with an outer wing
-            u = -1 + 2 * t; ex = sd * xs_e + .0215 * u; ez = zc + .30 * .0215 * u * sd
-        up_ = [(sd * xs_e + .0215 * u, zc + .30 * .0215 * u * sd + .0112 * (1 - u * u)) for u in np.linspace(-1, 1, 14)]; lo_ = [(sd * xs_e + .0215 * u, zc + .30 * .0215 * u * sd - .0084 * (1 - u * u)) for u in np.linspace(1, -1, 14)]
-        _stroke(A, P_(up_ + lo_ + up_[:1]), wm, pew); _stroke(A, P_([(sd * (xs_e + .0215), zc + .30 * .0215), (sd * (xs_e + .034), zc + .30 * .034 + .008), (sd * (xs_e + .046), zc + .30 * .046 + .004)]), wn, pew)
-        _stroke(A, P_([(sd * .0115, zc - .050), (sd * .0085, zc - .018), (sd * .0100, zc + .010)]), wn, pew)                                          # the nose's flanks
+        _stroke(A, P_(_spiral(sd * .047, zc - .052, .022, 7.0, sd, .4, 26)), wb, pew)                                                              # the big cheek spiral
+        _stroke(A, P_(arc(sd * .061, zc - .030, sd * .043, zc - .106, sd * .007, 14)), wm, pew); _stroke(A, P_(arc(sd * .056, zc - .046, sd * .040, zc - .098, sd * .005, 14)), wn, pew)    # twin vines from it to the jaw
+        _stroke(A, P_(_spiral(sd * .036, zc - .092, .010, 5.6, -sd, 1.2, 16)), wm, pew)                                                           # a jaw curl
+        _stroke(A, P_(_spiral(sd * .053, zc + .033, .014, 6.4, -sd, 1.0, 20)), wb, pew); _stroke(A, P_(arc(sd * .040, zc + .038, sd * .063, zc + .048, sd * .005, 10)), wm, pew)             # temple spiral + tendril
+        _stroke(A, P_(arc(sd * .012, zc + .033, sd * .058, zc + .027, sd * .006, 14)), wb, pew); _stroke(A, P_(arc(sd * .014, zc + .042, sd * .054, zc + .038, sd * .005, 14)), wm, pew)       # the double brow line
+        _stroke(A, P_(_spiral(sd * .024, zc + .047, .010, 5.6, sd, 2.0, 16)), wm, pew); _stroke(A, P_(arc(sd * .004, zc + .050, sd * .040, zc + .046, sd * .004, 10)), wn, pew)             # forehead scrolls
+        _stroke(A, P_(_spiral(sd * .016, zc - .110, .0100, 5.4, -sd, .5, 14)), wm, pew)                                                           # chin scrolls
+        _stroke(A, P_([(sd * .0190, zc - .028), (sd * .0260, zc - .044), (sd * .0150, zc - .060), (sd * .0230, zc - .072)]), wm, pew)               # S-curves down the nose flanks
+        up_ = [(sd * xs_e + .0225 * u, zc + .30 * .0225 * u * sd + .0118 * (1 - u * u)) for u in np.linspace(-1, 1, 14)]; lo_ = [(sd * xs_e + .0225 * u, zc + .30 * .0225 * u * sd - .0088 * (1 - u * u)) for u in np.linspace(1, -1, 14)]
+        _stroke(A, P_(up_ + lo_ + up_[:1]), wm, pew); _stroke(A, P_([(sd * (xs_e + .0225), zc + .30 * .0225), (sd * (xs_e + .036), zc + .30 * .036 + .009), (sd * (xs_e + .050), zc + .30 * .050 + .004)]), wn, pew)   # the eye surround with an outer wing
         _stroke(A, P_([(sd * .0070, zc - .0545), (sd * .0045, zc - .0585)]), wm, pew)                                                              # nostril
+        for zz in np.linspace(zc - .105, zc + .040, 13):                                                                                         # a dotted border just inside the mask's edge
+            _stroke(A, P_([(sd * (hw(zz) - .0042), zz), (sd * (hw(zz) - .0042), zz + .0004)]), wpx(.0023), pew)
     _stroke(A, P_(arc(-.0225, zc - .0815, .0225, zc - .0815, -.0016, 14)), wm * 1.2, pew)                                                         # the closed-lip line
-    _stroke(A, P_([(0, zc + .056), (0, zc + .044), (-.004, zc + .036), (0, zc + .028), (.004, zc + .036), (0, zc + .044)]), wn, pew)                # a fleur-de-lis on the brow's centre
-    for k in range(-3, 4): _stroke(A, P_([(k * .0085, zc + .050), (k * .0085, zc + .0505)]), wpx(.0026), pew)                                      # a row of studs along the forehead's top edge
+    _stroke(A, P_([(0, zc + .058), (0, zc + .044), (-.005, zc + .036), (0, zc + .026), (.005, zc + .036), (0, zc + .044)]), wm, pew)                # a fleur-de-lis on the brow's centre
+    for k in range(-3, 4): _stroke(A, P_([(k * .0085, zc + .0505), (k * .0085, zc + .051)]), wpx(.0030), pew)                                       # a row of studs along the forehead's top edge
     return np.clip(A, 0, 1)
 
 
-def tex_material(name, A, rough=.45):
+def tex_material(name, A, rough=.45, metal=0.0):
     S = A.shape[0]; img = bpy.data.images.new(name + '_tex', S, S, alpha=False); img.colorspace_settings.name = 'sRGB'; img.pixels.foreach_set(np.concatenate([A.astype(np.float32), np.ones((S, S, 1), np.float32)], 2).ravel()); img.update()
     m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; bs = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'); tx = nt.nodes.new('ShaderNodeTexImage'); tx.image = img; nt.links.new(tx.outputs['Color'], bs.inputs['Base Color'])
-    bs.inputs['Roughness'].default_value = rough; bs.inputs['Metallic'].default_value = 0.0; m.use_backface_culling = False; return m
+    bs.inputs['Roughness'].default_value = rough; bs.inputs['Metallic'].default_value = metal; m.use_backface_culling = False; return m
 
 
 def find_eye_sockets(body, zc0, xs0, drawn):
@@ -2310,35 +2374,20 @@ def uv_planar(P, ext):
 
 
 def make_vampire_mask(body, ao, zc, q):
-    """the Vampire's lacquered gothic half-mask: obsidian shell with crimson trim, a raised nasal ridge, angular cheek plates, a jaw guard, nostril slits and a snarling mouth with teeth and four fangs. The relief shading, gunmetal edge highlights, breathing vents, nasal-bridge shading and the crimson trim
-    are PAINTED into the shell's own texture (planar UVs; 512 px on Full, 256 on Mobile). Materials vm_mask (the texture) / vm_trim / vm_tooth / vm_dark / vm_mouth. About 340 triangles on Full, 90 on Mobile."""
-    full = q == 'full'; P = Parts(); nx, nz = (15, 11) if full else (7, 6); zt, zb = zc - .030, zc - .128; zm = zc - .072; ss = lambda v: float(smooth_step(v)); A = lambda *v: np.array(v, float)
+    """the Vampire's lacquered gothic half-mask as ONE solid watertight plate on `head` (weight 1.0): a contoured outer surface over the nose bridge, cheek plates and jaw (a raised nasal ridge, cheek plates, a chin), an inner surface behind it and a rim, built on the RECESSED face so it stands
+    clear of every lump. No teeth, fangs or mouth are modelled: the obsidian #15171c base, crimson #7c141d trim and jaw-line motif, vents, nostrils and the snarl with bone-white fangs are all PAINTED into its planar-UV texture (512 px Full, 256 px Mobile; metallic .75, roughness .28).
+    About 300 triangles on Full, 110 on Mobile."""
+    full = q == 'full'; P = Parts(); nx, nz = (11, 7) if full else (6, 5); zt, zb = zc - .030, zc - .128; ss = lambda v: float(smooth_step(v))
     hw = lambda z: .060 * (1 - .66 * ss((zc - .080 - z) / .048))
     def relief(x, z):
         ridge = .0085 * math.exp(-(x / .0085) ** 2) * ss((z - (zc - .062)) / .010) * ss(((zc - .030) - z) / .010)
         cheek = .0045 * ss((abs(x) - .020) / .012) * ss((z - (zc - .095)) / .010) * ss(((zc - .040) - z) / .010)
         chin = .0040 * ss(((zc - .098) - z) / .012)
         return ridge + cheek + chin
-    X, Z, Y, valid, surf = face_shell(body, zb, zt, hw, nx, nz, relief)
-    shell_tris(P, X, Z, Y, valid, lambda j, i, nz_, nx_: 1 if (j == 0 or i == 0 or j == nz_ - 2 or i == nx_ - 2) else 0)               # the outer ring of cells = the crimson trim (the top edge too)
-    seg = 8 if full else 3; ym = lambda x, z: surf(x, z)
-    for k in range(seg):                                                                                                                      # the mouth: a dark slot that follows the surface
-        xa, xb = -.034 + .068 * k / seg, -.034 + .068 * (k + 1) / seg
-        P.add([A(xa, ym(xa, zm) - .0010, zm + .0075), A(xb, ym(xb, zm) - .0010, zm + .0075), A(xb, ym(xb, zm) - .0010, zm - .0075), A(xa, ym(xa, zm) - .0010, zm - .0075)], [(0, 1, 2), (0, 2, 3)], 4, 'head')
-    ux = [-.0305 + .0087 * k for k in range(8)] if full else [0.0]
-    for x in ux:
-        if abs(abs(x) - .0175) < .0045: continue
-        tooth(P, x, ym(x, zm), zm + .0070, zm - .0040, .0062, 2)
-    lx = [-.0250 + .0100 * k for k in range(6)] if full else [0.0]
-    for x in lx:
-        if abs(abs(x) - .0110) < .003: continue
-        tooth(P, x, ym(x, zm), zm - .0070, zm + .0020, .0058, 2)
-    for sd in (-1, 1):
-        tooth(P, sd * .0175, ym(sd * .0175, zm), zm + .0075, zm - .0215, .0074, 2, d=.0042); tooth(P, sd * .0110, ym(sd * .0110, zm), zm - .0075, zm + .0095, .0062, 2, d=.0036)       # long upper fangs, short lower ones
-        if full: nxs = sd * .0065; nzs = zc - .0585; P.add([A(nxs - .0032, ym(nxs, nzs) - .0012, nzs + .0020), A(nxs + .0032, ym(nxs, nzs) - .0012, nzs + .0020), A(nxs + .0032, ym(nxs, nzs) - .0012, nzs - .0020), A(nxs - .0032, ym(nxs, nzs) - .0012, nzs - .0020)], [(0, 1, 2), (0, 2, 3)], 3, 'head')
-    ext = (-.066, .066, zb - .004, zt + .004); S = 512 if full else 256; m0 = tex_material('vm_mask', paint_vampire_mask(S, relief, hw, zc, ext), .35)
-    m1 = metal_mat('vm_trim', '#7a121b', .30, .80); m2 = flat_mat('vm_tooth', '#f1ece2', .30); m3 = flat_mat('vm_dark', '#07070a', .70); m4 = flat_mat('vm_mouth', '#3d0b12', .60)
-    o = parts_object(P, 'vampire_mask_' + q, [m0, m1, m2, m3, m4], ao, uv=uv_planar(P, ext)); log('vampire mask', q, len(P.T), 'triangles'); return o
+    X, Z, Y, valid, surf = face_shell(body, zb, zt, hw, nx, nz, relief, thick=.0055)
+    nt = shell_closed(P, X, Z, Y, valid, lambda j, i, nz_, nx_: 0, dep=.0100)
+    ext = (-.066, .066, zb - .004, zt + .004); S = 512 if full else 256; m0 = tex_material('vm_mask', paint_vampire_mask(S, relief, hw, zc, ext), .28, .75)
+    o = parts_object(P, 'vampire_mask_' + q, [m0], ao, uv=uv_planar(P, ext), smooth_mats=(0,)); log('vampire mask plate', q, nt, 'triangles'); return o
 
 
 def make_vampire_shades(body, ao, zc, xs, q):
@@ -2385,7 +2434,7 @@ def make_violinist_mask(body, ao, zc, xs, q):
     violinist_mask_<q>: ivory-silver shell with a straight nose, a brow ridge, cheekbones, closed lips and a chin, and dark almond eye sockets; the filigree scrollwork (#3b3834), the brow and cheekbone shading, the eye surrounds and the lip line are PAINTED into its own texture
     (planar UVs, ivory #d6d0c4; 512 px Full, 256 px Mobile). `zc` and `xs` are the eye line and half spacing measured on the sculpt's eye sockets.
     violinist_flames_<q>: per eye an emerald almond (#00c853 wisp, #2aff7b core, emissive 3.5) with flame tongues up and out (l5_rigs.js flickers them). violinist_velvet_<q>: a dark ring under the chin."""
-    full = q == 'full'; P = Parts(); F = Parts(); nx, nz = (15, 13) if full else (9, 9); zt, zb = zc + .052, zc - .122; ss = lambda v: float(smooth_step(v)); A = lambda *v: np.array(v, float); g = lambda v: math.exp(-v * v)
+    full = q == 'full'; P = Parts(); F = Parts(); nx, nz = (15, 13) if full else (7, 7); zt, zb = zc + .052, zc - .122; ss = lambda v: float(smooth_step(v)); A = lambda *v: np.array(v, float); g = lambda v: math.exp(-v * v)
     hw = lambda z: .060 * (1 - .62 * ss((zc - .045 - z) / .075)) * (1 - .40 * ss((z - (zc + .022)) / .030))
     def relief(x, z):
         nose = .0150 * g(x / .0075) * ss((z - (zc - .048)) / .014) * ss(((zc + .012) - z) / .016) + .0070 * g(x / .010) * g((z - (zc - .050)) / .008)
@@ -2393,8 +2442,8 @@ def make_violinist_mask(body, ao, zc, xs, q):
         sock = -.0035 * g((abs(x) - xs) / .022) * g((z - zc) / .014)
         lips = .0048 * g((z - (zc - .078)) / .0040) * g(x / .022) + .0055 * g((z - (zc - .090)) / .0050) * g(x / .018); chin = .0035 * g(x / .016) * g((z - (zc - .112)) / .012)
         return nose + brow + cheek + sock + lips + chin
-    X, Z, Y, valid, surf = face_shell(body, zb, zt, hw, nx, nz, relief)
-    shell_tris(P, X, Z, Y, valid, lambda j, i, nz_, nx_: 0)
+    X, Z, Y, valid, surf = face_shell(body, zb, zt, hw, nx, nz, relief, thick=.0050)
+    shell_closed(P, X, Z, Y, valid, lambda j, i, nz_, nx_: 0, dep=.0090)                                                                       # one solid, watertight, smooth-shaded plate
     def almond(cx, cz, a, b, s, n, tilt=.30):
         up = [(cx + a * u, cz + tilt * a * u * s + b * (1 - u * u)) for u in np.linspace(-1, 1, n)]; lo = [(cx + a * u, cz + tilt * a * u * s - .75 * b * (1 - u * u)) for u in np.linspace(-1, 1, n)][1:-1][::-1]
         return up + lo
@@ -2407,9 +2456,9 @@ def make_violinist_mask(body, ao, zc, xs, q):
         fan(F, almond(cx, zc, .0176, .0078, sd, n), cy - .0030, 1); fan(F, almond(cx, zc, .0118, .0046, sd, n), cy - .0036, 0)                    # the flame: a green almond with a brighter core
         for u, h in ((.35, .010), (.62, .013), (.85, .009)) if full else ((.45, .011), (.80, .009)):
             bx, bz = cx + sd * .0176 * u, zc + .30 * .0176 * u + .0078 * (1 - u * u); F.add([A(bx - .0035, cy - .0030, bz - .0008), A(bx + .0035, cy - .0030, bz - .0008), A(bx + sd * (.004 + .002 * u), cy - .0034, bz + h)], [(0, 1, 2)], 1, 'head')    # tongues up and out
-    ext = (-.066, .066, zb - .004, zt + .004); S = 512 if full else 256; m0 = tex_material('im_mask', paint_violinist_mask(S, relief, hw, zc, xs, ext), .40)
+    ext = (-.066, .066, zb - .004, zt + .004); S = 512 if full else 256; m0 = tex_material('im_mask', paint_violinist_mask(S, relief, hw, zc, xs, ext), .28, .35)
     m2 = flat_mat('im_socket', '#070709', .8); fc = flat_mat('im_flame_core', '#2aff7b', .4, '#2aff7b', 3.5); fw = flat_mat('im_flame_wisp', '#00c853', .4, '#00c853', 3.5)
-    om = parts_object(P, 'violinist_mask_' + q, [m0, m2], ao, uv=uv_planar(P, ext)); of = parts_object(F, 'violinist_flames_' + q, [fc, fw], ao)
+    om = parts_object(P, 'violinist_mask_' + q, [m0, m2], ao, uv=uv_planar(P, ext), smooth_mats=(0,)); of = parts_object(F, 'violinist_flames_' + q, [fc, fw], ao)
     yb_ = ray(body, (0, .6, zc), (0, -1, 0), 1.2)[0]; yc = (surf(0, zc) + (float(yb_[1]) if yb_ is not None else surf(0, zc) + .2)) / 2 + .01                    # the velvet neck wrap under the chin
     c, radii = limb_ring(body, (0, yc, zc - .165), (0, 0, 1), 12 if full else 8); V_ = Parts(); V_.ring(c, (0, 0, 1), [float(np.median(radii))] * len(radii), .045, 0, 'neck', len(radii), off=.0045)
     ov = parts_object(V_, 'violinist_velvet_' + q, [flat_mat('im_velvet', '#1a1015', .9)], ao)
@@ -2720,8 +2769,8 @@ def run(who, sizes=('full', 'mobile')):
         exp = [ao, body]
         decals, zc = face_decals(who, body, ao, feat); exp += decals
         if MASK_ON and who in ('vampire', 'violinist'): head_lock(body, zc)
-        if MASK_ON and who == 'vampire': smooth_forehead(body, zc); TEX['vampire']['skin_zone'] = dict(z=(zc + .014, zc + .056), xm=.064, col=tuple(_srgb('#d8d2cc')), mix=.92)
-        if MASK_ON and who == 'violinist': zc, FACE_XS[who], _ok = find_eye_sockets(body, zc, FACE_XS[who], drawn_eyes(body, who))
+        if MASK_ON and who == 'vampire': smooth_forehead(body, zc); smooth_forehead(body, zc); recess_face(body, zc - .134, zc - .026, .074, .0060); TEX['vampire']['skin_zone'] = dict(z=(zc - .034, zc + .058), xm=.072, col=tuple(_srgb('#d8d2cc')), mix=.95)
+        if MASK_ON and who == 'violinist': zc, FACE_XS[who], _ok = find_eye_sockets(body, zc, FACE_XS[who], drawn_eyes(body, who)); recess_face(body, zc - .128, zc + .056, .072, .0060)
         if MASK_ON and who == 'vampire': exp += [make_vampire_mask(body, ao, zc, q), make_vampire_shades(body, ao, zc, FACE_XS[who], q)]
         if MASK_ON and who == 'violinist': exp += make_violinist_mask(body, ao, zc, FACE_XS[who], q)
         if who == 'violinist': exp += make_beard_and_bun(extra, ao, q == 'mobile') + [make_hw_violinist(body, ao, Jq, q)]
