@@ -1,4 +1,4 @@
-/* Void Gambit - Level 5, the Light Wizard (VG.L5W.wizard_light) and the Dark Wizard (VG.L5W.wizard_dark): placeholder motion. Needs VG.L5 (l5_rigs.js). The kill choreography (wand-lock, beams) comes with the finisher pass.
+/* Void Gambit - Level 5, the Light Wizard (VG.L5WZ.wizard_light) and the Dark Wizard (VG.L5WZ.wizard_dark): placeholder motion. Needs VG.L5 (l5_rigs.js). The kill choreography (wand-lock, beams) comes with the finisher pass.
 
    Same contract as l5_da.js: every state is a PURE FUNCTION of (rig, t): idle / stand / walk / cast write every joint from scratch (VG.L5.solve for the body, then the arms by FK) and end in rig.glbSync.
    REST POSE. The sculpt's arms are baked (l5_wiz.py) into a chest-held pose: elbows in, the wand hand (right) near the sternum, the other hand raised with an open palm. The retarget in l5_rigs.js applies each proxy joint as a delta from the FILE's rest, so the
@@ -73,5 +73,5 @@
     return { WALK_T, WALK_V, STRIDE, STAND, stand, idle, walk, cast, arms, aim };
   }
 
-  VG.L5W = { wizard_light: make('wizard_light'), wizard_dark: make('wizard_dark') };
+  VG.L5WZ = { wizard_light: make('wizard_light'), wizard_dark: make('wizard_dark') };
 })();

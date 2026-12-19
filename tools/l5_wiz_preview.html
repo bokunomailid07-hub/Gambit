@@ -10,7 +10,7 @@
    ?mode=proxy (default) draws the procedural proxy body; ?mode=glb&q=full|mobile draws the sculpted .glb (the proxy drives it through L5.solve -> glbSync, the chain's lightning scrolls in L5.update).
    ?live=1 plays idle -> walk on a timer. ?sheet=front renders the rest views (front, 3/4, side, back, face close-up) ; the default sheet is idle + walk key frames.
    ?flicker=1 runs the 1500-frame jittered-frame bone-step check on idle and walk and writes the result to document.title / window.L5K_FLICKER. */
-const T = THREE, L5 = VG.L5, Q = new URLSearchParams(location.search), ID = Q.get('id') || 'wizard_light', K5 = VG.L5W[ID], W = +Q.get('w') || 1920, H = +Q.get('h') || 1260, MODE = Q.get('mode') || 'proxy', TIER = Q.get('q') || 'full', LIVE = Q.get('live') === '1';
+const T = THREE, L5 = VG.L5, Q = new URLSearchParams(location.search), ID = Q.get('id') || 'wizard_light', K5 = VG.L5WZ[ID], W = +Q.get('w') || 1920, H = +Q.get('h') || 1260, MODE = Q.get('mode') || 'proxy', TIER = Q.get('q') || 'full', LIVE = Q.get('live') === '1';
 const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); r.setClearColor('#cfc7b4'); r.setScissorTest(true); document.body.appendChild(r.domElement);
 const sc = new T.Scene(), cam = new T.PerspectiveCamera(26, 1, .1, 60);
 sc.add(new T.HemisphereLight('#fff6e8', '#6b5f55', .62)); const key = new T.DirectionalLight('#fff0d8', .85); key.position.set(3, 5, 4); sc.add(key); const rim = new T.DirectionalLight('#9fc8ff', .5); rim.position.set(-4, 3, -4); sc.add(rim);

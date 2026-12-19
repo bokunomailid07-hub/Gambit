@@ -10,9 +10,14 @@
   'use strict';
   const VG = window.VG, T = window.THREE, X = VG.S3, S = X.S, { tween, wait, ease, lerp } = X, PI = Math.PI;
   const L5 = VG.L5, G = VG.L5G, I = VG.L5I, V5 = VG.L5V, XR = VG.L5X, W5 = VG.L5W, GORE = VG.L5B;
-  const WHO = { 'black:king': 'guitarist', 'black:bishop': 'violinist', 'black:pawn': 'vampire', 'white:queen': 'queen', 'white:pawn': 'white_pawn', 'white:king': 'white_king', 'black:queen': 'devil', 'white:bishop': 'angel' }, IDS = ['guitarist', 'violinist', 'vampire', 'white_queen_human', 'white_queen_werewolf', 'white_pawn', 'white_king', 'devil', 'angel'];
-  const DEV_TINT = '#d6c8c8', ANG_TINT = '#dcd3c6';
-  const MOD = { guitarist: G, violinist: I, vampire: V5, white_pawn: VG.L5P, white_king: VG.L5K, devil: VG.L5DV, angel: VG.L5AN };
+  const WHO = { 'black:king': 'guitarist', 'black:bishop': 'violinist', 'black:pawn': 'vampire', 'white:queen': 'queen', 'white:pawn': 'white_pawn', 'white:king': 'white_king', 'black:queen': 'wizard_dark', 'white:bishop': 'wizard_light' }, IDS = ['guitarist', 'violinist', 'vampire', 'white_queen_human', 'white_queen_werewolf', 'white_pawn', 'white_king', 'wizard_light', 'wizard_dark'];   // the wizards took the white:bishop / black:queen slots from the Angel / Devil (their GLBs, l5_da.js and the MOD entries stay; add 'devil', 'angel' back to IDS and WHO to swap them in)
+  const DEV_TINT = '#d6c8c8', ANG_TINT = '#dcd3c6', WZL_TINT = '#e4d0b4', WZD_TINT = '#cbc6c2';
+  /* the wizards' leather and cloth stay matte under the moon: no metal, roughness held in 0.68 - 0.92 (the eye slits, im_ materials, keep their emissive and are left alone) */
+  function enforceMatteLeatherMasks(root, isDarkWizard) {
+    root.traverse(o => { if (!o.isMesh || o.userData.ink || !o.material) return;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (/^im_/.test(m.name || '')) return; if ('metalness' in m) m.metalness = 0; if ('roughness' in m) m.roughness = Math.max(.68, Math.min(.92, isDarkWizard ? Math.max(m.roughness || 0, .86) : (m.roughness || .8))); }); });
+  }
+  const MOD = { guitarist: G, violinist: I, vampire: V5, white_pawn: VG.L5P, white_king: VG.L5K, devil: VG.L5DV, angel: VG.L5AN, wizard_light: VG.L5WZ.wizard_light, wizard_dark: VG.L5WZ.wizard_dark };
   const tier = () => ((VG.ThemeRuntime && VG.ThemeRuntime.profile && VG.ThemeRuntime.profile.mobile) || (window.matchMedia && matchMedia('(pointer:coarse)').matches) ? 'mobile' : 'full');
   const phase = () => VG.SEQ._phase, face = (a, b) => VG.SEQ._face(a, b);
   const v3 = X.v3, hash = (i, s) => { const x = Math.sin(i * 12.9898 + s * 78.233) * 43758.5453; return x - Math.floor(x); };
@@ -28,6 +33,10 @@
     if (id === 'devil' || id === 'angel') rig.J.root.traverse(o => {   // moonlight washes the baked colours out (the Devil grey-pink, the Angel bright blue-grey): a darker multiplier keeps the Solo Leveling contrast so the eye slits, halo and blade core read; props (im_/vm_ materials) keep their own colours
       if (!o.isMesh || o.userData.ink || !o.material || !(o.material.map || o.material.vertexColors) || !o.material.color) return; o.material.color.set(id === 'devil' ? DEV_TINT : ANG_TINT);
     });
+    if (id === 'wizard_light' || id === 'wizard_dark') {   // matte leather: no metal; a warm-neutral multiplier on the baked colours (the Light mask reads weathered saddle leather, the Dark torso keeps its black / charcoal contrast); the eye slits (im_ materials) and the props keep their own colours
+      rig.J.root.traverse(o => { if (!o.isMesh || o.userData.ink || !o.material || !(o.material.map || o.material.vertexColors) || !o.material.color) return; o.material.color.set(id === 'wizard_dark' ? WZD_TINT : WZL_TINT); });
+      enforceMatteLeatherMasks(rig.J.root, id === 'wizard_dark');
+    }
     if (id === 'white_king') rig.J.root.traverse(o => {   // the baked silver-white coat blows out and turns periwinkle under the blue moon: a neutral grey multiplier keeps it silver; the mask stays bone-white (excluded from the tint, slightly emissive so the cool light can't turn it blue); the hat is a touch darker so the brim reads
       if (!o.isMesh || o.userData.ink || !o.material) return; const m = o.material;
       if (m.map && m.color) m.color.set('#938b82');
@@ -36,14 +45,14 @@
       else if (m.name === 'hat_silver') { m.color.set('#8a8d95'); m.metalness = .55; m.roughness = .42; }
     });
     const k = W0.hSq / 1.2 * 1; rig.J.root.scale.setScalar(rig.scale = id === 'vampire' ? 1.0 : 1.0);   // 1 rig unit = 1 board unit (see FIT below)
-    const mod = MOD[id], fx = id === 'guitarist' ? G.makeFx(holder, low ? 'low' : 'full') : id === 'violinist' ? I.makeFx(holder, low ? 'low' : 'full') : (id === 'white_pawn' || id === 'white_king' || id === 'angel') ? null : id === 'devil' ? mod.makeFx(holder, low) : V5.makeFx(holder);
+    const mod = MOD[id], fx = id === 'guitarist' ? G.makeFx(holder, low ? 'low' : 'full') : id === 'violinist' ? I.makeFx(holder, low ? 'low' : 'full') : (id === 'white_pawn' || id === 'white_king' || id === 'angel' || id === 'wizard_light' || id === 'wizard_dark') ? null : id === 'devil' ? mod.makeFx(holder, low) : V5.makeFx(holder);
     const vfx = XR.makeFx(holder, low), g = new T.Group(); g.add(rig.J.root, holder);
     const ch = {
-      group: g, hSq: id === 'vampire' ? 1.75 : id === 'white_pawn' ? 1.3 : id === 'white_king' ? 1.9 : id === 'devil' ? 1.95 : id === 'angel' ? 1.9 : 1.66, l5: { id, rig, mod, fx, vfx, holder, t: 0, busy: false, uid: nextId++ }, type, team, def: { gait: {} }, reach: .9,
+      group: g, hSq: id === 'vampire' ? 1.75 : id === 'white_pawn' ? 1.3 : id === 'white_king' ? 1.9 : id === 'devil' ? 1.95 : id === 'angel' ? 1.9 : id === 'wizard_light' ? 1.92 : id === 'wizard_dark' ? 2.0 : 1.66, l5: { id, rig, mod, fx, vfx, holder, t: 0, busy: false, uid: nextId++ }, type, team, def: { gait: {} }, reach: .9,
       getPose() { return { p: new T.Vector3(), d: new T.Vector3(0, 1, 0), r: 0, two: 0 }; }, anchor() { return new T.Vector3(); }, mouth() { return new T.Vector3(); },
       update(a, dt, t) {
         const L = ch.l5; if (L.busy) return; L.t += dt; const rg = L.rig;
-        if (id === 'devil' || id === 'angel') {   // the no-face pair: a cold, grounded stance and a slow stride; wings / halo / eye trails (l5_da.js); placeholder motion until the finisher pass
+        if (id === 'devil' || id === 'angel' || id === 'wizard_light' || id === 'wizard_dark') {   // the no-face pair (and the wizards: l5_wiz.js, the Dark one hovers 26 cm in its own pose): a cold, grounded stance and a slow stride; wings / halo / eye trails (l5_da.js); placeholder motion until the finisher pass
           if (a.speed > .12) mod.walk(rg, a.gait / (6.2 * mod.WALK_V)); else mod.idle(rg, L.t);
           if (L5.update) L5.update(rg, dt); if (L.fx && mod.fxEyes) mod.fxEyes(L.fx, rg, L.t, dt); return;
         }
@@ -112,7 +121,7 @@
 
   /* ---------- plain move ---------- */
   async function l5Move(A, B) {
-    const SP = ({ white_king: .5, devil: .55, angel: .6 }[A.ch.l5.id]) || ({ king: .72, bishop: .8, pawn: .8, queen: 1.3 }[A.type] || .8), n = stepsTo(A, B);   // (the White King walks at his own heavy stride: .55 m/s)
+    const SP = ({ white_king: .5, devil: .55, angel: .6, wizard_light: .9, wizard_dark: .75 }[A.ch.l5.id]) || ({ king: .72, bishop: .8, pawn: .8, queen: 1.3 }[A.type] || .8), n = stepsTo(A, B);   // (the White King walks at his own heavy stride: .55 m/s)
     const vp = A.ch.l5 && A.ch.l5.id === 'vampire'; if (vp) { A.ch.l5.upT = 1; }
     face(A, B); await wait(vp ? .62 : .12); try { await go(A, B, (.9 / SP) * n + .3); } finally { if (vp) A.ch.l5.upT = 0; }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.18);
@@ -228,7 +237,7 @@
       if (id === 'guitarist') await capSonic(A, V, B, pick(id, 3), id);
       else if (id === 'violinist') await capSonic(A, V, B, pick(id, 2), id);
       else if (id === 'queen') await capQueen(A, V, B);
-      else if (id === 'white_pawn' || id === 'white_king' || id === 'devil' || id === 'angel') await capPawn(A, V, B);
+      else if (id === 'white_pawn' || id === 'white_king' || id === 'devil' || id === 'angel' || id === 'wizard_light' || id === 'wizard_dark') await capPawn(A, V, B);
       else await capVampire(A, V, B);
     } finally { if (cam) cam(); }
   }
