@@ -16,7 +16,7 @@ RAW = os.path.join(ROOT, 'tools', 'raw_glb', 'level5_raw'); CROPS = os.path.join
 DIM = dict(hips=.93, spine=.08, chest=.22, neck=.16, head=.07, shW=.205, shY=.11, upper=.29, fore=.27, hipW=.09, hipY=-.035, thigh=.42, shin=.40, ankle=.075)
 BODY_H = {'violinist': 1.66, 'guitarist': 1.66, 'vampire': 1.75, 'white_queen_human': 1.80, 'white_queen_werewolf': 2.30, 'white_king': 1.90, 'white_pawn': 1.30}                      # total height incl. hair; the rig stands 1.63 m before hair
 TRIS = {'full': dict(body=14000, prop=3000), 'mobile': dict(body=4500, prop=1000)}
-TRIS_V = {'full': dict(body=14900, prop=0, pre=2900), 'mobile': dict(body=4450, prop=0, pre=900)}      # `pre`: what the hands, the face patch and the seam patches add after decimation, so the first attempt starts near the target      # the Vampire carries no prop: the whole budget goes to the body (decals and fangs add a few hundred)
+TRIS_V = {'full': dict(body=13700, prop=0, pre=2900), 'mobile': dict(body=4150, prop=0, pre=900)}      # `pre`: what the hands, the face patch and the seam patches add after decimation, so the first attempt starts near the target      # the Vampire carries no prop: the whole budget goes to the body (decals and fangs add a few hundred)
 
 
 def log(*a): print('[l5]', *a, flush=True)
@@ -1059,6 +1059,13 @@ class Parts:
             a = 2 * math.pi * i / seg; d = math.cos(a) * u + math.sin(a) * w; r = radii[i] + off; V += [np.array(c) + d * r + axis * hh / 2, np.array(c) + d * r - axis * hh / 2]
         for i in range(seg): j = (i + 1) % seg; T += [(2 * i, 2 * i + 1, 2 * j + 1), (2 * i, 2 * j + 1, 2 * j)]
         s.add(V, T, mat, bone); return u, w
+    def chain_ring(s, c, axis, radii, hh, mat, bone, n, nm=6, nt=4, r=.0058):          # a band of n oval links around a limb, alternating flat (short axis along the limb) and edge-on (short axis radial), each overlapping the next
+        axis = np.array(axis, float) / np.linalg.norm(axis); u = np.cross(axis, (1, 0, 0) if abs(axis[0]) < .9 else (0, 1, 0)); u /= np.linalg.norm(u); w = np.cross(axis, u); R0 = float(np.mean(radii))
+        A = math.pi * R0 / n * 1.15; 
+        for i in range(n):
+            a = 2 * math.pi * i / n; d = math.cos(a) * u + math.sin(a) * w; t = -math.sin(a) * u + math.cos(a) * w; ri = radii[int(round(i * len(radii) / n)) % len(radii)] + r + .0015
+            flat = i % 2 == 0; s.link(np.array(c, float) + d * ri, t, axis if flat else d, A, hh * .30 if flat else .0085, r, mat, bone, nm, nt)
+        return u, w
     def link(s, c, ax, q, A, B, r, mat, bone, nm=8, nt=4):               # one chain link: an oval torus. Centre c, long axis ax, short axis q, centre-line half sizes A x B, tube radius r (nt sides: a faceted tube catches a bright ridge per facet)
         c, ax, q = (np.array(v, float) for v in (c, ax, q)); ax /= np.linalg.norm(ax) + 1e-9; q = q - ax * float(np.dot(q, ax)); q /= np.linalg.norm(q) + 1e-9; bn = np.cross(ax, q); V, T = [], []
         for i in range(nm):
@@ -1091,14 +1098,15 @@ def limb_ring(body, c, axis, seg):
 def make_hardware(body, ao, J, q):
     """silver buckles + dark leather straps and a few rivets as ONE skinned mesh (two materials: `metal_silver`, `strap_leather`), every part on a single bone: both arm straps (upper arm + two cuffs), the coat-front belts, the back yoke straps, the belt buckle, the left thigh strap, the boot straps.
     Positions are found by ray casts onto the finished body, so the parts sit on the surface of THIS sculpt; the metal/leather material are shared by all parts."""
-    full = q == 'full'; seg = 12 if full else 6; P = Parts(); MET, LEA = 0, 1; A = lambda *v: np.array(v, float)
+    full = q == 'full'; seg = 12 if full else 6; P = Parts(); MET, LEA = 0, 1; A = lambda *v: np.array(v, float); chain_on = True
     def buckle(c, tang, ax, nrm, bone, w=.022, h=.020):
         P.box(c, tang, nrm, ax, w / 2, .0035, h / 2, MET, bone)
     for s_, sd in (('L', 1), ('R', -1)):
         eb, wr, sh = A(*J['fA' + s_]), A(*J['hand' + s_]), A(*J['uA' + s_]); ua = eb - sh; ua /= np.linalg.norm(ua); fa = wr - eb; fa /= np.linalg.norm(fa)
         for (a0, a1, tfrac, bone, hh) in ((sh, eb, .52, 'uA' + s_, .036), (eb, wr, .70, 'fA' + s_, .026), (eb, wr, .88, 'fA' + s_, .026)):
             ax = (a1 - a0) / np.linalg.norm(a1 - a0); c = a0 + (a1 - a0) * tfrac; c, R = limb_ring(body, c, ax, seg)
-            u, w = P.ring(c, ax, R, hh, MET, bone, seg)                                          # the arm / cuff straps are silver
+            if chain_on and tfrac > .6: u, w = P.chain_ring(c, ax, R, hh, MET, bone, 6 if full else 4, 6, 4 if full else 3)      # the forearm bands are bevelled oval chain links, not a flat ribbon
+            else: u, w = P.ring(c, ax, R, hh, MET, bone, seg)                                    # the upper-arm strap stays a silver band
             d = A(sd * .55, -.85, 0); d /= np.linalg.norm(d); loc, nrm = ray(body, c, d, .3)
             if loc is not None:
                 nrm = nrm / (np.linalg.norm(nrm) + 1e-9); t = np.cross(ax, nrm); t /= np.linalg.norm(t) + 1e-9; buckle(loc + nrm * .0065, t, ax, nrm, bone, .020, hh * .72)
@@ -1890,6 +1898,7 @@ def bake_tex(who, q, body, S, extra_warp=None):
     if cfg.get('stubble'):
         out = clean_mouth(P, N, out, cfg['stubble'])
     out = np.clip(out ** .92 * 1.02 + .012, 0, 1)
+    if cfg.get('hair_zone'): out = hair_zone_texels(P, N, out, cfg['hair_zone'])
     if cfg.get('skin_zone'): out = skin_zone_texels(P, N, out, cfg['skin_zone'])                                              # the Vampire's exposed forehead / brow: one even pale skin tone
     atlas = np.zeros((S, S, 3), np.float32); atlas[idx] = out; m = mask.copy()
     for _ in range(int(margin * S) + 6):                                                                  # pad every island so bilinear filtering and mips never pull in empty texels
@@ -2419,6 +2428,17 @@ def smooth_forehead(body, zc):
     me.update(); log('forehead smoothed:', len(sel), 'vertices'); return len(sel)
 
 
+def hair_zone_texels(P, N, out, hz):
+    """the Vampire's white hair blows out under the moon: repaint every hair-coloured texel above the face as a darker silver-grey, keeping the strands' own brightness variation"""
+    z = P[:, 2]; ztop = float(z.max()); lum = out.mean(1); sat = out.max(1) - out.min(1)
+    hz_ = P[z > ztop - .24]; fy = float(hz_[:, 1].min()) if len(hz_) else 0.0
+    hair = (z > ztop - .30) & (lum > hz['lum']) & (sat < .22); face = (P[:, 1] < fy + .05) & (np.abs(P[:, 0]) < .075) & (z < ztop - .085) & (z > ztop - .24)
+    k = smooth_step((lum - hz['lum']) / .08) * hair * ~face * smooth_step((z - (ztop - .30)) / .03)
+    col = np.array(hz['col'])[None, :] * np.clip(.62 + 1.1 * (lum[:, None] - .6), .40, 1.12)
+    log('hair repaint: %d of %d texels' % (int((k > .5).sum()), len(k)))
+    return out * (1 - hz['mix'] * k)[:, None] + col * (hz['mix'] * k)[:, None]
+
+
 def skin_zone_texels(P, N, out, sz):
     z0, z1 = sz['z']; zone = smooth_step((P[:, 2] - z0) / .008) * smooth_step((z1 - P[:, 2]) / .008) * smooth_step((sz['xm'] - np.abs(P[:, 0])) / .012) * smooth_step((-N[:, 1] - .15) / .25)
     lum = np.clip(out.mean(1, keepdims=True), .3, .9); col = np.array(sz['col'])[None, :] * (.94 + .12 * (lum - .3))                                   # an even pale skin tone with a whisper of the old shading
@@ -2828,7 +2848,7 @@ def run(who, sizes=('full', 'mobile')):
         exp = [ao, body]
         decals, zc = face_decals(who, body, ao, feat); exp += decals
         if MASK_ON and who in ('vampire', 'violinist'): head_lock(body, zc)
-        if MASK_ON and who == 'vampire': smooth_forehead(body, zc); smooth_forehead(body, zc); recess_face(body, zc - .134, zc - .026, .074, .0060); TEX['vampire']['skin_zone'] = dict(z=(zc - .034, zc + .058), xm=.072, col=tuple(_srgb('#d8d2cc')), mix=.95)
+        if MASK_ON and who == 'vampire': smooth_forehead(body, zc); smooth_forehead(body, zc); recess_face(body, zc - .134, zc - .026, .074, .0060); TEX['vampire']['hair_zone'] = dict(lum=.50, col=tuple(_srgb('#7f858f')), mix=.92); TEX['vampire']['skin_zone'] = dict(z=(zc - .034, zc + .058), xm=.072, col=tuple(_srgb('#d8d2cc')), mix=.95)
         if MASK_ON and who == 'violinist': zc, FACE_XS[who], _ok = find_eye_sockets(body, zc, FACE_XS[who], drawn_eyes(body, who)); recess_face(body, zc - .128, zc + .056, .072, .0060)
         if MASK_ON and who == 'vampire': exp += [make_vampire_mask(body, ao, zc, q), make_vampire_shades(body, ao, zc, FACE_XS[who], q)]
         if MASK_ON and who == 'violinist': exp += make_violinist_mask(body, ao, zc, FACE_XS[who], q)
