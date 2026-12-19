@@ -2795,6 +2795,7 @@ def clean_character(who, o):                                                    
 def run(who, sizes=('full', 'mobile')):
     if who == 'white_queen_werewolf': return run_ww(sizes)
     if who == 'white_pawn': return run_wp(sizes)
+    if who in ('wizard_light', 'wizard_dark'): return run_wiz(who, sizes)                    # l5_wiz.py (loaded at the end of this file)
     if who in ('devil', 'angel'): return run_da(who, sizes)                                  # l5_da.py (loaded at the end of this file)
     cfg = CFG[who]; k = BODY_H[who] / 1.66
     for o in list(objs()): objs().remove(o, do_unlink=True)
@@ -2892,3 +2893,5 @@ def run(who, sizes=('full', 'mobile')):
 
 _DA = os.path.join(os.path.dirname(globals().get('__file__', os.path.join(ROOT, 'tools', 'blender', 'l5_pipeline.py'))), 'l5_da.py')                          # the Devil and the Angel (no-face hard-surface characters)
 if os.path.exists(_DA): exec(compile(open(_DA, encoding='utf-8').read(), _DA, 'exec'), globals())
+_WZ = os.path.join(os.path.dirname(globals().get('__file__', os.path.join(ROOT, 'tools', 'blender', 'l5_pipeline.py'))), 'l5_wiz.py')                          # the Light and Dark Wizards
+if os.path.exists(_WZ): exec(compile(open(_WZ, encoding='utf-8').read(), _WZ, 'exec'), globals())
