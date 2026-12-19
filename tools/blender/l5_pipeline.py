@@ -16,7 +16,7 @@ RAW = os.path.join(ROOT, 'tools', 'raw_glb', 'level5_raw'); CROPS = os.path.join
 DIM = dict(hips=.93, spine=.08, chest=.22, neck=.16, head=.07, shW=.205, shY=.11, upper=.29, fore=.27, hipW=.09, hipY=-.035, thigh=.42, shin=.40, ankle=.075)
 BODY_H = {'violinist': 1.66, 'guitarist': 1.66, 'vampire': 1.75, 'white_queen_human': 1.80, 'white_queen_werewolf': 2.30, 'white_king': 1.90, 'white_pawn': 1.30}                      # total height incl. hair; the rig stands 1.63 m before hair
 TRIS = {'full': dict(body=14000, prop=3000), 'mobile': dict(body=4500, prop=1000)}
-TRIS_V = {'full': dict(body=13700, prop=0, pre=2900), 'mobile': dict(body=4150, prop=0, pre=900)}      # `pre`: what the hands, the face patch and the seam patches add after decimation, so the first attempt starts near the target      # the Vampire carries no prop: the whole budget goes to the body (decals and fangs add a few hundred)
+TRIS_V = {'full': dict(body=13300, prop=0, pre=2900), 'mobile': dict(body=4150, prop=0, pre=900)}      # `pre`: what the hands, the face patch and the seam patches add after decimation, so the first attempt starts near the target      # the Vampire carries no prop: the whole budget goes to the body (decals and fangs add a few hundred)
 
 
 def log(*a): print('[l5]', *a, flush=True)
@@ -1059,12 +1059,12 @@ class Parts:
             a = 2 * math.pi * i / seg; d = math.cos(a) * u + math.sin(a) * w; r = radii[i] + off; V += [np.array(c) + d * r + axis * hh / 2, np.array(c) + d * r - axis * hh / 2]
         for i in range(seg): j = (i + 1) % seg; T += [(2 * i, 2 * i + 1, 2 * j + 1), (2 * i, 2 * j + 1, 2 * j)]
         s.add(V, T, mat, bone); return u, w
-    def chain_ring(s, c, axis, radii, hh, mat, bone, n, nm=6, nt=4, r=.0058):          # a band of n oval links around a limb, alternating flat (short axis along the limb) and edge-on (short axis radial), each overlapping the next
+    def chain_ring(s, c, axis, radii, hh, mat, bone, n, nm=6, nt=4, r=.0074):          # a band of n oval links around a limb, alternating flat (short axis along the limb) and edge-on (short axis radial), each overlapping the next
         axis = np.array(axis, float) / np.linalg.norm(axis); u = np.cross(axis, (1, 0, 0) if abs(axis[0]) < .9 else (0, 1, 0)); u /= np.linalg.norm(u); w = np.cross(axis, u); R0 = float(np.mean(radii))
-        A = math.pi * R0 / n * 1.15; 
+        A = min(math.pi * R0 / n * 1.05, .036)
         for i in range(n):
             a = 2 * math.pi * i / n; d = math.cos(a) * u + math.sin(a) * w; t = -math.sin(a) * u + math.cos(a) * w; ri = radii[int(round(i * len(radii) / n)) % len(radii)] + r + .0015
-            flat = i % 2 == 0; s.link(np.array(c, float) + d * ri, t, axis if flat else d, A, hh * .30 if flat else .0085, r, mat, bone, nm, nt)
+            flat = i % 2 == 0; s.link(np.array(c, float) + d * ri, t, axis if flat else d, A, hh * .34 if flat else .0105, r, mat, bone, nm, nt)
         return u, w
     def link(s, c, ax, q, A, B, r, mat, bone, nm=8, nt=4):               # one chain link: an oval torus. Centre c, long axis ax, short axis q, centre-line half sizes A x B, tube radius r (nt sides: a faceted tube catches a bright ridge per facet)
         c, ax, q = (np.array(v, float) for v in (c, ax, q)); ax /= np.linalg.norm(ax) + 1e-9; q = q - ax * float(np.dot(q, ax)); q /= np.linalg.norm(q) + 1e-9; bn = np.cross(ax, q); V, T = [], []
@@ -1098,15 +1098,15 @@ def limb_ring(body, c, axis, seg):
 def make_hardware(body, ao, J, q):
     """silver buckles + dark leather straps and a few rivets as ONE skinned mesh (two materials: `metal_silver`, `strap_leather`), every part on a single bone: both arm straps (upper arm + two cuffs), the coat-front belts, the back yoke straps, the belt buckle, the left thigh strap, the boot straps.
     Positions are found by ray casts onto the finished body, so the parts sit on the surface of THIS sculpt; the metal/leather material are shared by all parts."""
-    full = q == 'full'; seg = 12 if full else 6; P = Parts(); MET, LEA = 0, 1; A = lambda *v: np.array(v, float); chain_on = True
+    full = q == 'full'; seg = 12 if full else 6; P = Parts(); MET, LEA, CHN = 0, 1, 2; A = lambda *v: np.array(v, float); chain_on = True
     def buckle(c, tang, ax, nrm, bone, w=.022, h=.020):
         P.box(c, tang, nrm, ax, w / 2, .0035, h / 2, MET, bone)
     for s_, sd in (('L', 1), ('R', -1)):
         eb, wr, sh = A(*J['fA' + s_]), A(*J['hand' + s_]), A(*J['uA' + s_]); ua = eb - sh; ua /= np.linalg.norm(ua); fa = wr - eb; fa /= np.linalg.norm(fa)
         for (a0, a1, tfrac, bone, hh) in ((sh, eb, .52, 'uA' + s_, .036), (eb, wr, .70, 'fA' + s_, .026), (eb, wr, .88, 'fA' + s_, .026)):
             ax = (a1 - a0) / np.linalg.norm(a1 - a0); c = a0 + (a1 - a0) * tfrac; c, R = limb_ring(body, c, ax, seg)
-            if chain_on and tfrac > .6: u, w = P.chain_ring(c, ax, R, hh, MET, bone, 6 if full else 4, 6, 4 if full else 3)      # the forearm bands are bevelled oval chain links, not a flat ribbon
-            else: u, w = P.ring(c, ax, R, hh, MET, bone, seg)                                    # the upper-arm strap stays a silver band
+            if chain_on and (tfrac > .8 or (full and tfrac < .6)): u, w = P.chain_ring(c, ax, R, hh, CHN, bone, 8 if full else 6, 6, 4 if full else 3)      # the forearm bands are bevelled oval chain links, not a flat ribbon
+            else: u, w = P.ring(c, ax, R, hh, MET, bone, seg)                                    # the other band stays a plain silver ring
             d = A(sd * .55, -.85, 0); d /= np.linalg.norm(d); loc, nrm = ray(body, c, d, .3)
             if loc is not None:
                 nrm = nrm / (np.linalg.norm(nrm) + 1e-9); t = np.cross(ax, nrm); t /= np.linalg.norm(t) + 1e-9; buckle(loc + nrm * .0065, t, ax, nrm, bone, .020, hh * .72)
@@ -1146,10 +1146,22 @@ def make_hardware(body, ao, J, q):
         if loc is not None:
             nrm = nrm / (np.linalg.norm(nrm) + 1e-9); t = np.cross(ax, nrm); t /= np.linalg.norm(t) + 1e-9; buckle(loc + nrm * .0065, t, ax, nrm, bone, .018, .017)
     me = bpy.data.meshes.new('vampire_hw_' + q); me.from_pydata([tuple(v) for v in P.V], [], P.T); me.update(); o = bpy.data.objects.new('vampire_hw_' + q, me); bpy.context.scene.collection.objects.link(o)
-    met = flat_mat('metal_silver', '#cfd6df', .30, '#cfd6df', .35); lea = flat_mat('strap_leather', '#6f131b', .6); met.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = .8; met.use_backface_culling = False; lea.use_backface_culling = False       # a little emission so the metal never renders black without an environment map
-    me.materials.append(met); me.materials.append(lea); me.polygons.foreach_set('material_index', P.M); me.polygons.foreach_set('use_smooth', [False] * len(P.T)); me.update()
-    for b in sorted(set(P.G)): o.vertex_groups.new(name=b)
-    for i, b in enumerate(P.G): o.vertex_groups[b].add([i], 1.0, 'REPLACE')
+    met = flat_mat('vm_hw_metal', '#5a5f68', .38, '#5a5f68', .25); lea = flat_mat('strap_leather', '#6f131b', .6); met.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = .8; met.use_backface_culling = False; lea.use_backface_culling = False       # a little emission so the metal never renders black without an environment map
+    chn = flat_mat('vm_hw_chain', '#7b818d', .30, '#7b818d', .20); chn.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = .85; chn.use_backface_culling = False      # the chain links: gunmetal-silver, darker than the buckles so they separate from the glove / coat
+    me.materials.append(met); me.materials.append(lea); me.materials.append(chn); me.polygons.foreach_set('material_index', P.M); me.polygons.foreach_set('use_smooth', [False] * len(P.T)); me.update()
+    # the arm bands take the COAT's skin weights (nearest body vertices): the sleeve is blended with the chest, so a band weighted 100 % to the arm bone swings away from the coat when the arm is raised
+    from mathutils import kdtree
+    kd = kdtree.KDTree(len(body.data.vertices)); [kd.insert(body.matrix_world @ v.co, i) for i, v in enumerate(body.data.vertices)]; kd.balance(); gn = {g.index: g.name for g in body.vertex_groups}; armb = {'uAL', 'uAR', 'fAL', 'fAR'}; WT = []
+    for i, b in enumerate(P.G):
+        if b not in armb: WT.append({b: 1.0}); continue
+        acc = {}
+        for co_, bi, d_ in kd.find_n(Vector(P.V[i]), 4):
+            for g in body.data.vertices[bi].groups:
+                if gn.get(g.group) in ao.data.bones: acc[gn[g.group]] = acc.get(gn[g.group], 0.0) + g.weight
+        top = sorted(acc.items(), key=lambda kv: -kv[1])[:4]; tot = sum(w_ for _, w_ in top); WT.append({k_: w_ / tot for k_, w_ in top} if tot > 1e-6 else {b: 1.0})
+    for b in sorted({k_ for d_ in WT for k_ in d_}): o.vertex_groups.new(name=b)
+    for i, d_ in enumerate(WT):
+        for b, w_ in d_.items(): o.vertex_groups[b].add([i], w_, 'REPLACE')
     m = o.modifiers.new('Armature', 'ARMATURE'); m.object = ao; o.parent = ao; log('hardware', q, len(P.T), 'triangles,', len(P.V), 'vertices, bones', sorted(set(P.G))); return o
 
 

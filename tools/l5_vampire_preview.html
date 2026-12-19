@@ -46,8 +46,22 @@ const K = V5.K, SHEET = [
   { s: 'kill', t: 3.2, az: 80, el: 4, d: 4.2, ty: 1.35, cz: 1.0 }, { s: 'kill', t: 3.95, az: 75, el: 4, d: 2.6, ty: 1.55, cz: .95 },
   { s: 'kill', t: 5.2, az: 75, el: 4, d: 3.4, ty: 1.35, cz: .95 }, { s: 'kill', t: 6.55, az: 80, el: 6, d: 6.6, ty: .6, cz: 1.0 }
 ];
+/* ?flicker=1&mode=glb&q=full|mobile: 1500 frames with jittered dt (some 0) on idle / stand / walk; the largest per-frame bone step and the pop count (a step above .75 rad scaled by dt) go to document.title / window.L5V_FLICKER */
+function flicker(rigG, drive, N, dur) {
+  const names = []; rigG.J.root.traverse(o => { if (o.isBone) names.push(o); }); const bones = rigG.glb ? Object.values(rigG.glb.bones) : names; let prev = null, maxR = 0, maxP = 0, worst = '', pops = 0, t = 0, seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < N; i++) { const dt = 1 / 60 * (rnd() < .06 ? 0 : .4 + rnd() * 1.6), nt = t + dt, wrap = nt >= dur; t = nt % dur; drive(t); rigG.J.root.updateMatrixWorld(true); if (rigG.glb) L5.update(rigG, dt || .001);
+    const cur = bones.map(b => [b.quaternion.clone(), b.position.clone(), b.name]);
+    if (prev && !wrap) cur.forEach((c, k) => { const q = 2 * Math.acos(Math.min(1, Math.abs(c[0].dot(prev[k][0])))), p = c[1].distanceTo(prev[k][1]); const lim = .75 * Math.max(.3, dt * 60); if (q > maxR) { maxR = q; worst = c[2] + '@' + t.toFixed(3) + '(dt' + dt.toFixed(3) + ')'; } if (p > maxP) maxP = p; if (q > lim) pops++; });
+    prev = cur; }
+  return { maxStepRad: +maxR.toFixed(3), maxStepM: +maxP.toFixed(3), worst, pops, frames: N };
+}
 async function main() {
   await init();
+  if (Q.get('flicker') === '1') {
+    const reset = () => { vamp.J.root.position.set(0, 0, 0); vamp.J.root.rotation.set(0, 0, 0); }, out = {};
+    out.idle = flicker(vamp, t => { reset(); V5.idle(vamp, t); }, 1500, 4); out.stand = flicker(vamp, t => { reset(); V5.stand(vamp, t); }, 1500, 4); out.walk = flicker(vamp, t => { reset(); vamp.J.root.position.z = V5.WALK_V * t - 1; V5.walk(vamp, t); }, 1500, V5.WALK_T * 3);
+    r.domElement.style.display = 'none'; window.L5V_FLICKER = out; document.title = 'FLICKER ' + JSON.stringify(out); return;
+  }
   if (LIVE) {   // a single large view on a timer
     const D = [['idle', 4], ['rise', 1.6], ['walk', 5.4], ['kill', 8.6], ['after', 3.6]]; let t0 = performance.now();
     (function loop() { const el = (performance.now() - t0) / 1000, tot = D.reduce((a, b) => a + b[1], 0), t = el % tot; let acc = 0, st = 'idle', lt = 0; for (const [s, d] of D) { if (t < acc + d) { st = s; lt = t - acc; break; } acc += d; }
@@ -58,6 +72,9 @@ async function main() {
     { s: 'kill', t: 1.25, az: 80, el: 4, d: 5.2, ty: 1.15, cz: 1.0 }, { s: 'kill', t: 2.1, az: 80, el: 4, d: 5.2, ty: 1.15, cz: 1.0 }, { s: 'kill', t: 3.1, az: 55, el: 4, d: 4.2, ty: 1.3, cz: 1.0 },
     { s: 'kill', t: 3.95, az: 55, el: 4, d: 3.2, ty: 1.45, cz: 1.0 }, { s: 'kill', t: 5.0, az: 55, el: 4, d: 3.2, ty: 1.45, cz: 1.0 }, { s: 'kill', t: 6.5, az: 80, el: 6, d: 6, ty: .6, cz: 1.0 }];
   if (SH === 'kill') { const w = W / 3, h = H / 2; KILL.forEach((sp, i) => view(sp, (i % 3) * w, H - (Math.floor(i / 3) + 1) * h, w, h)); window.L5V_READY = 1; return; }
+  if (SH === 'arms') {   // forearm chain links and the upper-arm band: stand and idle, front / 3/4 / side, waist and chest height
+    const w = W / 3, h = H / 2; [{ s: 'stand', t: 1, az: 0 }, { s: 'stand', t: 1, az: 40 }, { s: 'stand', t: 1, az: 90 }, { s: 'idle', t: .6, az: 0 }, { s: 'idle', t: .6, az: 40 }, { s: 'idle', t: .6, az: 90 }].forEach((sp, i) => view(Object.assign({ el: 4, d: 1.7, ty: i < 3 ? 1.05 : .8 }, sp), (i % 3) * w, H - (Math.floor(i / 3) + 1) * h, w, h)); window.L5V_READY = 1; return;
+  }
   if (SH === 'front') { const w = W / 3, h = H / 2; [{ s: 'idle', t: .6, az: 0, el: 4, d: 3.6, ty: .8 }, { s: 'idle', t: .6, az: 50, el: 4, d: 3.6, ty: .8 }, { s: 'stand', t: 1, az: 0, el: 4, d: 4.6, ty: .9 }, { s: 'stand', t: 1, az: 0, el: 2, d: 1.4, ty: 1.58 }, { s: 'stand', t: 1, az: 90, el: 4, d: 4.6, ty: .9 }, { s: 'stand', t: 1, az: 180, el: 4, d: 4.6, ty: .9 }].forEach((sp, i) => view(sp, (i % 3) * w, H - (Math.floor(i / 3) + 1) * h, w, h)); window.L5V_READY = 1; return; }
   const cols = 4, rows = 3, w = W / cols, h = H / rows; SHEET.forEach((sp, i) => view(sp, (i % cols) * w, H - (Math.floor(i / cols) + 1) * h, w, h));
   window.L5V_READY = 1; document.title = 'L5 Vampire preview READY';
