@@ -263,7 +263,7 @@
         if (t >= T_WIND && t < T_FIRE + .18) { const reach = sm((t - T_WIND) / (T_FIRE - T_WIND)), alpha = t < T_FIRE ? 1 : 1 - sm((t - T_FIRE) / .18); fx.beam.set(id, from, hit, reach, alpha, t); sparkAcc += dt * 70; const n = Math.floor(sparkAcc); if (n > 0) { sparkAcc -= n; fx.burst(from, id, n); } }
         else if (t >= T_FIRE + .18 && !beamOff) { beamOff = true; fx.beam.off(); }
         // 3. impact (0.65 s): hit-stop, flare, shake, then the balloon (1.0 -> 1.32 over 80 ms) and the pop
-        if (t >= T_FIRE && !hitDone) { hitDone = true; hs(60); shake(.5); lens(A, V, .7, .4, .6); fx.flash(hit, dark ? '#b8ff7a' : '#ff9cf0', 1.0); fx.burst(hit, id, 24); }
+        if (t >= T_FIRE && !hitDone) { hitDone = true; if (VG.L5ENV && VG.L5ENV.pulseSkyMood) VG.L5ENV.pulseSkyMood(dark ? '#00ff66' : '#ff1493', 1.6); hs(60); shake(.5); lens(A, V, .7, .4, .6); fx.flash(hit, dark ? '#b8ff7a' : '#ff9cf0', 1.0); fx.burst(hit, id, 24); }
         if (t >= T_FIRE && t < T_POP) { const s = 1 + .32 * sm((t - T_FIRE) / (T_POP - T_FIRE)); V.group.scale.set(s, 1 + (s - 1) * .8, s); }
         if (t >= T_POP && !popped) {
           popped = true; V.group.visible = false; V.dead = true; V.group.scale.setScalar(1);   // gone: hidden whole, nothing left floating

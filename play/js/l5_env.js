@@ -16,7 +16,9 @@
   'use strict';
   const VG = window.VG, T = THREE, ENV = VG.ENV, RT = VG.ThemeRuntime, TAU = Math.PI * 2, qs = new URLSearchParams(location.search);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t, sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-  const hdr = ENV.hdr || ((h, k) => new T.Color(h).multiplyScalar(k)), GY = -1.6, FOGC = '#17212f', SKYC = '#0a0f18';
+  const hdr = ENV.hdr || ((h, k) => new T.Color(h).multiplyScalar(k)), GY = -1.6, HORIZON = '#2d3e60', FOGC = HORIZON, SKYC = '#05070e';
+  /* the final pass tone-maps and gamma-encodes, so a hex written raw into a material comes out much lighter than the hex: `lin` turns a DISPLAY hex into the linear value that renders as that hex (sky stops, fog and rings use it, so they share one palette) */
+  const lin = h => new T.Color(h).convertSRGBToLinear(), glsl = c => 'vec3(' + c.r.toFixed(5) + ',' + c.g.toFixed(5) + ',' + c.b.toFixed(5) + ')';
   const lowTier = () => !!(RT && RT.profile.mobile);
   let G = null, E = null, saved = null, envRT = null;
 
@@ -63,30 +65,32 @@
   /* ---------------------------------------------------------------- the sky: a shader dome that follows the camera (z = w: drawn only where nothing nearer covers it) */
   function skyDome() {
     const m = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false,
-      uniforms: { uMoon: { value: MOON.clone() }, uT: { value: 0 }, uFlash: { value: 0 }, uFDir: { value: new T.Vector3(0, .3, -1) } },
+      uniforms: { uMoon: { value: MOON.clone() }, uT: { value: 0 }, uFlash: { value: 0 }, uFDir: { value: new T.Vector3(0, .3, -1) }, uMoodC: { value: new T.Color(0, 0, 0) }, uMood: { value: 0 }, uMoodP: { value: 0 } },
       vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position = p.xyww; }',
-      fragmentShader: ['uniform vec3 uMoon; uniform vec3 uFDir; uniform float uT; uniform float uFlash; varying vec3 vD;',
+      fragmentShader: ['uniform vec3 uMoon; uniform vec3 uFDir; uniform float uT; uniform float uFlash; uniform vec3 uMoodC; uniform float uMood; uniform float uMoodP; varying vec3 vD;',
         'float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
         'float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }',
         'float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * n(p); p = p * 2.03 + vec2(3.1, 1.7); a *= .5; } return s; }',
         'void main(){ vec3 d = normalize(vD); float y = clamp(d.y, -.3, 1.); vec3 mn = normalize(uMoon);',
-        // nocturnal gradient: near-black zenith, storm blue-slate, a cold silver-blue mist at the horizon
-        ' vec3 c = mix(vec3(.30, .38, .50), vec3(.11, .15, .23), smoothstep(0., .22, y)); c = mix(c, vec3(.035, .05, .085), smoothstep(.18, .85, y)); if (d.y < 0.) c = mix(c, vec3(.12, .16, .22), clamp(-d.y * 5., 0., 1.));',
+        // three stops (display hex): moonlit steel-blue horizon #2d3e60, indigo-slate mid-sky #10162b, midnight zenith #05070e; the same horizon colour is the scene's fog
+        ' vec3 c = mix(' + glsl(lin(HORIZON)) + ', ' + glsl(lin('#10162b')) + ', smoothstep(0., .3, y)); c = mix(c, ' + glsl(lin('#05070e')) + ', smoothstep(.26, .9, y)); if (d.y < 0.) c = mix(c, ' + glsl(lin(HORIZON).multiplyScalar(.5)) + ', clamp(-d.y * 5., 0., 1.));',
         // faint stars in the gaps of the cloud
-        ' vec2 g = vec2(atan(d.z, d.x) * 90., asin(clamp(d.y, -1., 1.)) * 90.); vec2 gi = floor(g), gf = fract(g) - .5; float rr = h(gi); float st = step(.985, rr) * smoothstep(.2, .0, length(gf - (vec2(h(gi + 3.7), h(gi + 9.1)) - .5) * .6)) * (.6 + .4 * sin(uT * (1.5 + rr * 3.) + rr * 50.));',
+        ' vec2 g = vec2(atan(d.z, d.x) * 90., asin(clamp(d.y, -1., 1.)) * 90.); vec2 gi = floor(g), gf = fract(g) - .5; float rr = h(gi); float st = step(.978, rr) * smoothstep(.2, .0, length(gf - (vec2(h(gi + 3.7), h(gi + 9.1)) - .5) * .6)) * (.6 + .4 * sin(uT * (1.5 + rr * 3.) + rr * 50.));',
         // the moon: a huge luminous disc with maria, an inner glow and a wide soft halo
         ' float ms = dot(d, mn); float mar = .78 + .22 * fbm(d.xz * 30. + d.y * 25.) + .06 * fbm(d.xz * 90.);',
         ' vec3 moon = vec3(.91, .95, 1.) * 1.9 * smoothstep(.9922, .9930, ms) * mar;',
-        ' c += moon + vec3(.55, .66, .95) * pow(max(ms, 0.), 60.) * .55 + vec3(.40, .50, .78) * pow(max(ms, 0.), 8.) * .16 + vec3(.25, .33, .55) * pow(max(ms, 0.), 2.) * .05;',
+        ' c += moon + vec3(.55, .66, .95) * pow(max(ms, 0.), 60.) * .55 + vec3(.40, .50, .78) * pow(max(ms, 0.), 8.) * .16 + vec3(.25, .33, .55) * pow(max(ms, 0.), 2.) * .07 + vec3(.50, .62, .95) * pow(max(ms, 0.), 24.) * .16;',
         // storm clouds: domain-warped, swirling slowly round the zenith; silver rims toward the moon, dark and bruised away from it
         ' vec2 q = d.xz / (d.y + .32) * vec2(1.15, 1.9); q += vec2(fbm(q * .7 + uT * .013), fbm(q * .7 + 7.3 - uT * .011)) * 1.25; q += vec2(uT * .01, uT * .004);',
         ' float cd = fbm(q * 1.1), cs = fbm(q * 1.1 + normalize(mn.xz) * .16); float dens = smoothstep(.42, .72, cd) * smoothstep(-.02, .14, d.y); dens *= 1. - .94 * smoothstep(.90, .985, ms); float lit = clamp((cd - cs) * 6. + .35, 0., 1.);',
         ' float nearM = pow(max(ms, 0.), 5.); vec3 cloud = mix(vec3(.025, .035, .06), vec3(.12, .15, .21), cd); cloud += vec3(.55, .68, .95) * lit * (.25 + .9 * nearM) * dens; cloud += vec3(.35, .45, .7) * nearM * .35;',
-        ' c = mix(c, cloud, dens * .92);',
+        ' c = mix(c, cloud, dens * .8);',
         ' vec2 q2 = d.xz / (d.y + .55) * vec2(.8, 4.5) + vec2(uT * .004, 0.); float ci = smoothstep(.52, .85, fbm(q2)) * smoothstep(.12, .4, d.y); c += vec3(.35, .45, .65) * ci * .12 * (.4 + nearM * 2.);',
         // sheet lightning: the clouds around the struck sector flare cold white-blue
         ' float lobe = smoothstep(.15, .97, dot(d, normalize(uFDir))); c += vec3(.5, .62, 1.) * uFlash * (.18 + 1.25 * dens * (.4 + .8 * fbm(q * 2.3 + uFlash))) * lobe + vec3(.14, .18, .3) * uFlash * .5;',
         ' c += vec3(.8, .9, 1.) * st * smoothstep(.2, .55, d.y) * (1. - dens) * (1. - .85 * nearM);',
+        // mood pulse (pulseSkyMood): a band of colour rises from the horizon through the clouds, strongest where the cloud is thick
+        ' float wv = exp(-pow((d.y + .08 - uMoodP * 1.15) * 3.4, 2.)); c += uMoodC * uMood * (.10 + 1.5 * wv * (.30 + dens) + .21 * (1. - smoothstep(0., .5, y)));',
         ' gl_FragColor = vec4(c, 1.); }'].join('\n') });
     const s = new T.Mesh(new T.SphereGeometry(150, 40, 24), m); s.renderOrder = 1000; s.frustumCulled = false; s.userData.noMerge = true; return s;
   }
@@ -148,31 +152,104 @@
     const torches = []; for (let i = 0; i <= 8; i++) { [-2.2, 2.2].forEach((s, k) => { if ((i + k) % 2) return; torches.push(new T.Vector3(x0 + s, deck + 1.5, z0 - i * (z0 - z1) / 8)); }); }
     return { mesh: m, torches };
   }
-  /* mountains: three misty rings of ridges (snow on the highest), pre-lit vertex colours so they read as silhouettes with a cold moon edge */
-  function mountains() {
-    const out = [], R = [[132, 58, '#1b2635', 4], [112, 44, '#243246', 9], [96, 32, '#2f4058', 15]], seg = 120;
-    R.forEach(([rad, hmax, hex, seed]) => {
-      const pos = [], col = [], idx = [], base = new T.Color(hex), snow = new T.Color('#aebfd6'), dark = new T.Color('#0b1119');
-      for (let i = 0; i <= seg; i++) { const a = i / seg * TAU, nh = ENV.vn(Math.cos(a) * 3 + seed, Math.sin(a) * 3, seed) * .65 + ENV.vn(Math.cos(a) * 9 + seed, Math.sin(a) * 9, seed + 2) * .35, pk = Math.pow(nh, 1.7), h = 8 + pk * hmax, moonward = clamp(Math.cos(a - Math.atan2(MOON.x, -MOON.z)) * .5 + .5, 0, 1);
-        pos.push(Math.sin(a) * rad, GY - 12, -Math.cos(a) * rad, Math.sin(a) * (rad - h * .6), GY - 12 + h + 12, -Math.cos(a) * (rad - h * .6)); const top = base.clone().lerp(snow, smoothTop(pk) * (.5 + .5 * moonward));
-        col.push(dark.r, dark.g, dark.b, top.r, top.g, top.b); if (i < seg) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } }
-      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); g.setIndex(idx);
-      const m = new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })); m.userData.noMerge = true; out.push(m);
-    }); return out;
+  /* ---------------------------------------------------------------- silhouette rings: four concentric open cylinders, each wearing a canvas-drawn silhouette strip (alpha cut-out, so they write depth and the sky dome stays behind them).
+     Alto's-Adventure layering: the nearest ring is near-black, each further ring steps toward the horizon / fog colour (aerial perspective), so the camera orbit gives real parallax.
+       ring 1  r  57  #070910  gnarled bare trees on low mounds        ring 2  r  70  #0e1322  a jagged pine ridge
+       ring 3  r  97  #192137  ruined gothic spires, walls, pointed windows (cut-outs)        ring 4  r 126  #2a3a58  rolling hills with a fringe of tiny pines
+     The strips are drawn in METRES (isotropic, so a branch is as thick sideways as upwards) and tile seamlessly round the circle. A clear window is left toward the castle crag so the castle and the moon still show.
+     Cost per ring: one draw call, 192 triangles and one texture of about 3072 x 130 (half that on Mobile). Textures are sRGB-tagged, so the hex values above are the colours you see. */
+  function silRings(low) {
+    const THETA_C = Math.atan2(CASTLE.x, CASTLE.z) + TAU;   // the castle's azimuth in the cylinder's own angle (x = r sin t, z = r cos t)
+    const SPEC = [
+      { r: 57, y0: GY - 1.4, h: 16, kind: 'trees', hex: '#070910', win: .88, seed: 31, W: 3072 },
+      { r: 70, y0: 1, h: 26, kind: 'pines', hex: '#0e1322', win: .85, seed: 47, W: 3072 },
+      { r: 97, y0: 12, h: 40, kind: 'spires', hex: '#192137', win: .55, seed: 52, W: 3072 },
+      { r: 126, y0: 14, h: 50, kind: 'hills', hex: '#2a3a58', win: .3, seed: 63, W: 2048 }];
+    return SPEC.map((sp, ri) => {
+      const circ = TAU * sp.r, W = low ? sp.W / 2 : sp.W, k = W / circ, H = Math.ceil(sp.h * k / 4) * 4, rnd = rng(sp.seed), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const x = cv.getContext('2d'); x.setTransform(k, 0, 0, -k, 0, H); x.fillStyle = x.strokeStyle = sp.hex; x.lineCap = x.lineJoin = 'round';
+      const wrap = fn => { for (const o of [-circ, 0, circ]) { x.save(); x.translate(o, 0); fn(); x.restore(); } };        // every shape is drawn three times, so the strip tiles
+      const winAt = px => { let d = Math.abs(px / circ * TAU - THETA_C); d = Math.min(d, TAU - d); return 1 - sp.win * Math.exp(-Math.pow(d / .5, 2)); };   // < 1 round the castle
+      // a periodic ridge line (sines with whole cycles round the circle), 0..1
+      const F = [2, 3, 5, 8, 13, 21].map((f, i) => [f, rnd() * TAU, 1 / (1 + i * .9)]), fN = F.reduce((a, q) => a + q[2], 0);
+      const ridge = px => { let v = 0; for (const [f, ph, a] of F) v += a * Math.sin(px / circ * TAU * f + ph); return .5 + .5 * v / fN * 1.7; };
+      const base = (px, lo, hi) => (lo + (hi - lo) * Math.min(1, Math.max(0, ridge(px)))) * winAt(px);
+      // the landmass under everything: a filled hill profile
+      const land = (lo, hi, step) => wrap(() => { x.beginPath(); x.moveTo(0, -2); for (let px = 0; px <= circ + step; px += step) x.lineTo(px, base(px, lo, hi)); x.lineTo(circ + step, -2); x.closePath(); x.fill(); });
+      if (sp.kind === 'trees') {
+        land(1.2, 4.2, 2);
+        const n = low ? 30 : 46;   // gnarled bare trees: a trunk that forks twice or three times, every limb bending
+        const bare = (bx, by, ang, len, w, d, rr) => {
+          const bend = (rr() - .5) * 1.0, ex = bx + Math.sin(ang + bend) * len, ey = by + Math.cos(ang + bend) * len; x.lineWidth = w;
+          x.beginPath(); x.moveTo(bx, by); x.quadraticCurveTo(bx + Math.sin(ang - bend * .7) * len * .55, by + Math.cos(ang - bend * .7) * len * .55, ex, ey); x.stroke();
+          if (d > 0) { const m = 2 + (rr() < .45 ? 1 : 0); for (let i = 0; i < m; i++) bare(ex, ey, ang + (rr() - .5) * 1.5 + (i - (m - 1) / 2) * .55, len * (.66 + rr() * .16), w * .66, d - 1, rr); } };
+        for (let i = 0; i < n; i++) { const px = (i + .2 + rnd() * .6) / n * circ, m = winAt(px), sd = (rnd() * 4294967296) >>> 0, ln = (3.4 + rnd() * 3.2) * m, lw = .42 + rnd() * .3; wrap(() => { const rr = rng(sd); bare(px, base(px, 1.2, 4.2) - .4, (rr() - .5) * .35, ln, lw, 3, rr); }); }
+      } else if (sp.kind === 'pines') {
+        land(2.5, 7, 2.5);
+        const step = low ? 3.2 : 2.3;   // a ridge of jagged conifers: stacked, notched tiers, never a smooth cone
+        for (let px = 0; px < circ; px += step * (.7 + rnd() * .7)) {
+          const m = winAt(px), th = (6 + rnd() * 8) * m, bw = (1.5 + rnd() * 1.6) * Math.max(.4, m), y0 = base(px, 2.5, 7) - .5, tiers = 5, lean = (rnd() - .5) * .5;
+          wrap(() => { for (let t = 0; t < tiers; t++) { const yb = y0 + th * t / tiers * .8, yt = y0 + th * (t + 1.7) / tiers * .8 + .2, w = bw * (1 - t / (tiers + .6)), xc = px + lean * (yb - y0) * .15;
+            x.beginPath(); x.moveTo(xc, Math.min(yt, y0 + th)); x.lineTo(xc - w * .42, yb + (yt - yb) * .6); x.lineTo(xc - w * .62, yb + (yt - yb) * .55); x.lineTo(xc - w, yb); x.lineTo(xc + w, yb); x.lineTo(xc + w * .6, yb + (yt - yb) * .5); x.lineTo(xc + w * .4, yb + (yt - yb) * .58); x.closePath(); x.fill(); } });
+        }
+      } else if (sp.kind === 'spires') {
+        land(5, 14, 3);
+        const clusters = low ? 9 : 14;   // ruined gothic clusters: a tower with a needle spire, flanking pinnacles, a broken wall with pointed windows cut out of it
+        const win = (wx, wy, ww, wh) => { x.beginPath(); x.moveTo(wx - ww / 2, wy); x.lineTo(wx - ww / 2, wy + wh * .6); x.quadraticCurveTo(wx - ww / 2, wy + wh * .92, wx, wy + wh); x.quadraticCurveTo(wx + ww / 2, wy + wh * .92, wx + ww / 2, wy + wh * .6); x.lineTo(wx + ww / 2, wy); x.closePath(); x.fill(); };
+        const spire = (sx, sy, sw, sh) => { x.beginPath(); x.moveTo(sx - sw / 2, sy); x.lineTo(sx - sw * .32, sy + sh * .55); x.lineTo(sx, sy + sh); x.lineTo(sx + sw * .32, sy + sh * .55); x.lineTo(sx + sw / 2, sy); x.closePath(); x.fill(); x.lineWidth = .22; x.beginPath(); x.moveTo(sx, sy + sh); x.lineTo(sx, sy + sh + sh * .16); x.stroke(); };
+        for (let c = 0; c < clusters; c++) {
+          const cx = (c + .25 + rnd() * .5) / clusters * circ, m = winAt(cx), by = base(cx, 5, 14) - 1;
+          const sd = (rnd() * 4294967296) >>> 0;
+          wrap(() => {
+            const rr = rng(sd), tw = (3.6 + rr() * 2.6) * Math.max(.5, m), th = (13 + rr() * 14) * m; x.fillStyle = sp.hex;
+            x.fillRect(cx - tw / 2, by, tw, th); if (rr() < .7) spire(cx, by + th, tw * 1.12, (8 + rr() * 8) * m); else { x.beginPath(); x.moveTo(cx - tw / 2, by + th); x.lineTo(cx - tw * .2, by + th + 2.2 * m); x.lineTo(cx, by + th + .8 * m); x.lineTo(cx + tw * .25, by + th + 2.8 * m); x.lineTo(cx + tw / 2, by + th); x.closePath(); x.fill(); }   // a broken-off top
+            for (const sgn of [-1, 1]) { const px = cx + sgn * (tw * .5 + 2.2 + rr() * 1.4), ph = (th * (.45 + rr() * .25)), pw = tw * (.38 + rr() * .2); x.fillRect(px - pw / 2, by, pw, ph); spire(px, by + ph, pw * 1.2, (4 + rr() * 5) * m); }
+            const wl = (9 + rr() * 8), wh = (6 + rr() * 5) * m, wx = cx + (rr() < .5 ? -1 : 1) * (tw / 2 + 5 + wl / 2); x.fillRect(wx - wl / 2, by, wl, wh);   // a ruined wall with a jagged top
+            x.beginPath(); x.moveTo(wx - wl / 2, by + wh); for (let q = 0; q <= 6; q++) x.lineTo(wx - wl / 2 + wl * q / 6, by + wh + (q % 2 ? 1.6 : .2) * (.5 + rr()) * m); x.lineTo(wx + wl / 2, by + wh); x.closePath(); x.fill();
+            x.globalCompositeOperation = 'destination-out'; for (let q = 0; q < 3; q++) win(wx - wl / 2 + wl * (q + .5) / 3, by + wh * .22, 1.1, wh * .6); win(cx, by + th * .55, tw * .3, th * .22); x.globalCompositeOperation = 'source-over';
+          });
+        }
+      } else {   // 'hills': rolling, soft, the lightest ring, fringed with tiny pines and the odd far tower
+        land(6, 20, 4);
+        for (let px = 0; px < circ; px += 2.2 + rnd() * 3) { const m = winAt(px), hh = (1.8 + rnd() * 2.4) * m, bb = base(px, 6, 20) - .4, w = .7 + rnd() * .6; wrap(() => { x.beginPath(); x.moveTo(px, bb + hh); x.lineTo(px - w, bb); x.lineTo(px + w, bb); x.closePath(); x.fill(); }); }
+        for (let i = 0; i < (low ? 4 : 7); i++) { const px = (i + .3 + rnd() * .4) / 7 * circ, m = winAt(px), bb = base(px, 6, 20) - .6; wrap(() => { x.fillRect(px - 1.1, bb, 2.2, 7 * m); x.beginPath(); x.moveTo(px - 1.5, bb + 7 * m); x.lineTo(px, bb + 7 * m + 7 * m); x.lineTo(px + 1.5, bb + 7 * m); x.closePath(); x.fill(); }); }
+      }
+      // aerial haze: the foot of every ring melts toward the horizon colour (the fog does the rest)
+      x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-atop'; const gr = x.createLinearGradient(0, H, 0, H * .35); gr.addColorStop(0, HORIZON + 'b0'); gr.addColorStop(1, HORIZON + '00'); x.fillStyle = gr; x.fillRect(0, 0, W, H); x.restore();
+      const tex = new T.CanvasTexture(cv); tex.encoding = T.sRGBEncoding; tex.wrapS = T.RepeatWrapping; tex.anisotropy = low ? 1 : 4; tex.generateMipmaps = true; tex.minFilter = T.LinearMipmapLinearFilter;
+      const geo = new T.CylinderGeometry(sp.r, sp.r, sp.h, 96, 1, true); geo.translate(0, sp.y0 + sp.h / 2, 0);
+      const mat = new T.MeshBasicMaterial({ map: tex, side: T.BackSide, alphaTest: .42, transparent: false, fog: true }); mat.depthWrite = true;
+      const m = new T.Mesh(geo, mat); m.userData.noMerge = true; m.frustumCulled = false; m.name = 'l5ring' + (ri + 1); return m;
+    });
   }
-  const smoothTop = k => sm(.45, .9, k);
 
+  /* low ground-mist ribbons: three thin annuli just below / around the board edge, filaments of noise that drift at different speeds and directions (alpha .08-.14), clear of the playable tiles */
+  function mistRibbons(low) {
+    const spec = [{ r0: 7.4, r1: 15, y: GY + .12, a: .11, K: 3.4, s: .05, col: '#7f95b8' }, { r0: 7.9, r1: 20, y: GY + .46, a: .09, K: 2.5, s: -.034, col: '#7088ab' }, { r0: 8.6, r1: 26, y: GY + .9, a: .13, K: 1.8, s: .022, col: '#8aa0c4' }].slice(0, low ? 2 : 3);
+    return spec.map(o => {
+      const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, side: T.DoubleSide,
+        uniforms: { uT: { value: 0 }, uCol: { value: lin(o.col) }, uA: { value: o.a }, uK: { value: o.K }, uS: { value: o.s }, uR0: { value: o.r0 }, uR1: { value: o.r1 } },
+        vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+        fragmentShader: 'uniform float uT, uA, uK, uS, uR0, uR1; uniform vec3 uCol; varying vec2 vP;\nfloat h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }\nfloat fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 4; i++) { s += a * n(p); p = p * 2.07 + 1.3; a *= .5; } return s; }\n' +
+          'void main(){ float r = length(vP), an = atan(vP.y, vP.x); vec2 dir = vec2(cos(an), sin(an)); vec2 p = dir * uK * 2. + vec2(r * .16 + uT * uS, uT * uS * .6); float f = fbm(p) * .65 + .35 * fbm(p * 2.3 + 4.1 - uT * uS);\n float fil = smoothstep(.42, .8, f); float rad = smoothstep(uR0, uR0 + 3., r) * (1. - smoothstep(uR1 - 6., uR1, r)); gl_FragColor = vec4(uCol, uA * fil * rad * 1.9); }' });
+      const mesh = new T.Mesh(new T.RingGeometry(o.r0, o.r1, 72, 1), m); mesh.rotation.x = -Math.PI / 2; mesh.position.y = o.y; mesh.renderOrder = 6; mesh.userData.noMerge = true; mesh.frustumCulled = false; return mesh;
+    });
+  }
+
+  /* floating motes / ash: one Points draw; the drift is computed in the vertex shader (no per-frame CPU work) */
+  function motes(n) {
+    const g = new T.BufferGeometry(), seed = new Float32Array(n * 4), r = rng(77); for (let i = 0; i < n; i++) { const a = r() * TAU, d = 3 + Math.pow(r(), .6) * 20; seed.set([Math.sin(a) * d, r(), -Math.cos(a) * d, r()], i * 4); }
+    g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('aS', new T.BufferAttribute(seed, 4));
+    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false, uniforms: { uT: { value: 0 }, uPx: { value: Math.min(window.devicePixelRatio || 1, 2) } },
+      vertexShader: 'attribute vec4 aS; uniform float uT, uPx; varying float vA; varying float vW;\nvoid main(){ float t = uT, s = aS.w; vec3 p = vec3(aS.x, 0., aS.z); p.x += sin(t * .11 + s * 40.) * 1.6 + t * .06; p.z += cos(t * .09 + s * 30.) * 1.6; p.y = ' + (GY).toFixed(2) + ' + mod(aS.y * 9. + t * (.05 + s * .12), 9.) + sin(t * .4 + s * 20.) * .25;\n vec4 mv = modelViewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mv; float d = -mv.z; gl_PointSize = clamp((1.1 + s * 2.3) * uPx * 14. / max(d, 1.), 1., 5.); vA = (.35 + .65 * (.5 + .5 * sin(t * (.6 + s * 1.7) + s * 60.))) * smoothstep(0., 1.2, p.y - ' + (GY).toFixed(2) + ') * (1. - smoothstep(7., 9., p.y - ' + (GY).toFixed(2) + ')); vW = step(.86, s); }',
+      fragmentShader: 'varying float vA; varying float vW; void main(){ vec2 q = gl_PointCoord - .5; float a = smoothstep(.5, .1, length(q)) * vA; if (a < .01) discard; vec3 c = mix(vec3(.50, .62, .85), vec3(1., .62, .30), vW); gl_FragColor = vec4(c * a * .55, a); }' });
+    const pts = new T.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 7; pts.userData.noMerge = true; return pts;
+  }
   /* ---------------------------------------------------------------- props */
   function terrainMesh() {
-    const SZ = 280, N = lowTier() ? 90 : 130, g = new T.PlaneGeometry(SZ, SZ, N, N); g.rotateX(-Math.PI / 2); const p = g.attributes.position, col = new Float32Array(p.count * 3), c = new T.Color(), lo = new T.Color('#0b1118'), mid = new T.Color('#1b2430'), hi = new T.Color('#33425a'), top = new T.Color('#6b7f99');
-    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), y = hgt(x, z); p.setY(i, y); const t = (y - GY + 6) / 36, n = ENV.vn(x * .4, z * .4, 6); c.copy(lo).lerp(mid, sm(0, .35, t)).lerp(hi, sm(.3, .7, t)).lerp(top, sm(.78, 1, t) * .6).multiplyScalar(.85 + n * .35); col.set([c.r, c.g, c.b], i * 3); }
+    const SZ = 280, N = lowTier() ? 90 : 130, g = new T.PlaneGeometry(SZ, SZ, N, N); g.rotateX(-Math.PI / 2); const p = g.attributes.position, col = new Float32Array(p.count * 3), c = new T.Color(), lo = new T.Color('#0b1118'), mid = new T.Color('#1b2430'), hi = new T.Color('#33425a'), top = new T.Color('#6b7f99'), farA = lin('#0b101c'), farB = lin('#16203a');   // beyond the graveyard the hills fade to the silhouette rings' palette (aerial perspective), so the rings carry the skyline
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), y = hgt(x, z); p.setY(i, y); const t = (y - GY + 6) / 36, n = ENV.vn(x * .4, z * .4, 6), rr = Math.hypot(x, z); c.copy(lo).lerp(mid, sm(0, .35, t)).lerp(hi, sm(.3, .7, t)).lerp(top, sm(.78, 1, t) * .6).multiplyScalar(.85 + n * .35); c.lerp(farA, sm(52, 92, rr) * .94).lerp(farB, sm(96, 140, rr) * .75).multiplyScalar(.9 + n * .2); col.set([c.r, c.g, c.b], i * 3); }
     g.setAttribute('color', new T.BufferAttribute(col, 3)); g.computeVertexNormals(); const m = new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true, roughness: .92, metalness: 0, flatShading: true })); m.receiveShadow = false; m.userData.noMerge = true; return m;
-  }
-  function pines(n) {
-    const r = rng(9), L = [[2.6, 3.4, 0], [2.0, 3.2, 2.2], [1.3, 3.0, 4.2]].map(([rad, h, y]) => cone(rad, h, 7, '#0e1b22', 0, y, 0)); L.push(cyl(.25, .25, 1.2, 5, '#0a0f12', 0, -.6, 0));
-    const geo = merge(L), im = new T.InstancedMesh(geo, new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }), n), m4 = new T.Matrix4(); let k = 0;
-    for (let i = 0; i < n * 6 && k < n; i++) { const a = r() * TAU, d = 32 + r() * 78, x = Math.sin(a) * d, z = -Math.cos(a) * d, y = hgt(x, z); if (y < GY + 1 || (Math.abs(x + 5) < 22 && z < -62) || (Math.abs(x) < 34 && z < -26 && z > -62)) continue; const s = .8 + r() * 1.5; m4.compose(new T.Vector3(x, y - .3, z), new T.Quaternion().setFromEuler(new T.Euler(0, r() * 6, 0)), new T.Vector3(s, s * (1 + r() * .5), s)); im.setMatrixAt(k++, m4); }
-    im.count = k; im.instanceMatrix.needsUpdate = true; im.userData.noMerge = true; return im;
   }
   /* a bare gothic tree: a trunk that forks into twisting branches, drawn as one merged tapered-cylinder mesh */
   function deadTree(seed) {
@@ -403,7 +480,7 @@
     const scene = ctx.scene, low = lowTier(); G = new T.Group(); G.name = 'l5world'; G.visible = false; scene.add(G); E = { placed: [], t: 0, low, flash: 0, strokes: [], next: 6 + Math.random() * 6, last: -1, batFlock: null, nextSweep: 22 + Math.random() * 20 };
     E.env = envMap(ctx.renderer);
     E.sky = skyDome(); G.add(E.sky);
-    mountains().forEach(m => G.add(m));
+    E.rings = silRings(low); E.rings.forEach(m => G.add(m));
     E.terrain = terrainMesh(); G.add(E.terrain);
     const gm = groundMaps(), disc = new T.Mesh(new T.CircleGeometry(22, 64), new T.MeshStandardMaterial({ map: gm.map, roughnessMap: gm.rough, bumpMap: gm.bump, bumpScale: 1.4, roughness: 1, metalness: 0, envMapIntensity: .12, transparent: true, alphaMap: canvasTex(64, (x, S) => { const gr = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2); gr.addColorStop(0, '#fff'); gr.addColorStop(.78, '#fff'); gr.addColorStop(1, '#000'); x.fillStyle = gr; x.fillRect(0, 0, S, S); }), envMapIntensity: .5 }));
     disc.rotation.x = -Math.PI / 2; disc.position.y = GY + .02; disc.receiveShadow = true; disc.userData.noMerge = true; G.add(disc);
@@ -415,7 +492,6 @@
       rock.position.set(CASTLE.x, CASTLE.y() - 20, CASTLE.z); rock.userData.noMerge = true; G.add(rock); }
     const br = bridge(); G.add(br.mesh); E.torches = br.torches.map((p, i) => { const s = new T.Sprite(new T.SpriteMaterial({ map: ENV.glowTex(), color: hdr('#ffa040', 1.7), transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })); s.scale.set(2.2, 2.2, 1); s.position.copy(p); G.add(s); return { s, ph: i * 2.1 }; });
     const rv = river(); G.add(rv); E.river = rv;
-    G.add(pines(low ? 110 : 300));
     // bare trees: big framing ones close to the board, smaller ones further out
     const tv = [deadTree(1), deadTree(2), deadTree(3)], r = rng(14);
     tv.forEach((geo, vi) => { const n = (low ? 4 : 7) + (vi === 0 ? 3 : 0), im = new T.InstancedMesh(geo, new T.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), n), m4 = new T.Matrix4(); let k = 0;
@@ -426,6 +502,8 @@
     // mist: the low layers hug the graveyard (and fade out over the board), the high ones fill the gorge round the bridge and castle crag
     E.mists = [mistLayer({ r: 34, y: GY + .25, col: '#8da2bd', a: .2, s: .16, v: [.012, .006], hole: 6.6 }), mistLayer({ r: 40, y: GY + .85, col: '#7d93b0', a: .13, s: .12, v: [-.008, .01], hole: 7.4 }), mistLayer({ r: 90, y: GY - 3.5, col: '#8195b2', a: .4, s: .07, v: [.01, .004] }), mistLayer({ r: 110, y: GY + 3, col: '#6f86a6', a: .26, s: .055, v: [-.006, .008] })];
     if (!low) E.mists.push(mistLayer({ r: 120, y: GY + 12, col: '#667d9f', a: .2, s: .045, v: [.005, -.004] })); E.mists.forEach(m => G.add(m));
+    E.ribbons = mistRibbons(low); E.ribbons.forEach(m => G.add(m)); E.motes = motes(low ? 90 : 220); G.add(E.motes);
+    E.mistCols = E.mists.map(m => m.material.uniforms.uCol.value.clone());
     E.rain = rain(low ? 900 : 2600); G.add(E.rain); E.rip = ripples(low ? 22 : 70); G.add(E.rip); E.rip2 = ripples(low ? 14 : 36, true); G.add(E.rip2);
     E.bolt = boltMesh(); G.add(E.bolt);
     E.bats = batMesh(low ? 14 : 30); G.add(E.bats); E.batState = [];
@@ -508,7 +586,7 @@
     const ob = VG.S3 && VG.S3.orb; if (ob) { ob.elMin = .03; if (ob.elT > .4) { ob.elT = .28; ob.rT = Math.max(ob.rT, 15.5); } const cam = VG.S3.camera; if (cam && !E.fov0) { E.fov0 = cam.fov; cam.fov = 52; cam.updateProjectionMatrix(); } }   // the backdrop only shows near the horizon: let the orbit go low and start there
     if (!ENV.base) ENV.base = { fog: sc.fog, env: sc.environment, bg: ctx.bgScene.background, exp: ctx.S.grade.exposure.value, bloom: [ctx.S.grade.bloom.strength, ctx.S.grade.bloom.radius, ctx.S.grade.bloom.threshold], hl: ENV.hlCols };
     saved = ENV.base; ctx.stoneObjs.forEach(o => { o.visible = false; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = false; E0.dust.visible = false; }
-    G.visible = true; sc.fog = new T.FogExp2(FOGC, .0031); sc.environment = E.env; ctx.bgScene.background = new T.Color(SKYC);
+    G.visible = true; E.fogC = lin(HORIZON); sc.fog = new T.FogExp2(E.fogC.clone(), .0034); sc.environment = E.env; ctx.bgScene.background = new T.Color(SKYC);
     ctx.S.grade.exposure.value = 1.08; ctx.S.grade.bloom.strength = .6; ctx.S.grade.bloom.radius = .6; ctx.S.grade.bloom.threshold = 1.0;
     ENV.hlCols = { colors: { capture: '#ff3a5c', select: '#cfe6ff', check: '#ff2a2a', last: '#8ec4ff', move: '#5fe0ff' }, k: { capture: 2.3, select: 1.3, check: 2.6, last: .9, move: 1.7 } };
     if (!hlOrig && ENV.setHighlights !== hlGothic) { hlOrig = ENV.setHighlights; ENV.setHighlights = hlGothic; }
@@ -524,7 +602,7 @@
   }
   function update(S, dt, t, camera) {
     if (!G || !G.visible) return; E.t += dt; const tt = E.t;
-    E.sky.position.copy(camera.position); E.sky.material.uniforms.uT.value = tt;
+    E.sky.position.copy(camera.position); E.sky.material.uniforms.uT.value = tt; E.motes.material.uniforms.uT.value = tt; E.ribbons.forEach(m => { m.material.uniforms.uT.value = tt; }); moodStep(dt);
     { const ob = VG.S3.orb, lo = Math.max(0, Math.min(1, (.40 - ob.el) / .28)); ob.lookUp = (ob.lookUp || 0) + (lo * 4.0 - (ob.lookUp || 0)) * Math.min(1, dt * 3); }   // the lower the camera, the higher it looks, so the castle and moon come into frame
     // storm wind: slow gust waves; the rain, mist and cloth all lean with it
     const g = clamp(.5 + .5 * Math.sin(tt * .37) * Math.sin(tt * .13 + 1.1) + (ENV.vn(tt * .3, 2, 7) - .5) * .5, 0, 1), w = WIND(); if (w) { w.gust = g * g * (3 - 2 * g); w.k = .22 + .38 * w.gust; }
@@ -537,8 +615,17 @@
     E.fr = (E.fr || 0) + 1; if (E.fr % 3 === 0) { const wi = E.castle.userData.wi, rows = E.castle.userData.rows, c = _c; rows.forEach((rw, i) => { const k = rw.k * (.85 + .2 * Math.sin(tt * rw.sp + rw.ph)); c.copy(E.castle.userData.base).multiplyScalar(1.2 * k); wi.setColorAt(i, c); }); wi.instanceColor.needsUpdate = true; }
     if (S.hlGroup) S.hlGroup.children.forEach(gg => { const u = gg.userData, f = (.78 + .22 * Math.sin(tt * 8 + u.ph) + (ENV.vn(tt * 9 + u.ph, 1, 4) - .5) * .35) * u.a * 1.2; u.gl.material.opacity = .42 * f * (u.glk || 1); u.bars.forEach(b => b.material.color.copy(u.base).multiplyScalar(.55 + .6 * f)); });
   }
+  /* pulseSkyMood(colorHex, seconds): a coloured ripple rises through the moonlit clouds, tints the ground mist and the fog (and so the distant rings), then fades. The colour is a DISPLAY hex (Light Wizard #ff1493 magenta, Dark Wizard #00ff66 emerald). Costs three uniforms and a handful of colour lerps per frame, only while a pulse is running. */
+  function pulseSkyMood(hex, dur) { if (!E) return false; E.mood = { c: lin(hex), t: 0, dur: Math.max(.3, dur || 1.4) }; return true; }
+  function moodStep(dt) {
+    const u = E.sky.material.uniforms, fog = VG.S3 && VG.S3.scene && VG.S3.scene.fog; if (!E.mood) { if (u.uMood.value) { u.uMood.value = 0; if (fog && E.fogC) fog.color.copy(E.fogC); E.mists.forEach((m, i) => m.material.uniforms.uCol.value.copy(E.mistCols[i])); } return; }
+    const M = E.mood; M.t += dt; const p = M.t / M.dur; if (p >= 1) { E.mood = null; return; }
+    const k = p < .16 ? p / .16 : Math.pow(1 - (p - .16) / .84, 1.6), kk = k;
+    u.uMoodC.value.copy(M.c); u.uMood.value = kk * .55; u.uMoodP.value = Math.min(1, p * 1.25);
+    if (fog && E.fogC) fog.color.copy(E.fogC).lerp(M.c, kk * .22); E.mists.forEach((m, i) => m.material.uniforms.uCol.value.copy(E.mistCols[i]).lerp(M.c, kk * .5));
+  }
   const _c = new T.Color();
-  VG.L5ENV = { enter, leave, update, strike, SECTORS, get group() { return G; }, get ready() { return !!G; },
+  VG.L5ENV = { pulseSkyMood, enter, leave, update, strike, SECTORS, get group() { return G; }, get ready() { return !!G; },
     debug: { strike: i => strike(i == null ? undefined : i), bats: () => { if (E) { E.sweep = { t: 0, dur: 15, a0: Math.atan2(MOON.x, -MOON.z) - 1.1 }; } return !!E; }, manual: v => { if (E) E.manual = !!v; }, hold: v => { if (E) { E.hold = !!v; if (!v) E.sf = 9; } }, state: () => E && { t: E.t, last: E.last, flash: E.flash, next: E.next, sweep: !!E.sweep, tris: G && 0 }, hgt } };
 
   /* ---------------------------------------------------------------- ThemeRuntime container: the level5 arena. The effect pools and the first-capture rehearsal are Amber Canyon's (the White pieces and their kills are its pieces), reused as they are. */
