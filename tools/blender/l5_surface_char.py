@@ -87,9 +87,9 @@ def paint(cid, ctx):
     light = .10 * np.clip(-ny, 0, 1) + .08 * np.clip(nz, 0, 1) - .05 * np.clip(-nz, 0, 1)
     if cid == 'vampire':
         t = .52 + .34 * (fold - .5) * 2 * .55 + .22 * (low - .5) + .10 * (mid - .5) + light + .10 * (wear - .5)
-        red = ramp(t, [(0., '#33080e'), (.40, '#5e0f17'), (.68, '#82161f'), (1., '#a92a34')])
+        red = ramp(t, [(0., '#3a0a11'), (.40, '#6e121b'), (.68, '#99192a'), (1., '#c23a46')])   # deep gothic crimson, mid-tones lifted so the coat separates from the dark board
         red = red * (1 - .16 * np.clip(ridge - .55, 0, 1) * 2.2)[..., None]                                                   # darker creases in the leather
-        plum = ramp(.5 + .5 * (fold - .5) + light, [(0., '#241020'), (1., '#4a1c3c')])
+        plum = ramp(.5 + .6 * (fold - .5) + light * 1.6 + .2 * (low - .5), [(0., '#32122f'), (.5, '#552451'), (1., '#7a3a74')])   # the lining: a rich, muted violet
         dark = ramp(.45 + .45 * (fold - .5) + .3 * (low - .5) + light * 1.3, [(0., '#0d0d10'), (1., '#2b2b31')])
         skin = ramp(.5 + .5 * (mid - .5), [(0., '#8e7f78'), (1., '#b6a59c')])
         neu = dark
@@ -101,8 +101,9 @@ def paint(cid, ctx):
         coat = coat * (1 - .10 * np.clip(ridge - .55, 0, 1) * 2.2)[..., None]
         dark = ramp(.45 + .45 * (fold - .5) + .3 * (low - .5) + light, [(0., '#121318'), (1., '#2d2f36')])
         skin = ramp(.5 + .5 * (mid - .5), [(0., '#9d8b7f'), (1., '#c4b3a5')])
-        cols = [coat, dark, skin, coat]
-        rough_c = [.80 + .10 * (fold - .5) + .05 * (hi - .5), .81 + .06 * (mid - .5), .55 + .06 * (mid - .5), .80 + 0 * mid]
+        trou = ramp(.5 + .5 * (fold - .5) + .3 * (low - .5) + light, [(0., '#1f2230'), (.5, '#2f3445'), (1., '#454b60')])   # charcoal-slate / dark indigo
+        cols = [coat, dark, skin, coat, trou]
+        rough_c = [.80 + .10 * (fold - .5) + .05 * (hi - .5), .81 + .06 * (mid - .5), .55 + .06 * (mid - .5), .80 + 0 * mid, .79 + .07 * (mid - .5)]
     alb = sum(pr[..., k:k + 1] * cols[k] for k in range(len(cols))); rough = sum(pr[..., k] * rough_c[k] for k in range(len(cols)))
     # ---- height: cloth twill weave (warped period), long folds, leather grain, hair strands; the face stays smooth ----
     gx, gy = np.meshgrid(np.arange(n, dtype=np.float32), np.arange(n, dtype=np.float32)); wf = 1.6 / s * (1 + .35 * (vnoise(pos, 5., 11) - .5))
@@ -110,7 +111,7 @@ def paint(cid, ctx):
     grain = norm01(blur(r.standard_normal((n, n)).astype(np.float32), .9 * s), cov)
     folds = (fold - .5) * 2 + .8 * ridge
     pcoat = pr[..., 0] if cid == 'vampire' else pr[..., 0] + pr[..., 3]
-    H = (.35 * weave * jit * (1 - pcoat * (.65 if cid == 'vampire' else 0)) + .55 * grain * pcoat * (cid == 'vampire') + (1.1 if cid == 'vampire' else 1.5) * folds * (1 + .4 * (low - .5)) + .30 * strand * jit)
+    H = ((.35 if cid == 'vampire' else .60) * weave * jit * (1 - pcoat * (.65 if cid == 'vampire' else 0)) + .55 * grain * pcoat * (cid == 'vampire') + (1.1 if cid == 'vampire' else 2.1) * folds * (1 + .4 * (low - .5)) + .30 * strand * jit)
     H = H * (1 - headT) + (1.0 * strand * jit) * hairT * headT          # the head: smooth skin, strands only on the hair
     H = H * np.where(headT > .55, np.where(hairT > .3, 1., .12), 1.)
     return alb, rough, H
@@ -138,6 +139,15 @@ def run(cid, tier):
     if cid != 'vampire': cls[(handT > .5) & (headT < .5) & (cls == 3)] = 0                                      # the King's boots are black; mid-grey on the hands reads as the coat sleeve
     nc = len(cfg['classes']); print('old classes', {cfg['classes'][k]: round(float((cls[cov] == k).mean()) * 100, 1) for k in range(nc)})
     pr = vote(pos, cov, cls, nc, cfg['reliable'], .02 if tier == 'full' else .025, src=headT < .5); print('voted', {cfg['classes'][k]: round(float(pr[cov][:, k].mean()) * 100, 1) for k in range(nc)})
+    if cid == 'vampire':   # the lining: the coat's inward-facing surfaces (inner lapels, collar interior, the inside of the skirt), found from the surface normals against the torso axis
+        band = cov & (zt > .9) & (zt < 1.25) & (headT < .5); xc, yc = pos[band][:, 0].mean(), pos[band][:, 1].mean()
+        rx = pos[..., 0] - xc; ry = pos[..., 1] - yc; rr = np.hypot(rx, ry) + 1e-6; inward = -(nr[..., 0] * rx + nr[..., 1] * ry) / rr
+        lin = smoothstep(.25, .60, inward) * smoothstep(.07, .13, rr) * smoothstep(.30, .45, zt) * (1 - smoothstep(1.35, 1.5, zt)) * (headT < .5)
+        take = np.clip(lin, 0, 1) * pr[..., 0]; pr[..., 1] += take; pr[..., 0] -= take; print('lining share of the body', round(float(pr[cov][:, 1].mean()) * 100, 1), '%')
+    else:                  # the King's trousers: seen through the front opening of the coat, below the waist, near the centre line and behind the coat's front plane (position and height, not colour)
+        xc = pos[cov & (zt > .5) & (zt < 1.0)][:, 0].mean()
+        tr = smoothstep(.20, .15, np.abs(pos[..., 0] - xc)) * smoothstep(-.17, -.12, pos[..., 1]) * smoothstep(.22, .30, zt) * (1 - smoothstep(.82, .95, zt)) * (headT < .5)
+        tr = np.clip(tr, 0, 1)[..., None]; pr = np.concatenate([pr * (1 - tr), tr], -1); print('trouser share of the body', round(float(pr[cov][:, 4].mean()) * 100, 1), '%')
     ctx = dict(pos=pos, nr=nr, cov=cov, pr=pr, head=headT, hair=hairT, flow=fl, n=n)
     alb, rough, H = paint(cid, ctx)
     # the head keeps its colour (face, hair, forehead / chin skin painted earlier); a soft edge to the body repaint
@@ -145,7 +155,7 @@ def run(cid, tier):
     hs = ((old.max(-1) - old.min(-1)) / np.maximum(old.max(-1), 1e-4)); skinish = (hs < .35) & (old.max(-1) > .5) & (hairT < .3)
     rough = np.where(headT > .55, np.where(skinish, .48 + .14 * vnoise(pos, 30., 3), .60 + .16 * vnoise(pos, 18., 4)), rough)
     s = n / 1024.; H[~cov] = 0; H = dilate(H[..., None], cov, 12)[..., 0]; Hs = blur(H, .5 * s)
-    gy, gx = np.gradient(Hs); k = .42 * (1.0 if tier == 'full' else 1.15) * (1.3 if cid == 'white_king' else 1.0)   # the features scale with the atlas size, so the per-pixel slope is multiplied back by s below (the same relief on both tiers)
+    gy, gx = np.gradient(Hs); k = .42 * (1.0 if tier == 'full' else 1.15) * (1.75 if cid == 'white_king' else 1.25)   # the features scale with the atlas size, so the per-pixel slope is multiplied back by s below (the same relief on both tiers)
     nxy = np.stack([-gx * k * s * 1.0, -gy * k * s * 1.0], -1); nrm = np.concatenate([nxy, np.ones((n, n, 1), np.float32)], -1); nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True); nrm_img = nrm * .5 + .5
     print('normal slope p50/p95', float(np.percentile(np.hypot(nxy[..., 0], nxy[..., 1])[cov], 50)), float(np.percentile(np.hypot(nxy[..., 0], nxy[..., 1])[cov], 95)))
     aoO = np.clip(.45 + .55 * np.clip((aoT - .35) / .65, 0, 1), 0, 1); aoO = blur(aoO, 1.0 * s)
