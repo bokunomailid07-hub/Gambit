@@ -23,7 +23,8 @@
      Materials are cloned per rig first (the cached white vertex-colour toon material was shared between characters, so a tint or lift on it leaked into every other one). GLB standard materials for cloth / leather / bands are clamped to roughness .42-.58; skin, masks, emissives and metals are left alone. */
   const LIFT = 1.12, SATIN_ROUGH = .5, SATIN_K = .26, SATIN_SHIN = Math.max(4, 2 / Math.pow(SATIN_ROUGH, 4) - 2);
   function satin(m, cut, top) {
-    if (m.userData.l5s) return; m.userData.l5s = 1; const prev = m.onBeforeCompile, pk = m.customProgramCacheKey.call(m);
+    if (m.userData.l5s || m.userData.l5surf) return; m.userData.l5s = 1;   // (a material with a baked roughness map has its own sheen)
+     const prev = m.onBeforeCompile, pk = m.customProgramCacheKey.call(m);
     m.onBeforeCompile = (sh, rr) => {
       if (prev) prev.call(m, sh, rr); if (sh.fragmentShader.indexOf('#include <output_fragment>') < 0 || sh.vertexShader.indexOf('void main() {') < 0) return;   // not the stock toon shader: leave it alone
       sh.uniforms.uSatCut = { value: cut }; sh.uniforms.uSatTop = { value: top };
@@ -70,7 +71,8 @@
     }
     if (id === 'white_king') rig.J.root.traverse(o => {   // the baked silver-white coat blows out and turns periwinkle under the blue moon: a neutral grey multiplier keeps it silver; the mask stays bone-white (excluded from the tint, slightly emissive so the cool light can't turn it blue); the hat is a touch darker so the brim reads
       if (!o.isMesh || o.userData.ink || !o.material) return; const m = o.material;
-      if (m.map && m.color) m.color.set('#938b82');
+      if (m.map && m.color) m.color.set('#b4aca2');   // was #938b82 for the old near-white coat atlas; the repainted silver coat is a little darker, so the multiplier is lighter (same on-screen value)
+     
       else if (m.name === 'mask_bone') { m.color.set('#f2eee2'); m.emissive.set('#2b2820'); m.emissiveIntensity = 1; }
       else if (m.name === 'mask_teeth') { m.color.set('#ffffff'); m.emissive.set('#26241f'); }
       else if (m.name === 'hat_silver') { m.color.set('#8a8d95'); m.metalness = .55; m.roughness = .42; }

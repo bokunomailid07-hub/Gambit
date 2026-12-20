@@ -1,11 +1,13 @@
-"""Writes the baked Werewolf surface into its GLBs (Three-Layer Surface Audit, pilot).
+"""Writes the baked surface of a Level 5 character into its GLBs (Three-Layer Surface Audit).
 
-    python -I tools/l5_pack_surface.py              # both tiers
-    python -I tools/l5_pack_surface.py mobile
+    python -I tools/l5_pack_surface.py                      # the Werewolf, both tiers
+    python -I tools/l5_pack_surface.py vampire              # one character, both tiers
+    python -I tools/l5_pack_surface.py white_king mobile    # one character, one tier
+    (characters: werewolf, vampire, white_king)
 
-Input   tools/raw_glb/level5_raw/white_queen_werewolf_<tier>_base.glb      the file before any surface pass (never modified)
-        tools/raw_glb/level5_raw/surface/ww_<tier>_{alb,nrm,orm}.png       from tools/blender/l5_surface.py
-Output  play/assets/l5/white_queen_werewolf_<tier>.glb
+Input   tools/raw_glb/level5_raw/<glb>_<tier>_base.glb                     the file before any surface pass (never modified)
+        tools/raw_glb/level5_raw/surface/<pre>_<tier>_{alb,nrm,orm}.png    from tools/blender/l5_surface.py (Werewolf) or l5_surface_char.py
+Output  play/assets/l5/<glb>_<tier>.glb
     baseColorTexture                              <- the repainted colour atlas (JPEG, 2048 px Full / 1024 px Mobile)
     normalTexture                                 <- the normal map            (JPEG, 1024 px Full / 512 px Mobile)
     occlusionTexture + metallicRoughnessTexture   <- one packed ORM image      (R = AO, G = roughness, B = metal; same sizes)
@@ -17,6 +19,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = __file__.replace('\\', '/').rsplit('/tools/', 1)[0]
+CHARS = {'werewolf': ('white_queen_werewolf', 'ww'), 'vampire': ('vampire', 'vp'), 'white_king': ('white_king', 'wk')}
 SIZES = {'full': 1024, 'mobile': 512}          # normal / ORM map size per tier
 Q = {'full': {'alb': 88, 'nrm': 92, 'orm': 90}, 'mobile': {'alb': 80, 'nrm': 84, 'orm': 84}}   # JPEG quality per tier (Mobile is trimmed for download size)
 
@@ -33,13 +36,14 @@ def encode(path, q, size=None, normal=False):
     b = io.BytesIO(); im.save(b, 'JPEG', quality=q, subsampling=0); return b.getvalue()
 
 
-def pack(tier):
-    src = f'{ROOT}/tools/raw_glb/level5_raw/white_queen_werewolf_{tier}_base.glb'; dst = f'{ROOT}/play/assets/l5/white_queen_werewolf_{tier}.glb'
-    S = f'{ROOT}/tools/raw_glb/level5_raw/surface/ww_{tier}'; data = open(src, 'rb').read()
+def pack(cid, tier):
+    glb, pre = CHARS[cid]; src = f'{ROOT}/tools/raw_glb/level5_raw/{glb}_{tier}_base.glb'; dst = f'{ROOT}/play/assets/l5/{glb}_{tier}.glb'
+    S = f'{ROOT}/tools/raw_glb/level5_raw/surface/{pre}_{tier}'; data = open(src, 'rb').read()
     magic, ver, total = struct.unpack('<III', data[:12]); jl, jt = struct.unpack('<II', data[12:20]); j = json.loads(data[20:20 + jl])
     bl, bt = struct.unpack('<II', data[20 + jl:28 + jl]); binc = data[28 + jl:28 + jl + bl]
     blobs = [bytes(binc[v.get('byteOffset', 0):v.get('byteOffset', 0) + v['byteLength']]) for v in j['bufferViews']]
-    mat = next(m for m in j['materials'] if 'baseColorTexture' in m.get('pbrMetallicRoughness', {}))
+    body = next(p for me in j['meshes'] for p in me['primitives'] if '_SKIRT' in p['attributes'])   # the body: the primitive with the sway mask
+    mat = j['materials'][body['material']]
     img0 = j['textures'][mat['pbrMetallicRoughness']['baseColorTexture']['index']]['source']
     blobs[j['images'][img0]['bufferView']] = encode(S + '_alb.png', Q[tier]['alb'])           # the repainted colour atlas takes the old image's place
     sz = SIZES[tier]
@@ -61,8 +65,9 @@ def pack(tier):
     js = json.dumps(j, separators=(',', ':')).encode()
     while len(js) % 4: js += b' '
     out = struct.pack('<III', magic, ver, 12 + 8 + len(js) + 8 + len(out_bin)) + struct.pack('<II', len(js), jt) + js + struct.pack('<II', len(out_bin), bt) + bytes(out_bin)
-    open(dst, 'wb').write(out); print(tier, 'wrote', dst.split('/')[-1], len(data), '->', len(out), 'bytes; maps', sz, 'px')
+    open(dst, 'wb').write(out); print(cid, tier, 'wrote', dst.split('/')[-1], len(data), '->', len(out), 'bytes; maps', sz, 'px')
 
 
 if __name__ == '__main__':
-    for t in (sys.argv[1:] or ['full', 'mobile']): pack(t)
+    a = sys.argv[1:]; cid = a[0] if a and a[0] in CHARS else 'werewolf'; tiers = [t for t in a if t in SIZES] or ['full', 'mobile']
+    for t in tiers: pack(cid, t)

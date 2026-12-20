@@ -348,6 +348,7 @@
     const t = new T.MeshToonMaterial(P);
     t.onBeforeCompile = s => { Object.assign(s.uniforms, U); s.vertexShader = 'attribute float _skirt; attribute float _hair; uniform float uT; uniform vec3 uSwing; uniform vec2 uK;\n' + s.vertexShader.replace('#include <begin_vertex>', SWAY_F);
       if (ex && ex.orm) { s.uniforms.uOrm = { value: ex.orm }; s.fragmentShader = 'uniform sampler2D uOrm;\n' + s.fragmentShader.replace('#include <output_fragment>', SURF_F + '#include <output_fragment>'); } };
+    if (ex && ex.orm) t.userData.l5surf = 1;   // the roughness map drives the sheen (SURF_F): the generic apparel satin lobe (l5_theme.js satin()) stays off this material
     t.customProgramCacheKey = () => (map ? 'l5swaymap' : 'l5sway') + (ex ? '|surf' + (ex.nrm ? 'n' : '') + (ex.orm ? 'o' : '') : ''); return t;
   }
   /* the White King's chain lightning: the file's `lightning_strips` ribbon (UV u along the strip, v across) drawn additively with a bright head that runs along it, a hash-driven crackle that re-rolls 20 times a second and a soft edge.
@@ -372,8 +373,8 @@
     m.customProgramCacheKey = () => 'l5inkskin' + w;
     const k = new T.SkinnedMesh(mesh.geometry, m); k.bind(mesh.skeleton, mesh.bindMatrix); k.userData.ink = 1; k.frustumCulled = false; return k;
   }
-  /* the GLB URLs carry a version, so a browser (or the service worker) that cached an older file fetches the new one: bump GLB_V whenever a .glb in play/assets/l5 changes (v2: the Werewolf's surface maps and repainted colour atlas) */
-  const GLB_V = 3, glbUrl = (base, id, tier) => base + id + '_' + tier + '.glb?v=' + GLB_V;
+  /* the GLB URLs carry a version, so a browser (or the service worker) that cached an older file fetches the new one: bump GLB_V whenever a .glb in play/assets/l5 changes (v2: the Werewolf's surface maps, v3: its repainted colour atlas, v4: the Vampire's and the King's surface maps and repainted colour atlases) */
+  const GLB_V = 4, glbUrl = (base, id, tier) => base + id + '_' + tier + '.glb?v=' + GLB_V;
   const glbCache = {}, _gm = new T.Matrix4(), _gq = new T.Quaternion(), _gv = new T.Vector3();
   function attachGLB(rig, gltf, tier) {
     const J = rig.J, root = gltf.scene, byName = {}, bones = {}; root.traverse(o => { byName[o.name] = o; if (o.isBone) bones[o.name] = o; });
