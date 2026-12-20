@@ -1,8 +1,11 @@
 /* Void Gambit - Level 5 wizard kill FX (VG.L5FX). Needs THREE only. Everything is in WORLD coordinates under `parent` (the scene root) and POOLED: nothing is allocated per frame.
    - makeFx(parent, low) -> fx:
-       fx.beam.set(id, from, to, reach, alpha, t)   the wand bolt: a soft glow ribbon, a white-hot core ribbon and two thin crackling arcs (jagged, re-rolled 24x a second). id = 'wizard_light' | 'wizard_dark' picks the colours.
-           Light: incandescent magenta #ff1493 -> violet #da70d6, white-hot core. Dark: toxic jade #107c10 -> emerald #00ff66, yellow-green core.
+       fx.charge(pos, id, k, t) / fx.chargeOff()    the wand-tip charge during the wind-up: a compact flare (a few cm, growing with k = 0..1) with three short crackling arcs and spitting sparks.
+       fx.beam.set(id, from, to, tail, head, alpha, t)   the spell: a short whip-like BOLT (not a full-length beam): a glow ribbon, a white-hot core, a long crackle arc, three forked branches that re-roll 24x a second, and sparks / embers shed along it.
+           `tail` / `head` are fractions of from -> to; the head runs ahead and the tail follows, so the bolt travels and then collapses into the target. id picks the colours.
+           Light: incandescent magenta #ff1493 -> violet #da70d6, white-hot core. Dark: toxic jade #107c10 -> emerald #00ff66, yellow-green core, plus two dark helical tendrils (normal blending) winding round it.
        fx.beam.off()
+       fx.cling(obj3d, team, n, lift)              blood beads that ride on an object (the winner's robe hem) for ~3 s
        fx.flash(pos, hex, size)                      one additive sprite flare
        fx.burst(pos, id, n)                          sparks of the victor's colour
        fx.blood(pos, dir, victimTeam, n, speed)      a directional spray of drops + glitter, coloured by the VICTIM's side:
@@ -45,12 +48,15 @@
     for (let i = 0; i <= r.SEG; i++) { const u = i / r.SEG; _c.copy(ca).lerp(cb, u); const k = Math.min(1, u * 8) * (1 - .15 * u); for (let j = 0; j < 4; j++) { const o = (i * 4 + j) * 3; r.col[o] = _c.r * k; r.col[o + 1] = _c.g * k; r.col[o + 2] = _c.b * k; } }
     r.geo.attributes.color.needsUpdate = true;
   }
-  function layout(r, from, to, reach, step, seed, scaleW) {
+  const _p1 = new T.Vector3(), _p2 = new T.Vector3();
+  /* lays a ribbon along from -> to between the fractions tail..head: random jitter (re-rolled per `step`), a travelling whip wobble, an optional helix; thin at the tail, full at the head */
+  function layout(r, from, to, tail, head, step, seed, scaleW, helix, t, wob) {
     _a.copy(to).sub(from); const len = _a.length() || 1; _a.divideScalar(len); _w1.crossVectors(_a, _up); if (_w1.lengthSq() < 1e-4) _w1.set(1, 0, 0); _w1.normalize(); _w2.crossVectors(_a, _w1).normalize();
     for (let i = 0; i <= r.SEG; i++) {
-      const u = i / r.SEG, env = Math.pow(Math.sin(PI * u), .7) * r.amp * Math.min(1, len * .35), j1 = hash(i, step, seed) * env, j2 = hash(i, step, seed + 5) * env;
-      const w = r.hw * scaleW * (i === r.SEG ? .25 : 1 - .45 * u * u) * (i === 0 ? .6 : 1);
-      _b.copy(from).addScaledVector(_a, len * u * reach).addScaledVector(_w1, j1).addScaledVector(_w2, j2);
+      const s = i / r.SEG, u = tail + (head - tail) * s, env = Math.pow(Math.sin(PI * s), .7) * r.amp * Math.min(1, len * .35), j1 = hash(i, step, seed) * env, j2 = hash(i, step, seed + 5) * env, wv = Math.sin(s * 9 - t * 38 + seed) * (wob || 0) * Math.sin(PI * s);
+      const w = r.hw * scaleW * (.18 + .82 * Math.pow(s, .8)) * (i === r.SEG ? .7 : 1);
+      _b.copy(from).addScaledVector(_a, len * u).addScaledVector(_w1, j1 + wv).addScaledVector(_w2, j2);
+      if (helix) { const ph = s * 13 - t * 16 + seed; _b.addScaledVector(_w1, Math.cos(ph) * helix * Math.sin(PI * s)).addScaledVector(_w2, Math.sin(ph) * helix * Math.sin(PI * s)); }
       const o = i * 12, P = r.pos;
       P[o] = _b.x + _w1.x * w; P[o + 1] = _b.y + _w1.y * w; P[o + 2] = _b.z + _w1.z * w;
       P[o + 3] = _b.x - _w1.x * w; P[o + 4] = _b.y - _w1.y * w; P[o + 5] = _b.z - _w1.z * w;
@@ -62,16 +68,42 @@
 
   function makeFx(parent, low) {
     const NS = low ? 80 : 180, ND = low ? 56 : 110, NC = low ? 12 : 22, tex = glowTex(), fx = { hold: false, t: 0, _dead: false, _pump: false };
-    /* ---- the bolt ---- */
-    const glow = ribbon(parent, 18, .14, .06, .75, 6), core = ribbon(parent, 18, .045, .02, 1, 7), arc1 = ribbon(parent, 14, .022, .26, .95, 7), arc2 = ribbon(parent, 14, .022, .26, .95, 7), rib = [glow, core, arc1, arc2];
-    const beam = fx.beam = { on: false, id: '', _step: -1 };
-    beam.set = (id, from, to, reach, alpha, t) => {
-      const P = PAL[id]; if (!P) return; if (beam.id !== id) { beam.id = id; paint(glow, new T.Color(P.outer), new T.Color(P.mid)); paint(core, new T.Color(P.core), new T.Color('#ffffff')); paint(arc1, new T.Color(P.mid), new T.Color(P.core)); paint(arc2, new T.Color(P.outer), new T.Color(P.mid)); }
-      const step = Math.floor(t * 24); beam.on = alpha > .01; rib.forEach(r => { r.mesh.visible = beam.on; r.mat.opacity = r.opacity * alpha; });
-      if (!beam.on) return; const pulse = 1 + .18 * Math.sin(t * 60);
-      layout(glow, from, to, reach, step, 1, pulse); layout(core, from, to, reach, step, 2, pulse); layout(arc1, from, to, reach, step, 3, 1); layout(arc2, from, to, reach, step, 9, 1);
+    /* ---- the spell: a whip-like bolt (glow + white-hot core + crackle arc + forks + sparks), dark tendrils for the Dark Wizard ---- */
+    const glow = ribbon(parent, 16, .085, .05, .8, 6), core = ribbon(parent, 16, .03, .015, 1, 7), crack = ribbon(parent, 14, .016, .2, .95, 7), forks = [0, 1, 2].map(() => ribbon(parent, 8, .013, .09, .95, 7)),
+      tend = [0, 1].map(() => ribbon(parent, 16, .03, .03, .85, 6)), chgR = [0, 1, 2].map(() => ribbon(parent, 6, .011, .05, .95, 8));
+    tend.forEach(r => { r.mat.blending = T.NormalBlending; r.mat.needsUpdate = true; });
+    const boltR = [glow, core, crack].concat(forks), rib = boltR.concat(tend, chgR);
+    const beam = fx.beam = { on: false, id: '', _tl: 0, _acc: 0 };
+    beam.set = (id, from, to, tail, head, alpha, t) => {
+      const P = PAL[id]; if (!P) return; const dark = id === 'wizard_dark';
+      if (beam.id !== id) { beam.id = id; paint(glow, new T.Color(P.outer), new T.Color(P.mid)); paint(core, new T.Color(P.mid), new T.Color('#ffffff')); paint(crack, new T.Color(P.mid), new T.Color(P.core)); forks.forEach(r => paint(r, new T.Color(P.mid), new T.Color(P.core))); tend.forEach(r => paint(r, new T.Color('#010a05'), new T.Color('#0a3a1c'))); }
+      const dt = Math.min(.1, Math.max(0, t - beam._tl)); beam._tl = t; beam.on = alpha > .01 && head - tail > .004;
+      boltR.forEach(r => { r.mesh.visible = beam.on; r.mat.opacity = r.opacity * alpha; }); tend.forEach(r => { r.mesh.visible = beam.on && dark; r.mat.opacity = r.opacity * alpha; });
+      if (!beam.on) return; const step = Math.floor(t * 24), pulse = 1 + .22 * Math.sin(t * 70), len = _p1.copy(to).sub(from).length() || 1;
+      layout(glow, from, to, tail, head, step, 1, pulse, 0, t, .05); layout(core, from, to, tail, head, step, 2, pulse, 0, t, .03); layout(crack, from, to, tail, head, step, 3, 1, 0, t, 0);
+      if (dark) { layout(tend[0], from, to, tail, head, step, 5, 1, .16, t, 0); layout(tend[1], from, to, tail, head, step, 6 + 3.1, 1, .13, t, 0); }
+      for (let k = 0; k < forks.length; k++) {   // forked lightning: each branch leaves the bolt at a random point and flies off sideways and ahead, then re-rolls
+        const r = forks[k], v = hash(k + 3, step, 7), vis = hash(k, step, 4) > -.25 && head - tail > .03; r.mesh.visible = vis; if (!vis) continue;
+        const u = tail + (head - tail) * (.2 + .75 * (.5 + .5 * hash(k, step, 1))); _p1.copy(from).addScaledVector(_p2.copy(to).sub(from), u);
+        _a.copy(to).sub(from).normalize(); _w1.crossVectors(_a, _up).normalize(); _w2.crossVectors(_a, _w1).normalize();
+        _p2.copy(_p1).addScaledVector(_a, .25 + .35 * Math.abs(v)).addScaledVector(_w1, hash(k, step, 2) * .85).addScaledVector(_w2, hash(k, step, 3) * .85);
+        layout(r, _p1, _p2, 0, 1, step, 11 + k, 1, 0, t, 0);
+      }
+      beam._acc += dt * (low ? 70 : 130); const n = Math.min(10, Math.floor(beam._acc)); if (n > 0) {   // sparks and embers shed along the bolt, drifting back and down
+        beam._acc -= n; _a.copy(to).sub(from).normalize(); for (let q = 0; q < n; q++) { const u = tail + (head - tail) * rnd(); _p1.copy(from).addScaledVector(_p2.copy(to).sub(from), u); _b.set(rnd() - .5, rnd() - .3, rnd() - .5).addScaledVector(_a, -.7).normalize(); spark(_p1, _b, 1.6, .4, .5, P.spark[q % P.spark.length], .5, 0, false); } }
     };
     beam.off = () => { beam.on = false; rib.forEach(r => { r.mesh.visible = false; }); };
+    /* the tip charge (wind-up): a compact flare and a few short crackling arcs at the wand tip, growing with k */
+    const chg = { s: new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })), _tl: 0, _acc: 0 }; chg.s.visible = false; chg.s.renderOrder = 9; chg.s.userData.noMerge = true; parent.add(chg.s);
+    fx.charge = (pos, id, k, t) => {
+      const P = PAL[id]; if (!P) return; const dt = Math.min(.1, Math.max(0, t - chg._tl)); chg._tl = t; k = Math.max(0, Math.min(1, k));
+      chg.s.visible = k > .02; chg.s.position.copy(pos); chg.s.material.color.set(P.mid); chg.s.material.opacity = .9; chg.s.scale.setScalar((.09 + .2 * k) * (.75 + .25 * Math.sin(t * 58) + .15 * hash(1, Math.floor(t * 30), 2)));
+      const step = Math.floor(t * 30);
+      for (let j = 0; j < 3; j++) { const r = chgR[j], vis = k > .12 && hash(j, step, 6) > -.35; r.mesh.visible = vis; if (!vis) continue; if (r._c !== id) { r._c = id; paint(r, new T.Color(P.mid), new T.Color(P.core)); }
+        _b.set(hash(j, step, 8), hash(j, step, 9) * .8, hash(j, step, 10)).normalize().multiplyScalar(.1 + .16 * k * (.6 + .4 * Math.abs(hash(j, step, 11)))); _p2.copy(pos).add(_b); r.mat.opacity = r.opacity; layout(r, pos, _p2, 0, 1, step, 31 + j, 1, 0, t, 0); }
+      chg._acc += dt * (24 + 70 * k); const n = Math.min(6, Math.floor(chg._acc)); if (n > 0) { chg._acc -= n; for (let q = 0; q < n; q++) { _b.set(rnd() - .5, rnd() - .2, rnd() - .5).normalize(); spark(pos, _b, 1.3 + k, .3, .32, P.spark[q % P.spark.length], .4, 0, false); } }
+    };
+    fx.chargeOff = () => { chg.s.visible = false; chgR.forEach(r => { r.mesh.visible = false; }); };
     /* ---- sparks + glitter: one Points, additive; glitter that lands stays and twinkles ---- */
     const sg = new T.BufferGeometry(), SP = new Float32Array(NS * 3), SV = new Float32Array(NS * 3), SC = new Float32Array(NS * 3), SB = new Float32Array(NS * 3), sAge = new Float32Array(NS).fill(9), sLife = new Float32Array(NS), sG = new Float32Array(NS), sRest = new Uint8Array(NS), sPh = new Float32Array(NS), sHold = new Float32Array(NS), sLive = new Uint8Array(NS);
     for (let i = 0; i < NS; i++) SP[i * 3 + 1] = -50;
@@ -89,7 +121,7 @@
     const f = { s: new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })), t: 9, on: false, size: 1.6 }; f.s.visible = false; f.s.renderOrder = 9; f.s.userData.noMerge = true; parent.add(f.s);
     /* ---- blood drops (instanced, gravity) and the wet decals they leave ---- */
     const dgeo = new T.SphereGeometry(.024, 8, 6), dmat = new T.MeshBasicMaterial({ fog: false }), drops = new T.InstancedMesh(dgeo, dmat, ND); drops.frustumCulled = false; drops.userData.noMerge = true; parent.add(drops);
-    const DP = new Float32Array(ND * 3), DV = new Float32Array(ND * 3), dAge = new Float32Array(ND).fill(9), dLife = new Float32Array(ND), dSz = new Float32Array(ND), dRest = new Uint8Array(ND), dTeam = new Uint8Array(ND); let dNext = 0, dFlush = false;
+    const dFol = new Uint8Array(ND), dOff = new Float32Array(ND * 3), DP = new Float32Array(ND * 3), DV = new Float32Array(ND * 3), dAge = new Float32Array(ND).fill(9), dLife = new Float32Array(ND), dSz = new Float32Array(ND), dRest = new Uint8Array(ND), dTeam = new Uint8Array(ND); let dNext = 0, dFlush = false;
     drops.setColorAt(0, _c.set('#000000')); _o.position.set(0, -50, 0); _o.scale.setScalar(0); _o.updateMatrix(); for (let i = 0; i < ND; i++) drops.setMatrixAt(i, _o.matrix); drops.instanceMatrix.needsUpdate = true;
     const cgeo = new T.CircleGeometry(1, 20), decals = []; let cNext = 0;
     for (let i = 0; i < NC; i++) { const m = new T.Mesh(cgeo, new T.MeshStandardMaterial({ color: '#0099cc', emissive: '#00aadd', emissiveIntensity: .3, roughness: .06, metalness: .2, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.rotation.x = -PI / 2; m.visible = false; m.userData.noMerge = true; parent.add(m); decals.push({ m, on: false, t: 0, r1: .1, hold: 2.2 }); }
@@ -104,12 +136,19 @@
         const i = dNext, jj = i * 3, s = speed * (.45 + rnd() * .75);
         dNext = (dNext + 1) % ND; DP[jj] = pos.x; DP[jj + 1] = pos.y; DP[jj + 2] = pos.z;
         DV[jj] = (dir.x + (rnd() - .5) * .9) * s; DV[jj + 1] = (dir.y + .35 + (rnd() - .3) * .9) * s; DV[jj + 2] = (dir.z + (rnd() - .5) * .9) * s;
-        dAge[i] = 0; dLife[i] = 1.4; dSz[i] = .6 + rnd() * 1.1; dRest[i] = 0; dTeam[i] = ti; _c.set(B.drops[k % B.drops.length]); drops.setColorAt(i, _c);
+        dAge[i] = 0; dLife[i] = 1.4; dSz[i] = .6 + rnd() * 1.1; dRest[i] = 0; dFol[i] = 0; dTeam[i] = ti; _c.set(B.drops[k % B.drops.length]); drops.setColorAt(i, _c);
       }
       if (drops.instanceColor) drops.instanceColor.needsUpdate = true;
       for (let k = 0; k < Math.round(nn * 1.1); k++) {   // glitter: flies, lands, stays and twinkles 2-3 s
         _a.set(dir.x + (rnd() - .5) * 1.1, dir.y + .3 + rnd() * .7, dir.z + (rnd() - .5) * 1.1); spark(pos, _a.normalize(), speed * .9, .3, 1.1, B.glit[k % B.glit.length], 1, 2 + rnd() * 1.2, true);
       }
+    };
+    /* blood beads that cling to an object (the winner's robe hem) and ride along with it for ~3 s */
+    fx.cling = (obj, team, n, lift) => {
+      const B = BLOOD[team] || BLOOD.white, ti = team === 'black' ? 1 : 0; fx._fol = obj; const nn = Math.round(n * (low ? .6 : 1));
+      for (let k = 0; k < nn; k++) { const i = dNext, jj = i * 3, a = rnd() * 6.283, rad = .2 + rnd() * .28; dNext = (dNext + 1) % ND;
+        dOff[jj] = Math.cos(a) * rad; dOff[jj + 1] = (lift || 0) + .08 + rnd() * rnd() * .8; dOff[jj + 2] = Math.sin(a) * rad; dFol[i] = 1; dAge[i] = 0; dLife[i] = 2.6 + rnd() * .8; dSz[i] = .5 + rnd() * .8; dRest[i] = 0; dTeam[i] = ti; _c.set(B.drops[k % B.drops.length]); drops.setColorAt(i, _c); }
+      if (drops.instanceColor) drops.instanceColor.needsUpdate = true;
     };
     /* ---- the update (all pooled, no allocation) ---- */
     let any = 0;
@@ -130,6 +169,7 @@
       let dOn = false;
       for (let i = 0; i < ND; i++) {
         if (dAge[i] >= dLife[i]) continue; dOn = true; any++; dAge[i] += dt; const j = i * 3;
+        if (dFol[i]) { const fo = fx._fol; if (fo) { fo.updateWorldMatrix(true, false); _a.set(dOff[j], dOff[j + 1], dOff[j + 2]).applyMatrix4(fo.matrixWorld); _o.position.copy(_a); } const fk = Math.min(1, (dLife[i] - dAge[i]) / .6) * Math.min(1, dAge[i] / .12), kk = dSz[i] * 1.5 * fk; _o.quaternion.identity(); _o.scale.set(kk, kk * .8, kk); _o.updateMatrix(); drops.setMatrixAt(i, _o.matrix); continue; }
         if (!dRest[i]) {
           DV[j + 1] -= 9.8 * dt; DP[j] += DV[j] * dt; DP[j + 1] += DV[j + 1] * dt; DP[j + 2] += DV[j + 2] * dt;
           if (DP[j + 1] <= .02) { DP[j + 1] = .02; dRest[i] = 1; dAge[i] = Math.max(dAge[i], dLife[i] - .5); if (rnd() < .55) { const B = BLOOD[dTeam[i] ? 'black' : 'white']; decal(DP[j], DP[j + 2], .05 + dSz[i] * .05, B.base, B.drops[0], 2.0 + rnd() * .6); } }
@@ -153,7 +193,7 @@
     fx.dispose = () => {
       if (fx._dead) return; fx._dead = true;
       rib.forEach(r => { parent.remove(r.mesh); r.geo.dispose(); r.mat.dispose(); }); parent.remove(pts); sg.dispose(); smat.dispose(); parent.remove(drops); drops.dispose(); dgeo.dispose(); dmat.dispose();
-      decals.forEach(d => { parent.remove(d.m); d.m.material.dispose(); }); cgeo.dispose(); parent.remove(f.s); f.s.material.dispose(); tex.dispose();
+      decals.forEach(d => { parent.remove(d.m); d.m.material.dispose(); }); cgeo.dispose(); parent.remove(f.s); f.s.material.dispose(); parent.remove(chg.s); chg.s.material.dispose(); tex.dispose();
     };
     return fx;
   }

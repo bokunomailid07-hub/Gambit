@@ -17,6 +17,37 @@
     root.traverse(o => { if (!o.isMesh || o.userData.ink || !o.material) return;
       (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (/^im_/.test(m.name || '')) return; if ('metalness' in m) m.metalness = 0; if ('roughness' in m) m.roughness = Math.max(.68, Math.min(.92, isDarkWizard ? Math.max(m.roughness || 0, .86) : (m.roughness || .8))); }); });
   }
+  /* ---------- apparel finish: a little brighter and a subtle satin sheen on cloth / leather / trim, masks and faces stay matte ----------
+     The bodies are MeshToonMaterial (cell-shaded ramp), which has no roughness, so the satin is a Blinn specular lobe added to the toon shader after its lighting (every directional light; roughness .5 -> shininess ~30, strength .26, tinted toward the cloth colour so it reads as sheen, not plastic).
+     It is faded out above `cut` (a fraction of the mesh height): the head, hood, mask, helmet and face get NO sheen, and the eye slits are separate emissive meshes that are never touched.
+     Materials are cloned per rig first (the cached white vertex-colour toon material was shared between characters, so a tint or lift on it leaked into every other one). GLB standard materials for cloth / leather / bands are clamped to roughness .42-.58; skin, masks, emissives and metals are left alone. */
+  const LIFT = 1.12, SATIN_ROUGH = .5, SATIN_K = .26, SATIN_SHIN = Math.max(4, 2 / Math.pow(SATIN_ROUGH, 4) - 2);
+  function satin(m, cut, top) {
+    if (m.userData.l5s) return; m.userData.l5s = 1; const prev = m.onBeforeCompile, pk = m.customProgramCacheKey.call(m);
+    m.onBeforeCompile = (sh, rr) => {
+      if (prev) prev.call(m, sh, rr); if (sh.fragmentShader.indexOf('#include <output_fragment>') < 0 || sh.vertexShader.indexOf('void main() {') < 0) return;   // not the stock toon shader: leave it alone
+      sh.uniforms.uSatCut = { value: cut }; sh.uniforms.uSatTop = { value: top };
+      sh.vertexShader = 'varying float vSatH;\n' + sh.vertexShader.replace('void main() {', 'void main() {\n vSatH = position.y;');
+      sh.fragmentShader = 'varying float vSatH; uniform float uSatCut; uniform float uSatTop;\n' + sh.fragmentShader.replace('#include <output_fragment>',
+        '#if NUM_DIR_LIGHTS > 0\n { float hh = vSatH / max(uSatTop, .001); float on = uSatCut > .001 ? 1. - smoothstep(uSatCut - .05, uSatCut + .02, hh) : 1.; vec3 vv = normalize(vViewPosition), sp = vec3(0.);\n' +
+        '  for (int i = 0; i < NUM_DIR_LIGHTS; i++) { vec3 L = directionalLights[i].direction; vec3 H = normalize(L + vv); sp += directionalLights[i].color * pow(max(dot(normal, H), 0.), ' + SATIN_SHIN.toFixed(1) + ') * max(dot(normal, L), 0.); }\n' +
+        '  outgoingLight += sp * mix(vec3(1.), diffuseColor.rgb, .45) * ' + SATIN_K.toFixed(2) + ' * on; }\n#endif\n#include <output_fragment>');
+    };
+    m.customProgramCacheKey = () => pk + '|satin';
+  }
+  function finishApparel(rig, id) {
+    const cut = (id === 'devil' || id === 'angel' || id === 'wizard_light' || id === 'wizard_dark') ? .82 : .86;   // no-face pieces: the helmet / hood / mask sits in the body mesh, so everything above this height stays matte
+    rig.J.root.traverse(o => {
+      if (!o.isMesh || o.userData.ink || /^ink/.test(o.name) || !o.material || Array.isArray(o.material)) return; let m = o.material, nm = m.name || '';
+      if (/^im_|eye|mask|lens|lightning|ember|flame|halo/i.test(nm + ' ' + o.name)) return;   // emissives, eyes, masks and glass are never touched
+      if (m.isMeshToonMaterial) {
+        if (!(m.map || m.vertexColors)) return; if (!Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile')) { m = m.clone(); o.material = m; }
+        m.color.multiplyScalar(id === 'angel' ? 1 : LIFT); if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); satin(m, cut, o.geometry.boundingBox.max.y);
+      } else if (m.isMeshStandardMaterial && /strap|leather|velvet|band|ribbon|wrap|cloth|robe|cloak/i.test(nm) && !/^wz_/.test(nm) && m.metalness < .3 && !(m.emissive && m.emissive.getHex())) {
+        if (!m.userData.l5r) { m.userData.l5r = 1; m.roughness = Math.max(.42, Math.min(.58, m.roughness)); m.metalness = Math.min(m.metalness, .05); m.color.multiplyScalar(1.08); }
+      }
+    });
+  }
   const MOD = { guitarist: G, violinist: I, vampire: V5, white_pawn: VG.L5P, white_king: VG.L5K, devil: VG.L5DV, angel: VG.L5AN, wizard_light: VG.L5WZ.wizard_light, wizard_dark: VG.L5WZ.wizard_dark };
   const tier = () => ((VG.ThemeRuntime && VG.ThemeRuntime.profile && VG.ThemeRuntime.profile.mobile) || (window.matchMedia && matchMedia('(pointer:coarse)').matches) ? 'mobile' : 'full');
   const phase = () => VG.SEQ._phase, face = (a, b) => VG.SEQ._face(a, b);
@@ -44,6 +75,7 @@
       else if (m.name === 'mask_teeth') { m.color.set('#ffffff'); m.emissive.set('#26241f'); }
       else if (m.name === 'hat_silver') { m.color.set('#8a8d95'); m.metalness = .55; m.roughness = .42; }
     });
+    finishApparel(rig, id);
     const k = W0.hSq / 1.2 * 1; rig.J.root.scale.setScalar(rig.scale = id === 'vampire' ? 1.0 : 1.0);   // 1 rig unit = 1 board unit (see FIT below)
     const mod = MOD[id], fx = id === 'guitarist' ? G.makeFx(holder, low ? 'low' : 'full') : id === 'violinist' ? I.makeFx(holder, low ? 'low' : 'full') : (id === 'white_pawn' || id === 'white_king' || id === 'angel' || id === 'wizard_light' || id === 'wizard_dark') ? null : id === 'devil' ? mod.makeFx(holder, low) : V5.makeFx(holder);
     const vfx = XR.makeFx(holder, low), g = new T.Group(); g.add(rig.J.root, holder);
@@ -249,7 +281,7 @@
     const p0 = A.pos.clone(), hit = new T.Vector3(V.pos.x, vh * .52, V.pos.z), from = new T.Vector3(), dir = V.pos.clone().sub(A.pos).setY(0).normalize(), P = VG.L5FX.PAL[id];
     const tip = rg.glb && rg.glb.byName && rg.glb.byName.wand_tip, sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, c01 = u => Math.max(0, Math.min(1, u));
     const T_WIND = .35, T_FIRE = .65, T_POP = .73, T_ADV = 1.15, T_END = 1.65;
-    let tPrev = 0, charged = false, hitDone = false, popped = false, beamOff = false, sprayAcc = 0, sparkAcc = 0;
+    let tPrev = 0, charged = false, hitDone = false, popped = false, beamOff = false, sprayAcc = 0;
     try {
       await stageTimeline(T_END, t => {
         const dt = Math.max(0, t - tPrev); tPrev = t;
@@ -258,21 +290,22 @@
         if (tip) tip.getWorldPosition(from); else from.set(A.pos.x, 1.35, A.pos.z).addScaledVector(dir, .5);
         // glide onto the victim's square
         if (t >= T_ADV) { const g = ease.io(c01((t - T_ADV) / (T_END - T_ADV))); A.pos.x = lerp(p0.x, B.x, g); A.pos.z = lerp(p0.z, B.z, g); }
-        // 2. the bolt (0.35 -> 0.65 s travels, fades by 0.83 s)
-        if (t >= T_WIND - .03 && !charged) { charged = true; fx.flash(from, P.mid, .9); fx.burst(from, id, 10); }
-        if (t >= T_WIND && t < T_FIRE + .18) { const reach = sm((t - T_WIND) / (T_FIRE - T_WIND)), alpha = t < T_FIRE ? 1 : 1 - sm((t - T_FIRE) / .18); fx.beam.set(id, from, hit, reach, alpha, t); sparkAcc += dt * 70; const n = Math.floor(sparkAcc); if (n > 0) { sparkAcc -= n; fx.burst(from, id, n); } }
-        else if (t >= T_FIRE + .18 && !beamOff) { beamOff = true; fx.beam.off(); }
+        // 2a. the tip charge (0.08 -> 0.35 s): a compact crackling flare at the wand tip, growing through the wrist-flick / slash wind-up
+        if (t < T_WIND) { if (t > .08) fx.charge(from, id, sm((t - .08) / (T_WIND - .08)), t); }
+        else if (!charged) { charged = true; fx.chargeOff(); fx.flash(from, P.core, .3); fx.burst(from, id, 8); }
+        // 2b. the spell (0.35 s -> hits at 0.65 s): a short whip-like bolt whose head accelerates to the target (head ~ p^1.5) while the tail follows, so it travels and then collapses into the target (gone by ~0.75 s)
+        if (t >= T_WIND && !beamOff) { const p = Math.pow((t - T_WIND) / (T_FIRE - T_WIND), 1.5), len = from.distanceTo(hit) || 1, head = Math.min(1, p), tail = Math.max(0, Math.min(1, p - 2.4 / len)); if (tail >= .999) { beamOff = true; fx.beam.off(); } else fx.beam.set(id, from, hit, tail, head, 1, t); }
         // 3. impact (0.65 s): hit-stop, flare, shake, then the balloon (1.0 -> 1.32 over 80 ms) and the pop
         if (t >= T_FIRE && !hitDone) { hitDone = true; if (VG.L5ENV && VG.L5ENV.pulseSkyMood) VG.L5ENV.pulseSkyMood(dark ? '#00ff66' : '#ff1493', 1.6); hs(60); shake(.5); lens(A, V, .7, .4, .6); fx.flash(hit, dark ? '#b8ff7a' : '#ff9cf0', 1.0); fx.burst(hit, id, 24); }
         if (t >= T_FIRE && t < T_POP) { const s = 1 + .32 * sm((t - T_FIRE) / (T_POP - T_FIRE)); V.group.scale.set(s, 1 + (s - 1) * .8, s); }
         if (t >= T_POP && !popped) {
           popped = true; V.group.visible = false; V.dead = true; V.group.scale.setScalar(1);   // gone: hidden whole, nothing left floating
-          fx.flash(hit, dark ? '#e8ffd0' : '#fff0ff', 1.2); fx.burst(hit, id, 30); fx.pool(V.pos.x, V.pos.z, .55, vteam); fx.blood(hit, dir, vteam, 52, 4.6);
+          fx.flash(hit, dark ? '#e8ffd0' : '#fff0ff', 1.2); fx.burst(hit, id, 30); fx.pool(V.pos.x, V.pos.z, .55, vteam); fx.blood(hit, dir, vteam, 52, 4.6); fx.cling(A.group, vteam, 12, dark ? .3 : 0);   // some of it lands on the winner's hem
         }
         if (t >= T_POP && t < 1.05) { sprayAcc += dt * 110; const n = Math.floor(sprayAcc); if (n > 0) { sprayAcc -= n; fx.blood(hit, dir, vteam, n, 3.6); } }
       });
     } finally {
-      fx.beam.off(); fx.hold = false; if (!popped) { V.group.visible = false; V.dead = true; } V.group.scale.setScalar(1);   // the particles and decals finish on their own (fx.pump), then free themselves
+      fx.beam.off(); fx.chargeOff(); fx.hold = false; if (!popped) { V.group.visible = false; V.dead = true; } V.group.scale.setScalar(1);   // the particles and decals finish on their own (fx.pump), then free themselves
       A.pos.x = B.x; A.pos.z = B.z; L.busy = false; try { mod.idle(rg, L.t); } catch (e) {}
     }
   }
