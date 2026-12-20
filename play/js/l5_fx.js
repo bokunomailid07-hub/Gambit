@@ -66,22 +66,38 @@
     r.geo.attributes.position.needsUpdate = true;
   }
 
-  function makeFx(parent, low) {
+  /* three procedural splat shapes (grey + alpha, tinted by the decal's colour): a lobed edge, a few satellite droplets and a brighter wet rim */
+  let SPLAT = null;
+  function splatTextures() {
+    if (SPLAT) return SPLAT; SPLAT = []; let sd = 7;
+    const rr = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+    for (let v = 0; v < 3; v++) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d'), C = 64, R = 33, K = 5 + v * 2, p1 = rr() * 6.28, p2 = rr() * 6.28, p3 = rr() * 6.28, NP = 56, pts = [];
+      for (let i = 0; i < NP; i++) { const a = i / NP * 6.2832, r = R * (1 + .26 * Math.sin(K * a + p1) + .17 * Math.sin((K + 3) * a + p2) + .09 * Math.sin(2 * a + p3) + (rr() - .5) * .1); pts.push([C + Math.cos(a) * r, C + Math.sin(a) * r]); }
+      g.beginPath(); for (let i = 0; i <= NP; i++) { const a = pts[i % NP], b = pts[(i + 1) % NP], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if (i === 0) g.moveTo(mx, my); else g.quadraticCurveTo(a[0], a[1], mx, my); } g.closePath();
+      g.fillStyle = 'rgb(200,200,200)'; g.fill(); g.lineWidth = 5; g.strokeStyle = 'rgb(255,255,255)'; g.stroke();   // the brighter wet rim
+      g.fillStyle = 'rgb(150,150,150)'; g.beginPath(); g.arc(C - 6, C - 4, R * .42, 0, 6.28); g.fill();   // a deeper centre, so the pool has body
+      for (let i = 0; i < 6 + v * 2; i++) { const a = rr() * 6.28, d = R * (1.3 + rr() * .45), s = 1.6 + rr() * 3.4; g.fillStyle = 'rgb(235,235,235)'; g.beginPath(); g.arc(C + Math.cos(a) * d, C + Math.sin(a) * d, s, 0, 6.28); g.fill(); }   // satellite droplets
+      const tx = new T.CanvasTexture(cv); tx.needsUpdate = true; SPLAT.push(tx);
+    }
+    return SPLAT;
+  }
+  function makeFx(parent, low, team) {
     const NS = low ? 80 : 180, ND = low ? 90 : 170, NC = low ? 18 : 34, tex = glowTex(), fx = { hold: false, t: 0, _dead: false, _pump: false };
     /* ---- the spell: a whip-like bolt (glow + white-hot core + crackle arc + forks + sparks), dark tendrils for the Dark Wizard ---- */
     const glow = ribbon(parent, 16, .085, .05, .8, 6), core = ribbon(parent, 16, .03, .015, 1, 7), crack = ribbon(parent, 14, .016, .2, .95, 7), forks = [0, 1, 2].map(() => ribbon(parent, 8, .013, .09, .95, 7)),
-      tend = [0, 1].map(() => ribbon(parent, 16, .03, .03, .85, 6)), chgR = [0, 1, 2].map(() => ribbon(parent, 6, .011, .05, .95, 8));
-    tend.forEach(r => { r.mat.blending = T.NormalBlending; r.mat.needsUpdate = true; });
-    const boltR = [glow, core, crack].concat(forks), rib = boltR.concat(tend, chgR);
+      tend = [0, 1].map(() => ribbon(parent, 16, .058, .03, .96, 7)), tendRim = [0, 1].map(() => ribbon(parent, 16, .1, .03, .55, 6)), chgR = [0, 1, 2].map(() => ribbon(parent, 6, .011, .05, .95, 8));
+    tend.forEach(r => { r.mat.blending = T.NormalBlending; r.mat.needsUpdate = true; });   // a deep black core (normal blending) over a wider, fainter additive emerald rim
+    const boltR = [glow, core, crack].concat(forks), rib = boltR.concat(tend, tendRim, chgR);
     const beam = fx.beam = { on: false, id: '', _tl: 0, _acc: 0 };
     beam.set = (id, from, to, tail, head, alpha, t) => {
       const P = PAL[id]; if (!P) return; const dark = id === 'wizard_dark';
-      if (beam.id !== id) { beam.id = id; paint(glow, new T.Color(P.outer), new T.Color(P.mid)); paint(core, new T.Color(P.mid), new T.Color('#ffffff')); paint(crack, new T.Color(P.mid), new T.Color(P.core)); forks.forEach(r => paint(r, new T.Color(P.mid), new T.Color(P.core))); tend.forEach(r => paint(r, new T.Color('#010a05'), new T.Color('#0a3a1c'))); }
+      if (beam.id !== id) { beam.id = id; paint(glow, new T.Color(P.outer), new T.Color(P.mid)); paint(core, new T.Color(P.mid), new T.Color('#ffffff')); paint(crack, new T.Color(P.mid), new T.Color(P.core)); forks.forEach(r => paint(r, new T.Color(P.mid), new T.Color(P.core))); tend.forEach(r => paint(r, new T.Color('#000000'), new T.Color('#010302'))); tendRim.forEach(r => paint(r, new T.Color('#0d6a38'), new T.Color('#27d37a'))); }
       const dt = Math.min(.1, Math.max(0, t - beam._tl)); beam._tl = t; beam.on = alpha > .01 && head - tail > .004;
-      boltR.forEach(r => { r.mesh.visible = beam.on; r.mat.opacity = r.opacity * alpha; }); tend.forEach(r => { r.mesh.visible = beam.on && dark; r.mat.opacity = r.opacity * alpha; });
+      boltR.forEach(r => { r.mesh.visible = beam.on; r.mat.opacity = r.opacity * alpha; }); tend.concat(tendRim).forEach(r => { r.mesh.visible = beam.on && dark; r.mat.opacity = r.opacity * alpha; });
       if (!beam.on) return; const step = Math.floor(t * 24), pulse = 1 + .22 * Math.sin(t * 70), len = _p1.copy(to).sub(from).length() || 1;
       layout(glow, from, to, tail, head, step, 1, pulse, 0, t, .05); layout(core, from, to, tail, head, step, 2, pulse, 0, t, .03); layout(crack, from, to, tail, head, step, 3, 1, 0, t, 0);
-      if (dark) { layout(tend[0], from, to, tail, head, step, 5, 1, .16, t, 0); layout(tend[1], from, to, tail, head, step, 6 + 3.1, 1, .13, t, 0); }
+      if (dark) { layout(tend[0], from, to, tail, head, step, 5, 1, .16, t, 0); layout(tend[1], from, to, tail, head, step, 6 + 3.1, 1, .13, t, 0); layout(tendRim[0], from, to, tail, head, step, 5, 1, .16, t, 0); layout(tendRim[1], from, to, tail, head, step, 6 + 3.1, 1, .13, t, 0); }
       for (let k = 0; k < forks.length; k++) {   // forked lightning: each branch leaves the bolt at a random point and flies off sideways and ahead, then re-rolls
         const r = forks[k], v = hash(k + 3, step, 7), vis = hash(k, step, 4) > -.25 && head - tail > .03; r.mesh.visible = vis; if (!vis) continue;
         const u = tail + (head - tail) * (.2 + .75 * (.5 + .5 * hash(k, step, 1))); _p1.copy(from).addScaledVector(_p2.copy(to).sub(from), u);
@@ -117,18 +133,28 @@
       _c.set(hex); SB[j] = _c.r; SB[j + 1] = _c.g; SB[j + 2] = _c.b; sAge[i] = 0; sLife[i] = life * (.7 + rnd() * .6); sG[i] = g; sRest[i] = 0; sHold[i] = hold || 0; sPh[i] = rnd() * 6.28 * (twinkle ? 1 : 0); sLive[i] = 1;
     }
     fx.burst = (pos, id, n) => { const P = PAL[id]; if (!P) return; _a.set(0, 0, 0); for (let k = 0; k < Math.round(n * (low ? .5 : 1)); k++) { _a.set(rnd() - .5, rnd() * .9 + .1, rnd() - .5).normalize(); spark(pos, _a, 3.2, .25, .55, P.spark[k % P.spark.length], .6, 0, false); } };
+    /* the impact (replaces the big pale ball): a tight bright radial flash and a jagged spark burst - six short crackling lines shot outward, plus fast sparks */
+    const impR = [0, 1, 2, 3, 4, 5].map(() => ribbon(parent, 6, .014, .11, .95, 8)), imp = { t: 9, on: false, p: new T.Vector3(), d: impDirs(), s: 1 };
+    function impDirs() { return [0, 1, 2, 3, 4, 5].map(() => new T.Vector3()); }
+    fx.impact = (pos, id, size) => {
+      const P = PAL[id]; if (!P) return; imp.t = 0; imp.on = true; imp.s = size || 1; imp.p.copy(pos);
+      impR.forEach((r, k) => { paint(r, new T.Color(P.core), new T.Color(P.mid)); imp.d[k].set(rnd() - .5, rnd() - .25, rnd() - .5).normalize().multiplyScalar((.45 + rnd() * .7) * imp.s); });
+      fx.flash(pos, P.core, .26 * imp.s);
+      for (let k = 0; k < Math.round(16 * (low ? .6 : 1)); k++) { _a.set(rnd() - .5, rnd() * .8 - .2, rnd() - .5).normalize(); spark(pos, _a, 6.5, .2, .3, P.spark[k % P.spark.length], .5, 0, false); }
+    };
     fx.flash = (pos, hex, size) => { f.t = 0; f.size = size || 1.6; f.s.position.copy(pos); f.s.material.color.set(hex); f.s.visible = true; f.on = true; };
     const f = { s: new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })), t: 9, on: false, size: 1.6 }; f.s.visible = false; f.s.renderOrder = 9; f.s.userData.noMerge = true; parent.add(f.s);
     /* ---- blood drops (instanced, gravity) and the wet decals they leave ---- */
-    const dgeo = new T.SphereGeometry(.024, 8, 6), dmat = new T.MeshBasicMaterial({ fog: false }), drops = new T.InstancedMesh(dgeo, dmat, ND); drops.frustumCulled = false; drops.userData.noMerge = true; parent.add(drops);
+    const dgeo = new T.SphereGeometry(.024, 8, 6), shimMat = new T.MeshBasicMaterial({ transparent: true, opacity: .5, blending: T.AdditiveBlending, depthWrite: false, fog: false }), shim = new T.InstancedMesh(dgeo, shimMat, ND), shimOn = new Uint8Array(ND), shimZero = new T.Matrix4().makeScale(0, 0, 0), dmat = new T.MeshBasicMaterial({ fog: false }), drops = new T.InstancedMesh(dgeo, dmat, ND); drops.frustumCulled = false; drops.userData.noMerge = true; parent.add(drops);
+    shim.frustumCulled = false; shim.userData.noMerge = true; shim.renderOrder = 8; parent.add(shim); for (let i = 0; i < ND; i++) shim.setMatrixAt(i, shimZero);   // additive halos behind the hem beads
     const dFolO = new Array(ND).fill(null), dFol = new Uint8Array(ND), dOff = new Float32Array(ND * 3), DP = new Float32Array(ND * 3), DV = new Float32Array(ND * 3), dAge = new Float32Array(ND).fill(9), dLife = new Float32Array(ND), dSz = new Float32Array(ND), dRest = new Uint8Array(ND), dTeam = new Uint8Array(ND), dKind = new Uint8Array(ND);   // dKind: 0 blood, 1 cloth shred, 2 wind-blown ash
     const WIND = { x: 1.7, z: .55 };   // the graveyard wind (ash drifts along it)
     let dNext = 0, dFlush = false;
     drops.setColorAt(0, _c.set('#000000')); _o.position.set(0, -50, 0); _o.scale.setScalar(0); _o.updateMatrix(); for (let i = 0; i < ND; i++) drops.setMatrixAt(i, _o.matrix); drops.instanceMatrix.needsUpdate = true;
-    const cgeo = new T.CircleGeometry(1, 20), decals = []; let cNext = 0;
-    for (let i = 0; i < NC; i++) { const m = new T.Mesh(cgeo, new T.MeshStandardMaterial({ color: '#0099cc', emissive: '#00aadd', emissiveIntensity: .3, roughness: .06, metalness: .2, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.rotation.x = -PI / 2; m.visible = false; m.userData.noMerge = true; parent.add(m); decals.push({ m, on: false, t: 0, r1: .1, hold: 2.2 }); }
+    const cgeo = new T.PlaneGeometry(2, 2), SPL = splatTextures(), decals = []; let cNext = 0;
+    for (let i = 0; i < NC; i++) { const m = new T.Mesh(cgeo, new T.MeshStandardMaterial({ color: '#0099cc', map: SPL[i % 3], emissive: '#00aadd', emissiveIntensity: .3, roughness: .06, metalness: .2, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.rotation.x = -PI / 2; m.visible = false; m.userData.noMerge = true; parent.add(m); decals.push({ m, on: false, t: 0, r1: .1, hold: 2.2 }); }
     function decal(x, z, r, hex, glowHex, hold, ang, el) {
-      const d = decals[cNext]; cNext = (cNext + 1) % NC; d.on = true; d.t = 0; d.r1 = r * (.8 + rnd() * .5); d.hold = hold || 2.2; d.m.position.set(x, .013 + .0004 * cNext, z); d.m.rotation.z = ang != null ? ang : rnd() * 6.28; d.el = el || 1; d.m.scale.set(.001, .001, 1);
+      const d = decals[cNext]; cNext = (cNext + 1) % NC; d.on = true; d.t = 0; d.r1 = r * 1.7 * (.8 + rnd() * .5); d.m.material.map = SPL[Math.floor(rnd() * 3)]; d.hold = hold || 2.2; d.m.position.set(x, .013 + .0004 * cNext, z); d.m.rotation.z = ang != null ? ang : rnd() * 6.28; d.el = el || 1; d.m.scale.set(.001, .001, 1);
       d.m.material.color.set(hex); d.m.material.emissive.set(glowHex); d.m.visible = true; d.m.material.opacity = .9;
     }
     fx.pool = (x, z, r, team) => { const B = BLOOD[team] || BLOOD.white; decal(x, z, r, B.base, B.drops[0], 2.6); };
@@ -150,8 +176,8 @@
       o = o || {};
       const B = BLOOD[team] || BLOOD.white, ti = team === 'black' ? 1 : 0; const nn = Math.round(n * (low ? .6 : 1));
       for (let k = 0; k < nn; k++) { const i = dNext, jj = i * 3, a = rnd() * 6.283, rad = (o.rad0 != null ? o.rad0 : .2) + rnd() * (o.rad != null ? o.rad : .28); dNext = (dNext + 1) % ND;
-        dOff[jj] = Math.cos(a) * rad; dOff[jj + 1] = (lift || 0) + (o.y0 != null ? o.y0 : .08) + rnd() * rnd() * (o.h != null ? o.h : .8); dOff[jj + 2] = Math.sin(a) * rad; dFol[i] = 1; dFolO[i] = obj; dKind[i] = 0; dAge[i] = 0; dLife[i] = o.life ? o.life[0] + rnd() * (o.life[1] - o.life[0]) : 2.6 + rnd() * .8; dSz[i] = (o.sz || 1) * (.5 + rnd() * .8); dRest[i] = 0; dTeam[i] = ti; _c.set(B.drops[k % B.drops.length]); drops.setColorAt(i, _c); }
-      if (drops.instanceColor) drops.instanceColor.needsUpdate = true;
+        dOff[jj] = Math.cos(a) * rad; dOff[jj + 1] = (lift || 0) + (o.y0 != null ? o.y0 : .08) + rnd() * rnd() * (o.h != null ? o.h : .8); dOff[jj + 2] = Math.sin(a) * rad; dFol[i] = 1; dFolO[i] = obj; dKind[i] = 0; dAge[i] = 0; dLife[i] = o.life ? o.life[0] + rnd() * (o.life[1] - o.life[0]) : 2.6 + rnd() * .8; dSz[i] = (o.sz || 1) * (.75 + rnd() * .8); dRest[i] = 0; dTeam[i] = ti; _c.set(k % 2 ? B.glit[k % B.glit.length] : B.drops[k % B.drops.length]); drops.setColorAt(i, _c); shim.setColorAt(i, _c); shimOn[i] = 1; }
+      if (drops.instanceColor) drops.instanceColor.needsUpdate = true; if (shim.instanceColor) shim.instanceColor.needsUpdate = true;
     };
     /* ---- the unified spatter: spatter({ victimTeam, origin, impactDir, attackType, stage, scale, n, attackerHemAnchor }) ----
        Every droplet is ballistic (gravity + light drag) and stretches along its velocity; a landing stamps a pooled floor decal that points along the travel direction
@@ -220,8 +246,8 @@
       sg.attributes.position.needsUpdate = true; sg.attributes.color.needsUpdate = true;
       let dOn = false;
       for (let i = 0; i < ND; i++) {
-        if (dAge[i] >= dLife[i]) continue; dOn = true; any++; dAge[i] += dt; const j = i * 3;
-        if (dFol[i]) { const fo = dFolO[i]; if (fo) { fo.updateWorldMatrix(true, false); _a.set(dOff[j], dOff[j + 1], dOff[j + 2]).applyMatrix4(fo.matrixWorld); _o.position.copy(_a); } const fk = Math.min(1, (dLife[i] - dAge[i]) / .6) * Math.min(1, dAge[i] / .12), kk = dSz[i] * 1.5 * fk; _o.quaternion.identity(); _o.scale.set(kk, kk * .8, kk); _o.updateMatrix(); drops.setMatrixAt(i, _o.matrix); continue; }
+        if (dAge[i] >= dLife[i]) { if (shimOn[i]) { shimOn[i] = 0; shim.setMatrixAt(i, shimZero); dFlush = true; } continue; } dOn = true; any++; dAge[i] += dt; const j = i * 3;
+        if (dFol[i]) { const fo = dFolO[i]; if (fo) { fo.updateWorldMatrix(true, false); _a.set(dOff[j], dOff[j + 1], dOff[j + 2]).applyMatrix4(fo.matrixWorld); _o.position.copy(_a); } const fk = Math.min(1, (dLife[i] - dAge[i]) / .6) * Math.min(1, dAge[i] / .12), tw = .8 + .35 * Math.sin(fx.t * 14 + i * 2.3), kk = dSz[i] * 2.3 * fk; _o.quaternion.identity(); _o.scale.set(kk, kk * .85, kk); _o.updateMatrix(); drops.setMatrixAt(i, _o.matrix); if (shimOn[i]) { const ks = kk * 2.1 * tw; _o.scale.set(ks, ks, ks); _o.updateMatrix(); shim.setMatrixAt(i, _o.matrix); } continue; }
         if (!dRest[i]) {
           const kd = dKind[i];
           if (kd === 2) {   // ash: pulled toward the wind, a little buoyancy, a lazy curl, never settles into a puddle
@@ -243,9 +269,10 @@
         else { _o.quaternion.identity(); const k = dSz[i] * fadeK * 1.4; _o.scale.set(k, k * .2, k); }
         _o.updateMatrix(); drops.setMatrixAt(i, _o.matrix);
       }
-      if (dOn || dFlush) { drops.instanceMatrix.needsUpdate = true; dFlush = dOn; }
+      if (dOn || dFlush) { drops.instanceMatrix.needsUpdate = true; shim.instanceMatrix.needsUpdate = true; dFlush = dOn; }
       decals.forEach(d => { if (!d.on) return; any++; d.t += dt; const g = Math.min(1, d.t / .16), u = Math.max(0, (d.t - d.hold) / 1.0); d.m.scale.set(Math.max(.001, d.r1 * (d.el || 1) * (1 - Math.pow(1 - g, 3))), Math.max(.001, d.r1 * .88 / Math.sqrt(d.el || 1) * (1 - Math.pow(1 - g, 3))), 1); d.m.material.opacity = .8 * (1 - u); if (u >= 1) { d.on = false; d.m.visible = false; } });
-      if (f.on) { any++; f.t += dt; const u = Math.min(1, f.t / .38); f.s.scale.setScalar(f.size * (.5 + 2.4 * (1 - Math.pow(1 - u, 2)))); f.s.material.opacity = .8 * Math.pow(1 - u, 2); if (u >= 1) { f.on = false; f.s.visible = false; } }
+      if (imp.on) { any++; imp.t += dt; const u = imp.t / .26, step = Math.floor(imp.t * 40); if (u >= 1) { imp.on = false; impR.forEach(r => { r.mesh.visible = false; }); } else impR.forEach((r, k) => { r.mesh.visible = true; r.mat.opacity = r.opacity * (1 - u) * (1 - u); _p2.copy(imp.p).add(imp.d[k]); layout(r, imp.p, _p2, Math.min(.9, u * .8), Math.min(1, .25 + u * 3.5), step, 41 + k, 1, 0, imp.t, 0); }); }
+      if (f.on) { any++; f.t += dt; const u = Math.min(1, f.t / (f.size < .6 ? .16 : .38)); f.s.scale.setScalar(f.size * (.5 + 2.4 * (1 - Math.pow(1 - u, 2)))); f.s.material.opacity = .8 * Math.pow(1 - u, 2); if (u >= 1) { f.on = false; f.s.visible = false; } }
       fx._busy = any > 0;
     };
     fx.busy = () => fx.hold || beam.on || fx._busy;
@@ -256,8 +283,8 @@
     };
     fx.dispose = () => {
       if (fx._dead) return; fx._dead = true;
-      rib.forEach(r => { parent.remove(r.mesh); r.geo.dispose(); r.mat.dispose(); }); parent.remove(pts); sg.dispose(); smat.dispose(); parent.remove(drops); drops.dispose(); dgeo.dispose(); dmat.dispose();
-      decals.forEach(d => { parent.remove(d.m); d.m.material.dispose(); }); cgeo.dispose(); parent.remove(f.s); f.s.material.dispose(); parent.remove(chg.s); chg.s.material.dispose(); tex.dispose();
+      rib.concat(impR).forEach(r => { parent.remove(r.mesh); r.geo.dispose(); r.mat.dispose(); }); parent.remove(pts); sg.dispose(); smat.dispose(); parent.remove(drops); drops.dispose(); parent.remove(shim); shim.dispose(); shimMat.dispose(); dgeo.dispose(); dmat.dispose();
+      decals.forEach(d => { parent.remove(d.m); d.m.material.dispose(); }); cgeo.dispose(); /* the three splat textures are shared by every pool and live for the page */ parent.remove(f.s); f.s.material.dispose(); parent.remove(chg.s); chg.s.material.dispose(); tex.dispose();
     };
     return fx;
   }

@@ -216,7 +216,7 @@
     const gq = A.ch.group, sync = () => { gq.updateWorldMatrix(true, false); wh.matrix.copy(gq.matrixWorld).invert(); wh.matrixWorldNeedsUpdate = true; };
     const proxy = L5.build('violinist'); proxy.J.root.traverse(o => { if (o.isMesh) o.visible = false; }); proxy.J.root.scale.setScalar(vs); A.group.add(proxy.J.root);   // an invisible stand-in for the victim (as the Vampire's): the kill drives it, the real piece copies it
     if (V.ch.l5) { const VL = V.ch.l5; VL.busy = true; try { if (VL.id === 'vampire') V5.stand(VL.rig, 0); else if (VL.mod && VL.mod.idle) VL.mod.idle(VL.rig, 0); } catch (e) {} }   // a Level 5 victim is held upright (the cut follows the stand-in's neck)
-    const vteam = V.ch.team === 'black' ? 'black' : 'white', adir = new T.Vector3(sn0(A), 0, cs0(A)), vroot = V.ch.group, gore = GORE.makeFx(X.scene, low), cut = GORE.cutVictim(vroot), sn = Math.sin(A.yaw || 0), cs = Math.cos(A.yaw || 0), sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+    const vteam = V.ch.team === 'black' ? 'black' : 'white', adir = new T.Vector3(sn0(A), 0, cs0(A)), vroot = V.ch.group, gore = GORE.makeFx(X.scene, low, vteam), cut = GORE.cutVictim(vroot), sn = Math.sin(A.yaw || 0), cs = Math.cos(A.yaw || 0), sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
     let howled = false, shirted = false, tPrev = 0, hBite = false, hRip = false, hThud = false, pHead = null, released = false, acc = { n: 0, w: 0 };
     const emit = (key, rate, o, dir, spd, dt) => { acc[key] = (acc[key] || 0) + rate * dt * (low ? .5 : 1); const n = Math.floor(acc[key]); if (n > 0) { acc[key] -= n; gore.spray(o, dir, n, spd, .55, 1.7); } };
     try {
@@ -317,11 +317,11 @@
         // 2b. the spell (0.35 s -> hits at 0.65 s): a short whip-like bolt whose head accelerates to the target (head ~ p^1.5) while the tail follows, so it travels and then collapses into the target (gone by ~0.75 s)
         if (t >= T_WIND && !beamOff) { const p = Math.pow((t - T_WIND) / (T_FIRE - T_WIND), 1.5), len = from.distanceTo(hit) || 1, head = Math.min(1, p), tail = Math.max(0, Math.min(1, p - 2.4 / len)); if (tail >= .999) { beamOff = true; fx.beam.off(); } else fx.beam.set(id, from, hit, tail, head, 1, t); }
         // 3. impact (0.65 s): hit-stop, flare, shake, then the balloon (1.0 -> 1.32 over 80 ms) and the pop
-        if (t >= T_FIRE && !hitDone) { hitDone = true; if (VG.L5ENV && VG.L5ENV.pulseSkyMood) VG.L5ENV.pulseSkyMood(dark ? '#00ff66' : '#ff1493', 1.6); hs(60); shake(.5); lens(A, V, .7, .4, .6); fx.flash(hit, dark ? '#b8ff7a' : '#ff9cf0', 1.0); fx.burst(hit, id, 24); }
+        if (t >= T_FIRE && !hitDone) { hitDone = true; if (VG.L5ENV && VG.L5ENV.pulseSkyMood) VG.L5ENV.pulseSkyMood(dark ? '#00ff66' : '#ff1493', 1.6); hs(60); shake(.5); lens(A, V, .7, .4, .6); fx.impact(hit, id, 1); fx.burst(hit, id, 24); }
         if (t >= T_FIRE && t < T_POP) { const s = 1 + .32 * sm((t - T_FIRE) / (T_POP - T_FIRE)); V.group.scale.set(s, 1 + (s - 1) * .8, s); }
         if (t >= T_POP && !popped) {
           popped = true; V.group.visible = false; V.dead = true; V.group.scale.setScalar(1);   // gone: hidden whole, nothing left floating
-          fx.flash(hit, dark ? '#e8ffd0' : '#fff0ff', 1.2); fx.burst(hit, id, 30); fx.spatter({ victimTeam: vteam, origin: hit, impactDir: dir, attackType: 'burst', n: 70, pool: .55 });   // 360 degree overpressure burst, biased forward along the spell
+          fx.impact(hit, id, 1.35); fx.burst(hit, id, 30); fx.spatter({ victimTeam: vteam, origin: hit, impactDir: dir, attackType: 'burst', n: 70, pool: .55 });   // 360 degree overpressure burst, biased forward along the spell
         }
         if (t >= T_POP && t < 1.05) { sprayAcc += dt * 110; const n = Math.floor(sprayAcc); if (n > 0) { sprayAcc -= n; fx.spatter({ victimTeam: vteam, origin: hit, impactDir: dir, attackType: 'burst', n: Math.max(2, Math.round(n * .4)) }); } }
       });

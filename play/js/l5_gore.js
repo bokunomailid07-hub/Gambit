@@ -8,18 +8,23 @@
   'use strict';
   const VG = (window.VG = window.VG || {}), T = window.THREE, PI = Math.PI;
   const BLUE = '#1e90ff', GLOW = '#0a3d8f', SKIN = '#cfa688';
+  /* the victim team's blood (the standard Level 5 palette): White = neon-cyan, Black = dark royal / cobalt; makeFx(parent, low, team) picks it for every part it builds */
+  const TEAM = { white: { c: '#38d9ff', e: '#00aacc', base: '#0099cc', spec: '#bff6ff' }, black: { c: '#1545c2', e: '#0d3b9c', base: '#071c4d', spec: '#7a98ff' } };
+  let PALT = null;
   const _o = new T.Object3D(), _v = new T.Vector3(), _q = new T.Quaternion(), _z = new T.Vector3(0, 0, 1);
   const rnd = (() => { let s = 7; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; })();
 
-  function bloodMat(extra) { return new T.MeshPhysicalMaterial(Object.assign({ color: BLUE, emissive: GLOW, emissiveIntensity: .5, roughness: .12, metalness: .25, clearcoat: 1, clearcoatRoughness: .05, specularColor: new T.Color('#7ce0ff'), transparent: true, opacity: .95 }, extra || {})); }
+  function bloodMat(extra) { return new T.MeshPhysicalMaterial(Object.assign({ color: PALT ? PALT.c : BLUE, emissive: PALT ? PALT.e : GLOW, emissiveIntensity: .5, roughness: .12, metalness: .25, clearcoat: 1, clearcoatRoughness: .05, specularColor: new T.Color(PALT ? PALT.spec : '#7ce0ff'), transparent: true, opacity: .95 }, extra || {})); }
 
-  function makeFx(parent, low) {
+  function makeFx(parent, low, team) {
+    PALT = team ? Object.assign({}, TEAM[team] || TEAM.white) : null;
+    const FB = team && VG.L5FX && VG.L5FX.BLOOD && VG.L5FX.BLOOD[team]; if (FB) { PALT.c = FB.drops[1]; PALT.base = FB.base; }   // the same values as l5_fx.js when it is loaded
     const N = low ? 70 : 160, geo = new T.SphereGeometry(.026, 8, 6), mat = bloodMat();
     const drops = new T.InstancedMesh(geo, mat, N); drops.frustumCulled = false; drops.userData.noMerge = true; parent.add(drops);
     const P = new Float32Array(N * 3), V = new Float32Array(N * 3), age = new Float32Array(N), life = new Float32Array(N), sz = new Float32Array(N); let next = 0; life.fill(0); age.fill(9);
     _o.position.set(0, -50, 0); _o.scale.setScalar(0); _o.updateMatrix(); for (let i = 0; i < N; i++) drops.setMatrixAt(i, _o.matrix); drops.instanceMatrix.needsUpdate = true;
     const poolGeo = new T.CircleGeometry(1, 28), pools = [];
-    for (let i = 0; i < (low ? 3 : 6); i++) { const m = new T.Mesh(poolGeo, bloodMat({ color: new T.Color('#0b4fb8'), emissiveIntensity: .12, roughness: .05, opacity: .88, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.rotation.x = -PI / 2; m.visible = false; m.userData.noMerge = true; m.renderOrder = 6; parent.add(m); pools.push({ m, r: 0, r1: 0, t: 0, on: false }); }
+    for (let i = 0; i < (low ? 3 : 6); i++) { const m = new T.Mesh(poolGeo, bloodMat({ color: new T.Color(PALT ? PALT.base : '#0b4fb8'), emissiveIntensity: .12, roughness: .05, opacity: .88, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.rotation.x = -PI / 2; m.visible = false; m.userData.noMerge = true; m.renderOrder = 6; parent.add(m); pools.push({ m, r: 0, r1: 0, t: 0, on: false }); }
     const parts = [], skin = new T.MeshStandardMaterial({ color: SKIN, roughness: .7 }), hair = new T.MeshStandardMaterial({ color: '#3a2c24', roughness: .9 }), stump = bloodMat({ roughness: .1 });
     const fx = { drops, pools, parts, alpha: 1, _dead: false };
 
