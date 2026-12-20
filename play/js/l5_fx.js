@@ -67,7 +67,7 @@
   }
 
   function makeFx(parent, low) {
-    const NS = low ? 80 : 180, ND = low ? 56 : 110, NC = low ? 12 : 22, tex = glowTex(), fx = { hold: false, t: 0, _dead: false, _pump: false };
+    const NS = low ? 80 : 180, ND = low ? 90 : 170, NC = low ? 18 : 34, tex = glowTex(), fx = { hold: false, t: 0, _dead: false, _pump: false };
     /* ---- the spell: a whip-like bolt (glow + white-hot core + crackle arc + forks + sparks), dark tendrils for the Dark Wizard ---- */
     const glow = ribbon(parent, 16, .085, .05, .8, 6), core = ribbon(parent, 16, .03, .015, 1, 7), crack = ribbon(parent, 14, .016, .2, .95, 7), forks = [0, 1, 2].map(() => ribbon(parent, 8, .013, .09, .95, 7)),
       tend = [0, 1].map(() => ribbon(parent, 16, .03, .03, .85, 6)), chgR = [0, 1, 2].map(() => ribbon(parent, 6, .011, .05, .95, 8));
@@ -121,12 +121,14 @@
     const f = { s: new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })), t: 9, on: false, size: 1.6 }; f.s.visible = false; f.s.renderOrder = 9; f.s.userData.noMerge = true; parent.add(f.s);
     /* ---- blood drops (instanced, gravity) and the wet decals they leave ---- */
     const dgeo = new T.SphereGeometry(.024, 8, 6), dmat = new T.MeshBasicMaterial({ fog: false }), drops = new T.InstancedMesh(dgeo, dmat, ND); drops.frustumCulled = false; drops.userData.noMerge = true; parent.add(drops);
-    const dFol = new Uint8Array(ND), dOff = new Float32Array(ND * 3), DP = new Float32Array(ND * 3), DV = new Float32Array(ND * 3), dAge = new Float32Array(ND).fill(9), dLife = new Float32Array(ND), dSz = new Float32Array(ND), dRest = new Uint8Array(ND), dTeam = new Uint8Array(ND); let dNext = 0, dFlush = false;
+    const dFolO = new Array(ND).fill(null), dFol = new Uint8Array(ND), dOff = new Float32Array(ND * 3), DP = new Float32Array(ND * 3), DV = new Float32Array(ND * 3), dAge = new Float32Array(ND).fill(9), dLife = new Float32Array(ND), dSz = new Float32Array(ND), dRest = new Uint8Array(ND), dTeam = new Uint8Array(ND), dKind = new Uint8Array(ND);   // dKind: 0 blood, 1 cloth shred, 2 wind-blown ash
+    const WIND = { x: 1.7, z: .55 };   // the graveyard wind (ash drifts along it)
+    let dNext = 0, dFlush = false;
     drops.setColorAt(0, _c.set('#000000')); _o.position.set(0, -50, 0); _o.scale.setScalar(0); _o.updateMatrix(); for (let i = 0; i < ND; i++) drops.setMatrixAt(i, _o.matrix); drops.instanceMatrix.needsUpdate = true;
     const cgeo = new T.CircleGeometry(1, 20), decals = []; let cNext = 0;
     for (let i = 0; i < NC; i++) { const m = new T.Mesh(cgeo, new T.MeshStandardMaterial({ color: '#0099cc', emissive: '#00aadd', emissiveIntensity: .3, roughness: .06, metalness: .2, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.rotation.x = -PI / 2; m.visible = false; m.userData.noMerge = true; parent.add(m); decals.push({ m, on: false, t: 0, r1: .1, hold: 2.2 }); }
-    function decal(x, z, r, hex, glowHex, hold) {
-      const d = decals[cNext]; cNext = (cNext + 1) % NC; d.on = true; d.t = 0; d.r1 = r * (.8 + rnd() * .5); d.hold = hold || 2.2; d.m.position.set(x, .013 + .0004 * cNext, z); d.m.rotation.z = rnd() * 6.28; d.m.scale.set(.001, .001, 1);
+    function decal(x, z, r, hex, glowHex, hold, ang, el) {
+      const d = decals[cNext]; cNext = (cNext + 1) % NC; d.on = true; d.t = 0; d.r1 = r * (.8 + rnd() * .5); d.hold = hold || 2.2; d.m.position.set(x, .013 + .0004 * cNext, z); d.m.rotation.z = ang != null ? ang : rnd() * 6.28; d.el = el || 1; d.m.scale.set(.001, .001, 1);
       d.m.material.color.set(hex); d.m.material.emissive.set(glowHex); d.m.visible = true; d.m.material.opacity = .9;
     }
     fx.pool = (x, z, r, team) => { const B = BLOOD[team] || BLOOD.white; decal(x, z, r, B.base, B.drops[0], 2.6); };
@@ -136,7 +138,7 @@
         const i = dNext, jj = i * 3, s = speed * (.45 + rnd() * .75);
         dNext = (dNext + 1) % ND; DP[jj] = pos.x; DP[jj + 1] = pos.y; DP[jj + 2] = pos.z;
         DV[jj] = (dir.x + (rnd() - .5) * .9) * s; DV[jj + 1] = (dir.y + .35 + (rnd() - .3) * .9) * s; DV[jj + 2] = (dir.z + (rnd() - .5) * .9) * s;
-        dAge[i] = 0; dLife[i] = 1.4; dSz[i] = .6 + rnd() * 1.1; dRest[i] = 0; dFol[i] = 0; dTeam[i] = ti; _c.set(B.drops[k % B.drops.length]); drops.setColorAt(i, _c);
+        dAge[i] = 0; dLife[i] = 1.4; dSz[i] = .6 + rnd() * 1.1; dRest[i] = 0; dFol[i] = 0; dFolO[i] = null; dKind[i] = 0; dTeam[i] = ti; _c.set(B.drops[k % B.drops.length]); drops.setColorAt(i, _c);
       }
       if (drops.instanceColor) drops.instanceColor.needsUpdate = true;
       for (let k = 0; k < Math.round(nn * 1.1); k++) {   // glitter: flies, lands, stays and twinkles 2-3 s
@@ -144,12 +146,62 @@
       }
     };
     /* blood beads that cling to an object (the winner's robe hem) and ride along with it for ~3 s */
-    fx.cling = (obj, team, n, lift) => {
-      const B = BLOOD[team] || BLOOD.white, ti = team === 'black' ? 1 : 0; fx._fol = obj; const nn = Math.round(n * (low ? .6 : 1));
-      for (let k = 0; k < nn; k++) { const i = dNext, jj = i * 3, a = rnd() * 6.283, rad = .2 + rnd() * .28; dNext = (dNext + 1) % ND;
-        dOff[jj] = Math.cos(a) * rad; dOff[jj + 1] = (lift || 0) + .08 + rnd() * rnd() * .8; dOff[jj + 2] = Math.sin(a) * rad; dFol[i] = 1; dAge[i] = 0; dLife[i] = 2.6 + rnd() * .8; dSz[i] = .5 + rnd() * .8; dRest[i] = 0; dTeam[i] = ti; _c.set(B.drops[k % B.drops.length]); drops.setColorAt(i, _c); }
+    fx.cling = (obj, team, n, lift, o) => {
+      o = o || {};
+      const B = BLOOD[team] || BLOOD.white, ti = team === 'black' ? 1 : 0; const nn = Math.round(n * (low ? .6 : 1));
+      for (let k = 0; k < nn; k++) { const i = dNext, jj = i * 3, a = rnd() * 6.283, rad = (o.rad0 != null ? o.rad0 : .2) + rnd() * (o.rad != null ? o.rad : .28); dNext = (dNext + 1) % ND;
+        dOff[jj] = Math.cos(a) * rad; dOff[jj + 1] = (lift || 0) + (o.y0 != null ? o.y0 : .08) + rnd() * rnd() * (o.h != null ? o.h : .8); dOff[jj + 2] = Math.sin(a) * rad; dFol[i] = 1; dFolO[i] = obj; dKind[i] = 0; dAge[i] = 0; dLife[i] = o.life ? o.life[0] + rnd() * (o.life[1] - o.life[0]) : 2.6 + rnd() * .8; dSz[i] = (o.sz || 1) * (.5 + rnd() * .8); dRest[i] = 0; dTeam[i] = ti; _c.set(B.drops[k % B.drops.length]); drops.setColorAt(i, _c); }
       if (drops.instanceColor) drops.instanceColor.needsUpdate = true;
     };
+    /* ---- the unified spatter: spatter({ victimTeam, origin, impactDir, attackType, stage, scale, n, attackerHemAnchor }) ----
+       Every droplet is ballistic (gravity + light drag) and stretches along its velocity; a landing stamps a pooled floor decal that points along the travel direction
+       (a shallow landing is a streak, a steep one a round splat). attackType picks the launch profile: slash / pierce / crush / burst / maul_rip (stage 'bite' | 'rip') / agony_bash / shred. */
+    const RAD = Math.PI / 180, _dv = new T.Vector3();
+    function launch(at, o, dx, dz, sw) {   // fills _dv with a velocity and returns [size, glitterWeight]
+      let az = 0, el = 0, sp = 4, sz = 1, forward = true;
+      switch (at) {
+        case 'pierce': if (rnd() < .15) { az = Math.PI + (rnd() - .5) * 1.2; el = (10 + rnd() * 25) * RAD; sp = 2.6 * (.5 + rnd() * .7); sz = .45; } else { az = (rnd() - .5) * 30 * RAD; el = ((o.elev || 5) + (rnd() - .5) * 30) * RAD; sp = 5.2 * (.55 + rnd() * .7); sz = .7 + rnd() * .5; } break;
+        case 'crush': az = rnd() * 6.283; el = (5 + rnd() * 35) * RAD; sp = 3.1 * (.45 + rnd() * .8); sz = 1.15 + rnd() * 1; break;
+        case 'burst': if (rnd() < .25) { az = (rnd() - .5) * 70 * RAD; el = (10 + rnd() * 40) * RAD; } else { az = rnd() * 6.283; el = (rnd() * 75 - 5) * RAD; } sp = 6.2 * (.4 + rnd() * .9); sz = .38 + rnd() * .5; break;
+        case 'maul_rip': if (o.stage === 'bite') { const side = rnd() < .5 ? 1 : -1; if (rnd() < .2) { az = Math.PI + (rnd() - .5) * 1; el = (10 + rnd() * 30) * RAD; sp = 2.8; sz = .45; } else if (rnd() < .3) { az = side * 90 * RAD + (rnd() - .5) * .4; el = (52 + rnd() * 18) * RAD; sp = 7.4 * (.8 + rnd() * .3); sz = 1.2 + rnd() * .5; } else { az = side * (90 + (rnd() - .5) * 50) * RAD; el = (12 + rnd() * 40) * RAD; sp = 4.9 * (.5 + rnd() * .7); sz = .6 + rnd() * .7; } }
+          else { az = (rnd() - .5) * 40 * RAD; el = (8 + rnd() * 30) * RAD; sp = 6.6 * (.6 + rnd() * .6); sz = 1.1 + rnd() * .9; } break;
+        case 'agony_bash': az = rnd() * 6.283; el = rnd() * 18 * RAD; sp = 2.8 * (.35 + rnd() * .9); sz = 1.1 + rnd() * 1.1; break;
+        case 'shred': az = rnd() * 6.283; el = (10 + rnd() * 55) * RAD; sp = 1.5 * (.4 + rnd()); sz = .9 + rnd() * .8; break;
+        default: az = (rnd() - .5) * sw; el = (4 + rnd() * 15) * RAD; sp = 4.6 * (.55 + rnd() * .75); sz = .65 + rnd() * .7;   // slash: a planar fan along the swing tangent
+      }
+      const ca = Math.cos(az), sa = Math.sin(az), hx = dx * ca - dz * sa, hz = dx * sa + dz * ca, ce = Math.cos(el);
+      _dv.set(hx * ce * sp, Math.sin(el) * sp, hz * ce * sp); return sz;
+    }
+    fx.spatter = o => {
+      const team = o.victimTeam === 'black' ? 'black' : 'white', B = BLOOD[team], ti = team === 'black' ? 1 : 0, at = o.attackType || 'slash', sc = o.scale || 1, org = o.origin;
+      let dx = o.impactDir ? o.impactDir.x : 0, dz = o.impactDir ? o.impactDir.z : 1; const hl = Math.hypot(dx, dz) || 1; dx /= hl; dz /= hl;
+      const kind = at === 'shred' ? 1 : 0, sw = (65 + rnd() * 25) * RAD, n = Math.round((o.n || (at === 'burst' ? 56 : at === 'shred' ? 14 : 38)) * sc * (low ? .55 : 1));
+      for (let k = 0; k < n; k++) {
+        const sz = launch(at, o, dx, dz, sw), i = dNext, jj = i * 3; dNext = (dNext + 1) % ND;
+        DP[jj] = org.x; DP[jj + 1] = at === 'agony_bash' ? Math.max(org.y, .08) : org.y; DP[jj + 2] = org.z; DV[jj] = _dv.x; DV[jj + 1] = _dv.y; DV[jj + 2] = _dv.z;
+        dAge[i] = 0; dLife[i] = kind ? 1.8 + rnd() * .8 : 1.6; dSz[i] = sz * (kind ? .7 : 1); dRest[i] = 0; dFol[i] = 0; dKind[i] = kind; dTeam[i] = ti;
+        _c.set(kind ? ['#26232b', '#3a3540', '#1c1a20'][k % 3] : B.drops[k % B.drops.length]); drops.setColorAt(i, _c);
+      }
+      if (drops.instanceColor) drops.instanceColor.needsUpdate = true;
+      if (!kind) {
+        const ng = Math.round(n * (at === 'burst' ? 2 : .9) * (low ? .8 : 1));   // glitter: flies the same arcs, lands, stays and twinkles
+        for (let k = 0; k < ng; k++) { launch(at, o, dx, dz, sw); _a.copy(_dv); const l = _a.length() || 1; _a.divideScalar(l); spark(org, _a, l * .85, .12, 1.1, B.glit[k % B.glit.length], 1, 2 + rnd() * 1.2, true); }
+        if (at === 'agony_bash' || o.pool) decal(org.x, org.z, (o.pool || .6) * sc, B.base, B.drops[0], 3.4);   // the thick pool under the head
+      }
+      if (o.attackerHemAnchor) fx.cling(o.attackerHemAnchor, team, 8 + Math.floor(rnd() * 7), o.hemLift || 0, { life: [1.5, 2], h: .62 });
+    };
+    /* the burn-to-ash disintegration of a victim (White Pawn fireball): flakes spread over the body's height, wind-driven, plus a few embers */
+    fx.ash = o => {
+      const org = o.origin, h = o.height || 1.6, n = Math.round((o.n || 60) * (low ? .6 : 1));
+      for (let k = 0; k < n; k++) {
+        const i = dNext, jj = i * 3, a = rnd() * 6.283, r = Math.sqrt(rnd()) * (o.radius || .28); dNext = (dNext + 1) % ND;
+        DP[jj] = org.x + Math.cos(a) * r; DP[jj + 1] = org.y + .1 + rnd() * h; DP[jj + 2] = org.z + Math.sin(a) * r; DV[jj] = (rnd() - .5) * .8; DV[jj + 1] = rnd() * .6; DV[jj + 2] = (rnd() - .5) * .8;
+        dAge[i] = 0; dLife[i] = 3 + rnd() * 1.8; dSz[i] = .5 + rnd() * 1.1; dRest[i] = 0; dFol[i] = 0; dKind[i] = 2; dTeam[i] = 0; _c.set(['#2c2a2a', '#3e3a38', '#1a1818', '#4a4542'][k % 4]); drops.setColorAt(i, _c);
+      }
+      if (drops.instanceColor) drops.instanceColor.needsUpdate = true;
+      for (let k = 0; k < Math.round(n * .45); k++) { _a.set(WIND.x * .25 + (rnd() - .5) * .6, .3 + rnd() * .7, WIND.z * .25 + (rnd() - .5) * .6).normalize(); _b.set(org.x + (rnd() - .5) * .4, org.y + .1 + rnd() * h, org.z + (rnd() - .5) * .4); spark(_b, _a, 1.3, .3, 1.6, ['#ff7a1a', '#ffb02e', '#ff4500'][k % 3], -.04, 0, true); }
+    };
+    fx.scorch = (x, z, r) => { decal(x, z, r, '#070606', '#000000', 3.4); };
     /* ---- the update (all pooled, no allocation) ---- */
     let any = 0;
     fx.step = dt => {
@@ -169,18 +221,30 @@
       let dOn = false;
       for (let i = 0; i < ND; i++) {
         if (dAge[i] >= dLife[i]) continue; dOn = true; any++; dAge[i] += dt; const j = i * 3;
-        if (dFol[i]) { const fo = fx._fol; if (fo) { fo.updateWorldMatrix(true, false); _a.set(dOff[j], dOff[j + 1], dOff[j + 2]).applyMatrix4(fo.matrixWorld); _o.position.copy(_a); } const fk = Math.min(1, (dLife[i] - dAge[i]) / .6) * Math.min(1, dAge[i] / .12), kk = dSz[i] * 1.5 * fk; _o.quaternion.identity(); _o.scale.set(kk, kk * .8, kk); _o.updateMatrix(); drops.setMatrixAt(i, _o.matrix); continue; }
+        if (dFol[i]) { const fo = dFolO[i]; if (fo) { fo.updateWorldMatrix(true, false); _a.set(dOff[j], dOff[j + 1], dOff[j + 2]).applyMatrix4(fo.matrixWorld); _o.position.copy(_a); } const fk = Math.min(1, (dLife[i] - dAge[i]) / .6) * Math.min(1, dAge[i] / .12), kk = dSz[i] * 1.5 * fk; _o.quaternion.identity(); _o.scale.set(kk, kk * .8, kk); _o.updateMatrix(); drops.setMatrixAt(i, _o.matrix); continue; }
         if (!dRest[i]) {
-          DV[j + 1] -= 9.8 * dt; DP[j] += DV[j] * dt; DP[j + 1] += DV[j + 1] * dt; DP[j + 2] += DV[j + 2] * dt;
-          if (DP[j + 1] <= .02) { DP[j + 1] = .02; dRest[i] = 1; dAge[i] = Math.max(dAge[i], dLife[i] - .5); if (rnd() < .55) { const B = BLOOD[dTeam[i] ? 'black' : 'white']; decal(DP[j], DP[j + 2], .05 + dSz[i] * .05, B.base, B.drops[0], 2.0 + rnd() * .6); } }
+          const kd = dKind[i];
+          if (kd === 2) {   // ash: pulled toward the wind, a little buoyancy, a lazy curl, never settles into a puddle
+            DV[j] += ((WIND.x - DV[j]) * 1.5 + Math.sin(dAge[i] * 5 + i) * 1.3) * dt; DV[j + 2] += ((WIND.z - DV[j + 2]) * 1.5 + Math.cos(dAge[i] * 4.3 + i * 1.7) * 1.3) * dt; DV[j + 1] = DV[j + 1] * (1 - 1.1 * dt) + .8 * dt;
+            DP[j] += DV[j] * dt; DP[j + 1] = Math.max(.03, DP[j + 1] + DV[j + 1] * dt); DP[j + 2] += DV[j + 2] * dt;
+          } else {
+            const dr = 1 - Math.min(.5, (kd === 1 ? 1.6 : .35) * dt); DV[j] *= dr; DV[j + 1] = DV[j + 1] * dr - (kd === 1 ? 3.9 : 9.8) * dt; DV[j + 2] *= dr;   // gravity + light air drag
+            DP[j] += DV[j] * dt; DP[j + 1] += DV[j + 1] * dt; DP[j + 2] += DV[j + 2] * dt;
+            if (DP[j + 1] <= .02) {
+              const hsp = Math.hypot(DV[j], DV[j + 2]), vsp = Math.abs(DV[j + 1]); DP[j + 1] = .02; dRest[i] = 1; dAge[i] = Math.max(dAge[i], dLife[i] - .5);
+              if (kd === 0 && rnd() < .62) { const B = BLOOD[dTeam[i] ? 'black' : 'white'], sh = hsp / (hsp + vsp * .6 + 1e-4), el = hsp > .35 ? 1 + 2.5 * sh * sh : 1;   // a shallow landing leaves a streak along the travel direction, a steep one a round splat
+                decal(DP[j], DP[j + 2], .05 + dSz[i] * .05, B.base, B.drops[0], 2.0 + rnd() * .6, hsp > .35 ? Math.atan2(-DV[j + 2], DV[j]) : null, el); }
+            }
+          }
         }
         const fadeK = Math.min(1, (dLife[i] - dAge[i]) / .35); _o.position.set(DP[j], DP[j + 1], DP[j + 2]);
-        if (!dRest[i]) { const sp = Math.sqrt(DV[j] * DV[j] + DV[j + 1] * DV[j + 1] + DV[j + 2] * DV[j + 2]); if (sp > .05) { _a.set(DV[j] / sp, DV[j + 1] / sp, DV[j + 2] / sp); _o.quaternion.setFromUnitVectors(_z, _a); const k = dSz[i]; _o.scale.set(k * .8, k * .8, k * (1 + Math.min(4.5, sp * .9))); } }
+        if (!dRest[i] && dKind[i] !== 2) { const sp = Math.sqrt(DV[j] * DV[j] + DV[j + 1] * DV[j + 1] + DV[j + 2] * DV[j + 2]); if (sp > .05) { _a.set(DV[j] / sp, DV[j + 1] / sp, DV[j + 2] / sp); _o.quaternion.setFromUnitVectors(_z, _a); const k = dSz[i]; _o.scale.set(k * .8, k * .8, k * (1 + Math.min(4.5, sp * .9))); } }
+        else if (dKind[i] === 2) { const k = dSz[i] * Math.min(1, (dLife[i] - dAge[i]) / .9) * 1.2; _o.rotation.set(dAge[i] * 3.1 + i, dAge[i] * 2.3 + i * .7, 0); _o.scale.set(k, k * .25, k * .8); }
         else { _o.quaternion.identity(); const k = dSz[i] * fadeK * 1.4; _o.scale.set(k, k * .2, k); }
         _o.updateMatrix(); drops.setMatrixAt(i, _o.matrix);
       }
       if (dOn || dFlush) { drops.instanceMatrix.needsUpdate = true; dFlush = dOn; }
-      decals.forEach(d => { if (!d.on) return; any++; d.t += dt; const g = Math.min(1, d.t / .16), u = Math.max(0, (d.t - d.hold) / 1.0); d.m.scale.set(Math.max(.001, d.r1 * (1 - Math.pow(1 - g, 3))), Math.max(.001, d.r1 * .88 * (1 - Math.pow(1 - g, 3))), 1); d.m.material.opacity = .8 * (1 - u); if (u >= 1) { d.on = false; d.m.visible = false; } });
+      decals.forEach(d => { if (!d.on) return; any++; d.t += dt; const g = Math.min(1, d.t / .16), u = Math.max(0, (d.t - d.hold) / 1.0); d.m.scale.set(Math.max(.001, d.r1 * (d.el || 1) * (1 - Math.pow(1 - g, 3))), Math.max(.001, d.r1 * .88 / Math.sqrt(d.el || 1) * (1 - Math.pow(1 - g, 3))), 1); d.m.material.opacity = .8 * (1 - u); if (u >= 1) { d.on = false; d.m.visible = false; } });
       if (f.on) { any++; f.t += dt; const u = Math.min(1, f.t / .38); f.s.scale.setScalar(f.size * (.5 + 2.4 * (1 - Math.pow(1 - u, 2)))); f.s.material.opacity = .8 * Math.pow(1 - u, 2); if (u >= 1) { f.on = false; f.s.visible = false; } }
       fx._busy = any > 0;
     };
@@ -198,5 +262,9 @@
     return fx;
   }
 
-  VG.L5FX = { makeFx, PAL, BLOOD };
+  /* one shared pool for kills that have no fx of their own: spawnBloodSpatter({ victimTeam, origin, impactDir, attackType, attackerHemAnchor, scale }) - it creates the pool on demand, keeps it alive while anything is airborne or fading, and frees it afterwards */
+  let shared = null;
+  const sharedFx = low => { if (!shared || shared._dead) shared = makeFx(VG.S3.scene, low); return shared; };
+  function spawnBloodSpatter(o) { const fx = sharedFx(!!o.low); fx.spatter(o); fx.pump(); return fx; }
+  VG.L5FX = { makeFx, PAL, BLOOD, spawnBloodSpatter, sharedFx };
 })();

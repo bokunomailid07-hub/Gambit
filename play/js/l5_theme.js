@@ -164,15 +164,19 @@
   async function capSonic(A, V, B, kind, who) {
     const L = A.ch.l5, rg = L.rig, mod = L.mod, END = mod.END, low = tier() === 'mobile', vlow = low, rk = who === 'guitarist' ? 'sonic' : 'slice', vfx = victimFx(V, vlow);
     face(A, V.pos); face(V, A.pos); L.busy = true; const stand = adj(A, V.pos, 2.6); await go(A, stand, .9 + .12 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos);
-    const base = { pos: new T.Vector3(), rotY: 0 }, vroot = V.ch.l5 ? V.ch.l5.rig.J.root : V.ch.group, vpose = V.ch.l5 && V.ch.l5.id ? XR.rigPose(V.ch.l5.rig) : null, vh = V.ch.hSq || 1.66; let hit = false, hitDone = false;
+    const base = { pos: new T.Vector3(), rotY: 0 }, vroot = V.ch.l5 ? V.ch.l5.rig.J.root : V.ch.group, vpose = V.ch.l5 && V.ch.l5.id ? XR.rigPose(V.ch.l5.rig) : null, vh = V.ch.hSq || 1.66; let hit = false, hitDone = false, bangs = 0;
     V.ch.l5 && (V.ch.l5.busy = true);
     try {
       await stageTimeline(END + XR.TL[rk].end - 2.0, t => {
         const info = mod.finish({ rig: rg, kind }, Math.min(t, END)); if (L.fx) { mod.fxAura(L.fx, rg, t, 1); if (mod.fxWaves) mod.fxWaves(L.fx, rg, info, t); if (mod.fxFinish) mod.fxFinish(L.fx, rg, info, t); }
         if (L5.update) L5.update(rg, .016);
-        if (t >= XR.HIT_T && !hit) { hit = true; hs(60); shake(.45); lens(A, V, 1, .8, 1); try { VG.SFX && VG.SFX.dust && VG.SFX.dust(V.pos.clone().setY(.05), { n: 6, size: .4, life: .8, spread: .3, up: .2 }); } catch (e) {} }
+        if (t >= XR.HIT_T && !hit) { hit = true; hs(60); shake(.45); lens(A, V, 1, .8, 1);
+          const vt = V.ch.team === 'black' ? 'black' : 'white', ad = V.pos.clone().sub(A.pos).setY(0).normalize();
+          if (who === 'guitarist') VG.L5FX.spawnBloodSpatter({ victimTeam: vt, origin: _tv.set(V.pos.x, vh * .72, V.pos.z).clone(), impactDir: ad, attackType: 'shred', low });   // stage 1: no gore yet, cloth shreds flutter off the shoulders
+          else VG.L5FX.spawnBloodSpatter({ victimTeam: vt, origin: _tv.set(V.pos.x, vh * .6, V.pos.z).clone(), impactDir: _dd.set(-ad.z, 0, ad.x).clone(), attackType: 'slash', n: 44, pool: .35, low });   // the bow's cut: a planar fan along the swing tangent
+          try { VG.SFX && VG.SFX.dust && VG.SFX.dust(V.pos.clone().setY(.05), { n: 6, size: .4, life: .8, spread: .3, up: .2 }); } catch (e) {} }
         const ri = XR.at({ victim: { root: vroot, height: vh, pose: vpose }, kind: rk, fx: vfx, base }, t);
-        if (ri.thud && !hitDone) { hitDone = true; shake(.3); } if (!ri.thud) hitDone = false;
+        if (ri.thud && !hitDone) { hitDone = true; shake(.3); bangs++; if (who === 'guitarist') VG.L5FX.spawnBloodSpatter({ victimTeam: V.ch.team === 'black' ? 'black' : 'white', origin: _tv.set(V.pos.x, .08, V.pos.z).clone(), impactDir: _dd.set(0, 0, 1), attackType: 'agony_bash', n: bangs === 1 ? 52 : 18, pool: bangs === 1 ? .62 : 0, scale: bangs === 1 ? 1 : .7, low }); } if (!ri.thud) hitDone = false;   // head-bash: a flat radial pancake splash and a pool under the head, a micro-splash on each later bang
       });
     } finally {
       XR.reset({ root: vroot }); V.group.visible = false; V.dead = true; dropVictimFx(V, vfx); if (V.ch.l5) V.ch.l5.busy = false;
@@ -192,7 +196,7 @@
         V.pos.x = stand.x + sn * lz; V.pos.z = stand.z + cs * lz; V.zx = info.lift || 0; vroot.rotation.order = 'YXZ'; vroot.rotation.x = info.tip || 0;
         if (info.tintHex) XR.tint(vroot, info.tintHex, info.tintK); if (info.alpha != null) XR.fade(vroot, info.alpha);
         if (t >= K.grab[0] && !fxG) { fxG = true; lens(A, V, .4, .35, .5); }   // the grab: a light pulse
-        if (t >= K.bite[0] && !fxB) { fxB = true; lens(A, V, .75, .5, .8); }   // the fangs go in
+        if (t >= K.bite[0] && !fxB) { fxB = true; lens(A, V, .75, .5, .8); proxy.J.neck.getWorldPosition(_nk); VG.L5FX.spawnBloodSpatter({ victimTeam: V.ch.team === 'black' ? 'black' : 'white', origin: _nk.clone(), impactDir: V.pos.clone().sub(A.pos).setY(0).normalize(), attackType: 'pierce', n: 34, low }); }   // the fangs: a tight exit cone and a little mist back toward the attacker   // the fangs go in
         if (info.thud && !thud) { thud = true; shake(.5); hs(60); lens(A, V, .85, .6, .9); } if (!info.thud) thud = false;
       }, ease.lin);
     } finally {
@@ -203,6 +207,7 @@
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.15);
   }
 
+  const sn0 = A => Math.sin(A.yaw || 0), cs0 = A => Math.cos(A.yaw || 0);
   async function capQueen(A, V, B) {
     const L = A.ch.l5, H = L.rig, Wf = L.wolf, low = tier() === 'mobile', vh = V.ch.hSq || 1.66, vs = vh / 1.66, K = W5.K, TF = W5.TF, wh = L.whold;
     face(A, V.pos); face(V, A.pos);
@@ -211,7 +216,7 @@
     const gq = A.ch.group, sync = () => { gq.updateWorldMatrix(true, false); wh.matrix.copy(gq.matrixWorld).invert(); wh.matrixWorldNeedsUpdate = true; };
     const proxy = L5.build('violinist'); proxy.J.root.traverse(o => { if (o.isMesh) o.visible = false; }); proxy.J.root.scale.setScalar(vs); A.group.add(proxy.J.root);   // an invisible stand-in for the victim (as the Vampire's): the kill drives it, the real piece copies it
     if (V.ch.l5) { const VL = V.ch.l5; VL.busy = true; try { if (VL.id === 'vampire') V5.stand(VL.rig, 0); else if (VL.mod && VL.mod.idle) VL.mod.idle(VL.rig, 0); } catch (e) {} }   // a Level 5 victim is held upright (the cut follows the stand-in's neck)
-    const vroot = V.ch.group, gore = GORE.makeFx(X.scene, low), cut = GORE.cutVictim(vroot), sn = Math.sin(A.yaw || 0), cs = Math.cos(A.yaw || 0), sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+    const vteam = V.ch.team === 'black' ? 'black' : 'white', adir = new T.Vector3(sn0(A), 0, cs0(A)), vroot = V.ch.group, gore = GORE.makeFx(X.scene, low), cut = GORE.cutVictim(vroot), sn = Math.sin(A.yaw || 0), cs = Math.cos(A.yaw || 0), sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
     let howled = false, shirted = false, tPrev = 0, hBite = false, hRip = false, hThud = false, pHead = null, released = false, acc = { n: 0, w: 0 };
     const emit = (key, rate, o, dir, spd, dt) => { acc[key] = (acc[key] || 0) + rate * dt * (low ? .5 : 1); const n = Math.floor(acc[key]); if (n > 0) { acc[key] -= n; gore.spray(o, dir, n, spd, .55, 1.7); } };
     try {
@@ -234,9 +239,11 @@
         if (info.headOff && !pHead) { pHead = gore.head(_hd.clone(), vs); pHead.follow = p => { p.copy(_cb); p.y -= .02; }; }
         if (pHead && !released && t >= K.back[0]) { released = true; gore.release(pHead, _tv.set(sn * .9, 1.1, cs * .9).clone()); }
         if (info.impact > .02) shake(.3 * info.impact);   // the module's decaying kick after the bite and the rip
-        if (info.headOff && !hBite) { hBite = true; S.hs = .08; shake(.55); lens(A, V, .75, .5, .8); }
+        if (info.headOff && !hBite) { hBite = true; S.hs = .08; shake(.55); lens(A, V, .75, .5, .8); VG.L5FX.spawnBloodSpatter({ victimTeam: vteam, origin: _nk.clone(), impactDir: adir, attackType: 'maul_rip', stage: 'bite', n: 56, low }); }   // stage 1: lateral spray + arterial jet + mist back onto the snout
         if (info.handsOff && !hRip) { hRip = true; S.hs = .08; shake(.65); lens(A, V, .9, .6, 1);
-          ['L', 'R'].forEach(sd => { proxy.J['hand' + sd].getWorldPosition(_hp); _tv.copy(_hp).sub(_wp).setY(0); if (_tv.lengthSq() < 1e-4) _tv.set(sd === 'L' ? 1 : -1, 0, 0); _tv.normalize().multiplyScalar(2.1).setY(2.5); gore.hand(_hp.clone(), _tv.clone(), vs); }); }
+          ['L', 'R'].forEach(sd => { proxy.J['hand' + sd].getWorldPosition(_hp); _tv.copy(_hp).sub(_wp).setY(0); if (_tv.lengthSq() < 1e-4) _tv.set(sd === 'L' ? 1 : -1, 0, 0); _tv.normalize().multiplyScalar(2.1).setY(2.5); gore.hand(_hp.clone(), _tv.clone(), vs);
+            proxy.J['uA' + sd].getWorldPosition(_up); const sfx = VG.L5FX.spawnBloodSpatter({ victimTeam: vteam, origin: _up.clone(), impactDir: _tv.clone().setY(0).normalize(), attackType: 'maul_rip', stage: 'rip', n: 40, low });   // stage 2: twin ripping arcs flung back along the tear
+            const cl = Wf.J && Wf.J['hand' + sd]; if (cl) sfx.cling(cl, vteam, 6, 0, { rad0: 0, rad: .06, y0: -.12, h: .18, life: [2.2, 3], sz: .8 }); }); }
         if (info.headOff && t < K.biteT + 1.5) emit('n', 95 * (1 - Math.min(1, (t - K.biteT) / 1.5)), _nk, _dd.set(sn * .35, .9, cs * .35), 2.6, dt);
         if (info.handsOff && t < K.ripT + 1.1) ['L', 'R'].forEach((sd, i) => { proxy.J['hand' + sd].getWorldPosition(_hp); _tv.copy(_hp).sub(_wp).setY(0).normalize(); emit('w' + i, 70 * (1 - Math.min(1, (t - K.ripT) / 1.1)), _hp, _dd.set(_tv.x, .45, _tv.z), 2.2, dt); });
         if (info.thud && !hThud) { hThud = true; shake(.45); gore.pool(V.pos.x - sn * .15, V.pos.z - cs * .15, .62 * vs); } if (!info.thud) hThud = false;
@@ -257,10 +264,23 @@
   }
   /* placeholder strike for the White Pawn and the White King (their real finishers come later): it walks up, a flare (flames for the mage, a lightning surge for the king), the victim is gone */
   async function capPawn(A, V, B) {
-    const L = A.ch.l5, king = L.id === 'white_king'; face(A, V.pos); face(V, A.pos);
+    const L = A.ch.l5, king = L.id === 'white_king', pawn = L.id === 'white_pawn', low = tier() === 'mobile', vh = V.ch.hSq || 1.66, vt = V.ch.team === 'black' ? 'black' : 'white'; face(A, V.pos); face(V, A.pos);
     const stand = adj(A, V.pos, 1.5); await go(A, stand, .9 + .1 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos);
-    if (king) L5.setLightning(L.rig, 2.5); else if (L.fire) VG.L5FIRE.burst(L.fire, _tv.copy(V.pos).setY(.9), 44); hs(60); shake(.35); lens(A, V, .5, .3, .5);
-    await wait(.55); V.group.visible = false; V.dead = true; if (king) L5.setLightning(L.rig, 1);
+    const ad = V.pos.clone().sub(A.pos).setY(0).normalize(), mid = new T.Vector3(V.pos.x, vh * .55, V.pos.z);
+    if (pawn) {   // incinerate: no blood. ignite -> char (ember seams) -> wind-blown ash + a scorch mark
+      const vroot = V.ch.group, sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, c0 = new T.Color('#141212'), c1 = new T.Color('#ff4500'), c2 = new T.Color('#ffae00'), cc = new T.Color(); let ash1 = false, ash2 = false, ig = 0;
+      try {
+        if (L.fire) VG.L5FIRE.burst(L.fire, _tv.copy(V.pos).setY(.9), 44); hs(60); shake(.35); lens(A, V, .5, .3, .5);
+        await tween(.5, (p, raw) => { const k = .8 * sm(p); cc.copy(c1).lerp(c2, .5 + .5 * Math.sin(raw * 90)); XR.tint(vroot, cc.getStyle(), k); ig += .016; if (L.fire && ig > .09) { ig = 0; VG.L5FIRE.burst(L.fire, _tv.set(V.pos.x + (Math.random() - .5) * .3, .3 + Math.random() * vh * .7, V.pos.z), 5); } }, ease.lin);   // ignition: a flickering amber wrap and rising embers
+        await tween(.5, (p, raw) => { const ember = .35 * (.5 + .5 * Math.sin(raw * 70 + 1)) * (1 - p * .4); cc.copy(c0).lerp(c1, ember); XR.tint(vroot, cc.getStyle(), .55 + .45 * sm(p)); V.group.scale.set(1 - .06 * sm(p), 1 - .14 * sm(p), 1 - .06 * sm(p)); }, ease.lin);   // char: charcoal-black with cracking orange-red seams, a little crumble
+        VG.L5FX.sharedFx(low).scorch(V.pos.x, V.pos.z, .5);
+        await tween(.95, (p) => { XR.tint(vroot, '#141212', 1); XR.fade(vroot, 1 - sm((p - .1) / .8)); if (p > .02 && !ash1) { ash1 = true; VG.L5FX.sharedFx(low).ash({ origin: V.pos, height: vh, n: 70, radius: .3 }); VG.L5FX.sharedFx(low).pump(); } if (p > .4 && !ash2) { ash2 = true; VG.L5FX.sharedFx(low).ash({ origin: V.pos, height: vh * .8, n: 36, radius: .25 }); } }, ease.lin);   // the crisp breaks apart; the ash is blown along the graveyard wind
+      } finally { XR.reset({ root: vroot }); V.group.scale.setScalar(1); V.group.visible = false; V.dead = true; }
+    } else {
+      if (king) L5.setLightning(L.rig, 2.5); else if (L.fire) VG.L5FIRE.burst(L.fire, _tv.copy(V.pos).setY(.9), 44); hs(60); shake(.35); lens(A, V, .5, .3, .5);
+      VG.L5FX.spawnBloodSpatter({ victimTeam: vt, origin: mid, impactDir: L.id === 'devil' || L.id === 'angel' ? _dd.set(-ad.z, 0, ad.x).clone() : ad, attackType: king ? 'crush' : 'slash', n: 44, pool: .45, low });   // placeholder finishers: the king crushes, the devil and the angel slash
+      await wait(.55); V.group.visible = false; V.dead = true; if (king) L5.setLightning(L.rig, 1);
+    }
     await go(A, B, .6, ease.io);
   }
   /* ---------- the Wizard kill (Light / Dark): wind-up -> bolt -> impact -> balloon pop + team-coded blood and glitter -> glide onto the square. One timeline, every pose a pure function of t (mod.cast), all FX pooled in l5_fx.js ---------- */
@@ -281,7 +301,7 @@
     const p0 = A.pos.clone(), hit = new T.Vector3(V.pos.x, vh * .52, V.pos.z), from = new T.Vector3(), dir = V.pos.clone().sub(A.pos).setY(0).normalize(), P = VG.L5FX.PAL[id];
     const tip = rg.glb && rg.glb.byName && rg.glb.byName.wand_tip, sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, c01 = u => Math.max(0, Math.min(1, u));
     const T_WIND = .35, T_FIRE = .65, T_POP = .73, T_ADV = 1.15, T_END = 1.65;
-    let tPrev = 0, charged = false, hitDone = false, popped = false, beamOff = false, sprayAcc = 0;
+    let tPrev = 0, charged = false, hitDone = false, popped = false, beamOff = false, sprayAcc = 0, clung = false;
     try {
       await stageTimeline(T_END, t => {
         const dt = Math.max(0, t - tPrev); tPrev = t;
@@ -289,6 +309,7 @@
         wizPose(L, t); if (L5.update) L5.update(rg, dt);
         if (tip) tip.getWorldPosition(from); else from.set(A.pos.x, 1.35, A.pos.z).addScaledVector(dir, .5);
         // glide onto the victim's square
+        if (t >= T_ADV && !clung) { clung = true; fx.cling(A.group, vteam, 8 + Math.floor(Math.random() * 7), dark ? .26 : 0, { life: [1.5, 2], h: .62 }); }   // 8-14 beads on the hem, below the waist, while it glides in
         if (t >= T_ADV) { const g = ease.io(c01((t - T_ADV) / (T_END - T_ADV))); A.pos.x = lerp(p0.x, B.x, g); A.pos.z = lerp(p0.z, B.z, g); }
         // 2a. the tip charge (0.08 -> 0.35 s): a compact crackling flare at the wand tip, growing through the wrist-flick / slash wind-up
         if (t < T_WIND) { if (t > .08) fx.charge(from, id, sm((t - .08) / (T_WIND - .08)), t); }
@@ -300,9 +321,9 @@
         if (t >= T_FIRE && t < T_POP) { const s = 1 + .32 * sm((t - T_FIRE) / (T_POP - T_FIRE)); V.group.scale.set(s, 1 + (s - 1) * .8, s); }
         if (t >= T_POP && !popped) {
           popped = true; V.group.visible = false; V.dead = true; V.group.scale.setScalar(1);   // gone: hidden whole, nothing left floating
-          fx.flash(hit, dark ? '#e8ffd0' : '#fff0ff', 1.2); fx.burst(hit, id, 30); fx.pool(V.pos.x, V.pos.z, .55, vteam); fx.blood(hit, dir, vteam, 52, 4.6); fx.cling(A.group, vteam, 12, dark ? .3 : 0);   // some of it lands on the winner's hem
+          fx.flash(hit, dark ? '#e8ffd0' : '#fff0ff', 1.2); fx.burst(hit, id, 30); fx.spatter({ victimTeam: vteam, origin: hit, impactDir: dir, attackType: 'burst', n: 70, pool: .55 });   // 360 degree overpressure burst, biased forward along the spell
         }
-        if (t >= T_POP && t < 1.05) { sprayAcc += dt * 110; const n = Math.floor(sprayAcc); if (n > 0) { sprayAcc -= n; fx.blood(hit, dir, vteam, n, 3.6); } }
+        if (t >= T_POP && t < 1.05) { sprayAcc += dt * 110; const n = Math.floor(sprayAcc); if (n > 0) { sprayAcc -= n; fx.spatter({ victimTeam: vteam, origin: hit, impactDir: dir, attackType: 'burst', n: Math.max(2, Math.round(n * .4)) }); } }
       });
     } finally {
       fx.beam.off(); fx.chargeOff(); fx.hold = false; if (!popped) { V.group.visible = false; V.dead = true; } V.group.scale.setScalar(1);   // the particles and decals finish on their own (fx.pump), then free themselves
