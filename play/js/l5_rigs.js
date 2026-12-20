@@ -330,10 +330,25 @@
       float wob = sin(uT * 2.1 + position.y * 9.0) * .5 + sin(uT * 3.7 + position.x * 13.0) * .25;
       transformed += uSwing * (sk + hr * 1.4);
       transformed.x += wob * (sk * .010 + hr * .016); transformed.z += wob * (sk * .012 + hr * .010); transformed.y -= (sk + hr) * length(uSwing) * .35;`;
-  function swayMaterial(U, map) {   // toon + vertex colours (or a baked colour map, when the file carries one) + the masked skirt / hair sway (r147 lower-cases custom glTF attributes: _skirt, _hair)
-    const t = new T.MeshToonMaterial(map ? { map, gradientMap: RAMP, side: T.DoubleSide } : { vertexColors: true, gradientMap: RAMP, side: T.DoubleSide });
-    t.onBeforeCompile = s => { Object.assign(s.uniforms, U); s.vertexShader = 'attribute float _skirt; attribute float _hair; uniform float uT; uniform vec3 uSwing; uniform vec2 uK;\n' + s.vertexShader.replace('#include <begin_vertex>', SWAY_F); };
-    t.customProgramCacheKey = () => map ? 'l5swaymap' : 'l5sway'; return t;
+  /* Surface layer (Werewolf pilot): a file that carries a normal map and a packed ORM map (R = ambient occlusion, G = roughness, B = metal; tools/blender/l5_surface.py + tools/l5_pack_surface.py) keeps the toon ramp
+     and gets (1) the normal map through the stock toon normalMap path, (2) a Blinn specular lobe whose exponent and strength come from the roughness map (matte fur .72-.88 gives almost nothing, skin .48-.62 a soft sheen,
+     claws and teeth .18-.32 a crisp glint; the same lobe as the apparel satin in l5_theme.js), and (3) the baked AO on the lit result (half strength, so the crevices darken but the form is not muddied).
+     Only materials whose file has the maps take this path; every other rig keeps the plain toon material. */
+  const SURF_F = `
+    #if NUM_DIR_LIGHTS > 0
+    { vec3 orm = texture2D(uOrm, vUv).rgb; float rr = clamp(orm.g, .08, 1.); float shin = max(4., 2. / pow(rr, 4.) - 2.); float ks = clamp((.70 - rr) * 2.5, 0., 1.);
+      vec3 vv = normalize(vViewPosition), sp = vec3(0.);
+      for (int i = 0; i < NUM_DIR_LIGHTS; i++) { vec3 L = directionalLights[i].direction; vec3 H = normalize(L + vv); sp += directionalLights[i].color * pow(max(dot(normal, H), 0.), shin) * max(dot(normal, L), 0.); }
+      outgoingLight += sp * ks * .55; outgoingLight *= mix(1., orm.r, .5); }
+    #endif
+    `;
+  function swayMaterial(U, map, ex) {   // toon + vertex colours (or a baked colour map, when the file carries one) + the masked skirt / hair sway (r147 lower-cases custom glTF attributes: _skirt, _hair); ex = { nrm, ns, orm }: the surface maps
+    const P = map ? { map, gradientMap: RAMP, side: T.DoubleSide } : { vertexColors: true, gradientMap: RAMP, side: T.DoubleSide };
+    if (ex && ex.nrm) { P.normalMap = ex.nrm; P.normalScale = ex.ns; }
+    const t = new T.MeshToonMaterial(P);
+    t.onBeforeCompile = s => { Object.assign(s.uniforms, U); s.vertexShader = 'attribute float _skirt; attribute float _hair; uniform float uT; uniform vec3 uSwing; uniform vec2 uK;\n' + s.vertexShader.replace('#include <begin_vertex>', SWAY_F);
+      if (ex && ex.orm) { s.uniforms.uOrm = { value: ex.orm }; s.fragmentShader = 'uniform sampler2D uOrm;\n' + s.fragmentShader.replace('#include <output_fragment>', SURF_F + '#include <output_fragment>'); } };
+    t.customProgramCacheKey = () => (map ? 'l5swaymap' : 'l5sway') + (ex ? '|surf' + (ex.nrm ? 'n' : '') + (ex.orm ? 'o' : '') : ''); return t;
   }
   /* the White King's chain lightning: the file's `lightning_strips` ribbon (UV u along the strip, v across) drawn additively with a bright head that runs along it, a hash-driven crackle that re-rolls 20 times a second and a soft edge.
      uT advances in update(); uI (L5.setLightning) is the surge: 1 = idle crackle, up to ~2.5 while he electrocutes a victim. A pure function of (uT, uI): nothing accumulates. */
@@ -370,7 +385,8 @@
       if (o.material && ((KING && o.material.metalness > .5) || (/^(vm_|vs_|im_|metal_)/.test(o.material.name) && o.material.metalness > .3)) && !o.material.userData.l5k) { const m = o.material.clone(); m.metalness = .35; m.roughness = Math.max(.4, m.roughness); if (m.emissive && !m.emissive.getHex()) { m.emissive.copy(m.color).multiplyScalar(.30); m.emissiveIntensity = 1; } if (rig.id === 'angel' && m.name === 'vm_wing_carbon') { m.emissive.copy(m.color).multiplyScalar(.5); m.emissiveIntensity = 1; } if (/^metal_/.test(m.name)) { m.color.multiplyScalar(.58); m.emissive.copy(m.color).multiplyScalar(.12); m.emissiveIntensity = 1; }   // silver hardware (metal_silver) blew out to white ribbons under the moon (the hardware of the Vampire, Violinist and Guitarist: all three use metal_silver)
         m.userData.l5k = 1; o.material = m; }   // no environment map in the game: full metal reads black, so metal parts keep a lit base colour
       const map = o.material && o.material.map;   // a baked colour texture (projected from the turnaround sheet) replaces the vertex colours; files without one keep working
-      if (o.geometry.attributes.color || (map && o.geometry.attributes.uv)) { const sw = o.isSkinnedMesh && o.geometry.attributes._skirt; o.material = sw ? (map ? swayMaterial(U, map) : sway) : (map ? new T.MeshToonMaterial({ map, gradientMap: RAMP, side: T.DoubleSide }) : plain); if (sw) body = o; }
+      const ex = o.material && (o.material.normalMap || o.material.roughnessMap) ? { nrm: o.material.normalMap, ns: o.material.normalScale ? o.material.normalScale.clone() : new T.Vector2(1, 1), orm: o.material.roughnessMap } : null;   // the surface maps (normal, packed ORM) when the file carries them: the loader already flipped normalScale.y for a mesh without tangents
+      if (o.geometry.attributes.color || (map && o.geometry.attributes.uv)) { const sw = o.isSkinnedMesh && o.geometry.attributes._skirt; o.material = sw ? (map ? swayMaterial(U, map, ex) : sway) : (map ? new T.MeshToonMaterial({ map, gradientMap: RAMP, side: T.DoubleSide }) : plain); if (sw) body = o; }
       else if (o.material && o.material.emissive) { o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity, 1.4); if (/^im_flame/.test(o.material.name) && !o.material.userData.l5f) { o.material.userData.l5f = o.material.emissiveIntensity; (rig.glbFlames = rig.glbFlames || []).push(o.material); } } });   // the Violinist's green flame eyes: update() flickers them
     if (body && !rig.noInk) body.add(inkSkinned(body, rig.inkW));
     if (rig.daX) root.traverse(o => { if (o.isSkinnedMesh && !o.userData.ink && o !== body && o.material && !/^im_/.test(o.material.name)) o.add(inkSkinned(o, (rig.id === 'angel' && /wing/.test(o.name + ':' + o.material.name)) ? Math.min(rig.inkW, .0024) : rig.inkW)); });   // wings, halo, sword: the same bold outline as the body   // (the werewolf has no outline hull: where its sleeve / coat seam opens, the hull showed through as black cracks)
