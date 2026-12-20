@@ -231,13 +231,59 @@
     await wait(.55); V.group.visible = false; V.dead = true; if (king) L5.setLightning(L.rig, 1);
     await go(A, B, .6, ease.io);
   }
+  /* ---------- the Wizard kill (Light / Dark): wind-up -> bolt -> impact -> balloon pop + team-coded blood and glitter -> glide onto the square. One timeline, every pose a pure function of t (mod.cast), all FX pooled in l5_fx.js ---------- */
+  /* the wizard kill pose at time t (s): a pure function of (rig, t), shared by capWizard and the bone-step test */
+  const _sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, _c01 = u => Math.max(0, Math.min(1, u));
+  function wizPose(L, t) {
+    const dark = L.id === 'wizard_dark', u = t < 1.15 ? _sm(t / .35) : 1 - _sm((t - 1.15) / .4); let flick = 0, off = [0, 0, 0];
+    if (t < 1.15) {
+      if (dark) { const w = 1 - _sm((t - .1) / .22); off = [-.28 * w, .10 * w, -.12 * w]; flick = .42 * Math.pow(Math.sin(Math.PI * _c01((t - .3) / .13)), 2); }   // a fast whipping slash, then the thrust
+      else { const w = Math.pow(Math.sin(Math.PI * _c01(t / .38)), 2); off = [.16 * w, .12 * w, 0]; flick = .46 * Math.pow(Math.sin(Math.PI * _c01((t - .28) / .17)), 2); }   // a sweeping arc ending in a crisp wrist-flick
+    }
+    L.mod.cast(L.rig, L.t + t, u, flick, off);
+  }
+  async function capWizard(A, V, B) {
+    const L = A.ch.l5, rg = L.rig, mod = L.mod, id = L.id, dark = id === 'wizard_dark', low = tier() === 'mobile', vh = V.ch.hSq || 1.66, vteam = V.ch.team === 'black' ? 'black' : 'white';
+    face(A, V.pos); face(V, A.pos); L.busy = true;
+    const fx = VG.L5FX.makeFx(X.scene, low); fx.hold = true; fx.pump();
+    const p0 = A.pos.clone(), hit = new T.Vector3(V.pos.x, vh * .52, V.pos.z), from = new T.Vector3(), dir = V.pos.clone().sub(A.pos).setY(0).normalize(), P = VG.L5FX.PAL[id];
+    const tip = rg.glb && rg.glb.byName && rg.glb.byName.wand_tip, sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, c01 = u => Math.max(0, Math.min(1, u));
+    const T_WIND = .35, T_FIRE = .65, T_POP = .73, T_ADV = 1.15, T_END = 1.65;
+    let tPrev = 0, charged = false, hitDone = false, popped = false, beamOff = false, sprayAcc = 0, sparkAcc = 0;
+    try {
+      await stageTimeline(T_END, t => {
+        const dt = Math.max(0, t - tPrev); tPrev = t;
+        // 1. the pose (wizPose): wind-up eases the cast in (0 -> .35 s); from 1.15 s it eases back out while the wizard glides (no snap at either end)
+        wizPose(L, t); if (L5.update) L5.update(rg, dt);
+        if (tip) tip.getWorldPosition(from); else from.set(A.pos.x, 1.35, A.pos.z).addScaledVector(dir, .5);
+        // glide onto the victim's square
+        if (t >= T_ADV) { const g = ease.io(c01((t - T_ADV) / (T_END - T_ADV))); A.pos.x = lerp(p0.x, B.x, g); A.pos.z = lerp(p0.z, B.z, g); }
+        // 2. the bolt (0.35 -> 0.65 s travels, fades by 0.83 s)
+        if (t >= T_WIND - .03 && !charged) { charged = true; fx.flash(from, P.mid, .9); fx.burst(from, id, 10); }
+        if (t >= T_WIND && t < T_FIRE + .18) { const reach = sm((t - T_WIND) / (T_FIRE - T_WIND)), alpha = t < T_FIRE ? 1 : 1 - sm((t - T_FIRE) / .18); fx.beam.set(id, from, hit, reach, alpha, t); sparkAcc += dt * 70; const n = Math.floor(sparkAcc); if (n > 0) { sparkAcc -= n; fx.burst(from, id, n); } }
+        else if (t >= T_FIRE + .18 && !beamOff) { beamOff = true; fx.beam.off(); }
+        // 3. impact (0.65 s): hit-stop, flare, shake, then the balloon (1.0 -> 1.32 over 80 ms) and the pop
+        if (t >= T_FIRE && !hitDone) { hitDone = true; hs(60); shake(.5); lens(A, V, .7, .4, .6); fx.flash(hit, dark ? '#b8ff7a' : '#ff9cf0', 1.0); fx.burst(hit, id, 24); }
+        if (t >= T_FIRE && t < T_POP) { const s = 1 + .32 * sm((t - T_FIRE) / (T_POP - T_FIRE)); V.group.scale.set(s, 1 + (s - 1) * .8, s); }
+        if (t >= T_POP && !popped) {
+          popped = true; V.group.visible = false; V.dead = true; V.group.scale.setScalar(1);   // gone: hidden whole, nothing left floating
+          fx.flash(hit, dark ? '#e8ffd0' : '#fff0ff', 1.2); fx.burst(hit, id, 30); fx.pool(V.pos.x, V.pos.z, .55, vteam); fx.blood(hit, dir, vteam, 52, 4.6);
+        }
+        if (t >= T_POP && t < 1.05) { sprayAcc += dt * 110; const n = Math.floor(sprayAcc); if (n > 0) { sprayAcc -= n; fx.blood(hit, dir, vteam, n, 3.6); } }
+      });
+    } finally {
+      fx.beam.off(); fx.hold = false; if (!popped) { V.group.visible = false; V.dead = true; } V.group.scale.setScalar(1);   // the particles and decals finish on their own (fx.pump), then free themselves
+      A.pos.x = B.x; A.pos.z = B.z; L.busy = false; try { mod.idle(rg, L.t); } catch (e) {}
+    }
+  }
   async function l5Cap(A, V, B) {
     const id = A.ch.l5.id, cam = VG.WM && VG.WM.camPush ? VG.WM.camPush(A, V, .6) : null;
     try {
       if (id === 'guitarist') await capSonic(A, V, B, pick(id, 3), id);
       else if (id === 'violinist') await capSonic(A, V, B, pick(id, 2), id);
       else if (id === 'queen') await capQueen(A, V, B);
-      else if (id === 'white_pawn' || id === 'white_king' || id === 'devil' || id === 'angel' || id === 'wizard_light' || id === 'wizard_dark') await capPawn(A, V, B);
+      else if (id === 'wizard_light' || id === 'wizard_dark') await capWizard(A, V, B);
+      else if (id === 'white_pawn' || id === 'white_king' || id === 'devil' || id === 'angel') await capPawn(A, V, B);
       else await capVampire(A, V, B);
     } finally { if (cam) cam(); }
   }
@@ -248,5 +294,5 @@
     SEQL5[t + 'Move'] = (A, B) => (A.ch && A.ch.l5 ? l5Move(A, B) : VG.SEQW[t + 'Move'](A, B));
     SEQL5[t + 'Cap'] = (A, V, B) => (A.ch && A.ch.l5 ? l5Cap(A, V, B) : VG.SEQW[t + 'Cap'](A, V, B));
   });
-  VG.SEQL5 = SEQL5; VG.L5T = { WHO, build, preload, SEQL5, tier };
+  VG.SEQL5 = SEQL5; VG.L5T = { WHO, build, preload, SEQL5, tier, wizPose };
 })();

@@ -1,0 +1,162 @@
+/* Void Gambit - Level 5 wizard kill FX (VG.L5FX). Needs THREE only. Everything is in WORLD coordinates under `parent` (the scene root) and POOLED: nothing is allocated per frame.
+   - makeFx(parent, low) -> fx:
+       fx.beam.set(id, from, to, reach, alpha, t)   the wand bolt: a soft glow ribbon, a white-hot core ribbon and two thin crackling arcs (jagged, re-rolled 24x a second). id = 'wizard_light' | 'wizard_dark' picks the colours.
+           Light: incandescent magenta #ff1493 -> violet #da70d6, white-hot core. Dark: toxic jade #107c10 -> emerald #00ff66, yellow-green core.
+       fx.beam.off()
+       fx.flash(pos, hex, size)                      one additive sprite flare
+       fx.burst(pos, id, n)                          sparks of the victor's colour
+       fx.blood(pos, dir, victimTeam, n, speed)      a directional spray of drops + glitter, coloured by the VICTIM's side:
+           white: neon cyan #00f0ff / #38d9ff on a #0099cc wet base + ice-cyan / white glitter;  black: royal cobalt #0d3b9c / #1545c2 on a #071c4d base + sapphire / silver-blue glitter.
+           Drops that land leave a wet decal on the tile (held ~2.2 s, then faded over 1 s) and the glitter flecks stay twinkling for 2-3 s, then fade.
+       fx.pool(x, z, r, team)                        a bigger wet puddle under the hit
+       fx.pump()                                     starts the self-driving update loop (it runs until nothing is alive, then disposes the fx); call fx.hold = true while a sequence runs and false at its end
+   Cost: one Points (180 Full / 80 Low), one InstancedMesh of drops (110 / 56), 22 / 12 decal discs, four ribbon meshes, one sprite. Additive blending, depthWrite off. */
+(function () {
+  'use strict';
+  const VG = (window.VG = window.VG || {}), T = window.THREE, PI = Math.PI;
+  const PAL = {
+    wizard_light: { outer: '#ff1493', mid: '#da70d6', core: '#fff0ff', spark: ['#ff1493', '#da70d6', '#ffffff', '#f0b8ff'] },
+    wizard_dark: { outer: '#107c10', mid: '#00ff66', core: '#e8ff4a', spark: ['#00ff66', '#107c10', '#d8ff5a', '#7dffa8'] }
+  };
+  const BLOOD = {
+    white: { drops: ['#00f0ff', '#38d9ff'], base: '#0099cc', glit: ['#eaffff', '#b8f6ff', '#ffffff', '#7ff0ff'] },
+    black: { drops: ['#0d3b9c', '#1545c2'], base: '#071c4d', glit: ['#9fbcff', '#cfd9ee', '#7a98ff', '#e2e8f5'] }
+  };
+  const _z = new T.Vector3(0, 0, 1), _o = new T.Object3D(), _a = new T.Vector3(), _b = new T.Vector3(), _w1 = new T.Vector3(), _w2 = new T.Vector3(), _c = new T.Color(), _up = new T.Vector3(0, 1, 0);
+  const hash = (i, s, k) => { const x = Math.sin(i * 12.9898 + s * 78.233 + k * 37.719) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+  const rnd = () => Math.random();
+
+  function glowTex() {
+    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.28, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return new T.CanvasTexture(c);
+  }
+
+  /* a crossed-quad ribbon (two perpendicular strips, so it reads from every angle) of SEG segments, one geometry, positions rewritten per frame */
+  function ribbon(parent, SEG, hw, amp, opacity, order) {
+    const nv = (SEG + 1) * 4, pos = new Float32Array(nv * 3), col = new Float32Array(nv * 3), idx = [];
+    for (let i = 0; i < SEG; i++) { const a = i * 4, b = (i + 1) * 4; idx.push(a, a + 1, b, a + 1, b + 1, b, a + 2, a + 3, b + 2, a + 3, b + 3, b + 2); }
+    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3).setUsage(T.DynamicDrawUsage)); geo.setAttribute('color', new T.BufferAttribute(col, 3).setUsage(T.DynamicDrawUsage)); geo.setIndex(idx);
+    const mat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false });
+    const mesh = new T.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = order || 6; mesh.visible = false; mesh.userData.noMerge = true; parent.add(mesh);
+    return { SEG, hw, amp, mesh, geo, mat, pos, col, opacity };
+  }
+  function paint(r, ca, cb) {   // a gradient along the length: ca at the wand, cb at the target, fading to nothing at the tail end
+    for (let i = 0; i <= r.SEG; i++) { const u = i / r.SEG; _c.copy(ca).lerp(cb, u); const k = Math.min(1, u * 8) * (1 - .15 * u); for (let j = 0; j < 4; j++) { const o = (i * 4 + j) * 3; r.col[o] = _c.r * k; r.col[o + 1] = _c.g * k; r.col[o + 2] = _c.b * k; } }
+    r.geo.attributes.color.needsUpdate = true;
+  }
+  function layout(r, from, to, reach, step, seed, scaleW) {
+    _a.copy(to).sub(from); const len = _a.length() || 1; _a.divideScalar(len); _w1.crossVectors(_a, _up); if (_w1.lengthSq() < 1e-4) _w1.set(1, 0, 0); _w1.normalize(); _w2.crossVectors(_a, _w1).normalize();
+    for (let i = 0; i <= r.SEG; i++) {
+      const u = i / r.SEG, env = Math.pow(Math.sin(PI * u), .7) * r.amp * Math.min(1, len * .35), j1 = hash(i, step, seed) * env, j2 = hash(i, step, seed + 5) * env;
+      const w = r.hw * scaleW * (i === r.SEG ? .25 : 1 - .45 * u * u) * (i === 0 ? .6 : 1);
+      _b.copy(from).addScaledVector(_a, len * u * reach).addScaledVector(_w1, j1).addScaledVector(_w2, j2);
+      const o = i * 12, P = r.pos;
+      P[o] = _b.x + _w1.x * w; P[o + 1] = _b.y + _w1.y * w; P[o + 2] = _b.z + _w1.z * w;
+      P[o + 3] = _b.x - _w1.x * w; P[o + 4] = _b.y - _w1.y * w; P[o + 5] = _b.z - _w1.z * w;
+      P[o + 6] = _b.x + _w2.x * w; P[o + 7] = _b.y + _w2.y * w; P[o + 8] = _b.z + _w2.z * w;
+      P[o + 9] = _b.x - _w2.x * w; P[o + 10] = _b.y - _w2.y * w; P[o + 11] = _b.z - _w2.z * w;
+    }
+    r.geo.attributes.position.needsUpdate = true;
+  }
+
+  function makeFx(parent, low) {
+    const NS = low ? 80 : 180, ND = low ? 56 : 110, NC = low ? 12 : 22, tex = glowTex(), fx = { hold: false, t: 0, _dead: false, _pump: false };
+    /* ---- the bolt ---- */
+    const glow = ribbon(parent, 18, .14, .06, .75, 6), core = ribbon(parent, 18, .045, .02, 1, 7), arc1 = ribbon(parent, 14, .022, .26, .95, 7), arc2 = ribbon(parent, 14, .022, .26, .95, 7), rib = [glow, core, arc1, arc2];
+    const beam = fx.beam = { on: false, id: '', _step: -1 };
+    beam.set = (id, from, to, reach, alpha, t) => {
+      const P = PAL[id]; if (!P) return; if (beam.id !== id) { beam.id = id; paint(glow, new T.Color(P.outer), new T.Color(P.mid)); paint(core, new T.Color(P.core), new T.Color('#ffffff')); paint(arc1, new T.Color(P.mid), new T.Color(P.core)); paint(arc2, new T.Color(P.outer), new T.Color(P.mid)); }
+      const step = Math.floor(t * 24); beam.on = alpha > .01; rib.forEach(r => { r.mesh.visible = beam.on; r.mat.opacity = r.opacity * alpha; });
+      if (!beam.on) return; const pulse = 1 + .18 * Math.sin(t * 60);
+      layout(glow, from, to, reach, step, 1, pulse); layout(core, from, to, reach, step, 2, pulse); layout(arc1, from, to, reach, step, 3, 1); layout(arc2, from, to, reach, step, 9, 1);
+    };
+    beam.off = () => { beam.on = false; rib.forEach(r => { r.mesh.visible = false; }); };
+    /* ---- sparks + glitter: one Points, additive; glitter that lands stays and twinkles ---- */
+    const sg = new T.BufferGeometry(), SP = new Float32Array(NS * 3), SV = new Float32Array(NS * 3), SC = new Float32Array(NS * 3), SB = new Float32Array(NS * 3), sAge = new Float32Array(NS).fill(9), sLife = new Float32Array(NS), sG = new Float32Array(NS), sRest = new Uint8Array(NS), sPh = new Float32Array(NS), sHold = new Float32Array(NS), sLive = new Uint8Array(NS);
+    for (let i = 0; i < NS; i++) SP[i * 3 + 1] = -50;
+    sg.setAttribute('position', new T.BufferAttribute(SP, 3).setUsage(T.DynamicDrawUsage)); sg.setAttribute('color', new T.BufferAttribute(SC, 3).setUsage(T.DynamicDrawUsage));
+    const smat = new T.PointsMaterial({ size: low ? .13 : .1, map: tex, vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false, sizeAttenuation: true, fog: false });
+    const pts = new T.Points(sg, smat); pts.frustumCulled = false; pts.renderOrder = 8; pts.userData.noMerge = true; parent.add(pts); let sNext = 0;
+    function spark(o, dir, spd, spread, life, hex, g, hold, twinkle) {
+      const i = sNext, j = i * 3; sNext = (sNext + 1) % NS;
+      SP[j] = o.x; SP[j + 1] = o.y; SP[j + 2] = o.z; const s = spd * (.5 + rnd() * .8);
+      SV[j] = (dir.x + (rnd() - .5) * spread) * s; SV[j + 1] = (dir.y + (rnd() - .5) * spread) * s; SV[j + 2] = (dir.z + (rnd() - .5) * spread) * s;
+      _c.set(hex); SB[j] = _c.r; SB[j + 1] = _c.g; SB[j + 2] = _c.b; sAge[i] = 0; sLife[i] = life * (.7 + rnd() * .6); sG[i] = g; sRest[i] = 0; sHold[i] = hold || 0; sPh[i] = rnd() * 6.28 * (twinkle ? 1 : 0); sLive[i] = 1;
+    }
+    fx.burst = (pos, id, n) => { const P = PAL[id]; if (!P) return; _a.set(0, 0, 0); for (let k = 0; k < Math.round(n * (low ? .5 : 1)); k++) { _a.set(rnd() - .5, rnd() * .9 + .1, rnd() - .5).normalize(); spark(pos, _a, 3.2, .25, .55, P.spark[k % P.spark.length], .6, 0, false); } };
+    fx.flash = (pos, hex, size) => { f.t = 0; f.size = size || 1.6; f.s.position.copy(pos); f.s.material.color.set(hex); f.s.visible = true; f.on = true; };
+    const f = { s: new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false })), t: 9, on: false, size: 1.6 }; f.s.visible = false; f.s.renderOrder = 9; f.s.userData.noMerge = true; parent.add(f.s);
+    /* ---- blood drops (instanced, gravity) and the wet decals they leave ---- */
+    const dgeo = new T.SphereGeometry(.024, 8, 6), dmat = new T.MeshBasicMaterial({ fog: false }), drops = new T.InstancedMesh(dgeo, dmat, ND); drops.frustumCulled = false; drops.userData.noMerge = true; parent.add(drops);
+    const DP = new Float32Array(ND * 3), DV = new Float32Array(ND * 3), dAge = new Float32Array(ND).fill(9), dLife = new Float32Array(ND), dSz = new Float32Array(ND), dRest = new Uint8Array(ND), dTeam = new Uint8Array(ND); let dNext = 0, dFlush = false;
+    drops.setColorAt(0, _c.set('#000000')); _o.position.set(0, -50, 0); _o.scale.setScalar(0); _o.updateMatrix(); for (let i = 0; i < ND; i++) drops.setMatrixAt(i, _o.matrix); drops.instanceMatrix.needsUpdate = true;
+    const cgeo = new T.CircleGeometry(1, 20), decals = []; let cNext = 0;
+    for (let i = 0; i < NC; i++) { const m = new T.Mesh(cgeo, new T.MeshStandardMaterial({ color: '#0099cc', emissive: '#00aadd', emissiveIntensity: .3, roughness: .06, metalness: .2, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.rotation.x = -PI / 2; m.visible = false; m.userData.noMerge = true; parent.add(m); decals.push({ m, on: false, t: 0, r1: .1, hold: 2.2 }); }
+    function decal(x, z, r, hex, glowHex, hold) {
+      const d = decals[cNext]; cNext = (cNext + 1) % NC; d.on = true; d.t = 0; d.r1 = r * (.8 + rnd() * .5); d.hold = hold || 2.2; d.m.position.set(x, .013 + .0004 * cNext, z); d.m.rotation.z = rnd() * 6.28; d.m.scale.set(.001, .001, 1);
+      d.m.material.color.set(hex); d.m.material.emissive.set(glowHex); d.m.visible = true; d.m.material.opacity = .9;
+    }
+    fx.pool = (x, z, r, team) => { const B = BLOOD[team] || BLOOD.white; decal(x, z, r, B.base, B.drops[0], 2.6); };
+    fx.blood = (pos, dir, team, n, speed) => {
+      const B = BLOOD[team] || BLOOD.white, ti = team === 'black' ? 1 : 0, nn = Math.round(n * (low ? .5 : 1));
+      for (let k = 0; k < nn; k++) {   // drops
+        const i = dNext, jj = i * 3, s = speed * (.45 + rnd() * .75);
+        dNext = (dNext + 1) % ND; DP[jj] = pos.x; DP[jj + 1] = pos.y; DP[jj + 2] = pos.z;
+        DV[jj] = (dir.x + (rnd() - .5) * .9) * s; DV[jj + 1] = (dir.y + .35 + (rnd() - .3) * .9) * s; DV[jj + 2] = (dir.z + (rnd() - .5) * .9) * s;
+        dAge[i] = 0; dLife[i] = 1.4; dSz[i] = .6 + rnd() * 1.1; dRest[i] = 0; dTeam[i] = ti; _c.set(B.drops[k % B.drops.length]); drops.setColorAt(i, _c);
+      }
+      if (drops.instanceColor) drops.instanceColor.needsUpdate = true;
+      for (let k = 0; k < Math.round(nn * 1.1); k++) {   // glitter: flies, lands, stays and twinkles 2-3 s
+        _a.set(dir.x + (rnd() - .5) * 1.1, dir.y + .3 + rnd() * .7, dir.z + (rnd() - .5) * 1.1); spark(pos, _a.normalize(), speed * .9, .3, 1.1, B.glit[k % B.glit.length], 1, 2 + rnd() * 1.2, true);
+      }
+    };
+    /* ---- the update (all pooled, no allocation) ---- */
+    let any = 0;
+    fx.step = dt => {
+      dt = Math.min(dt, .05); fx.t += dt; any = 0;
+      for (let i = 0; i < NS; i++) {
+        if (!sLive[i]) continue; const j = i * 3; sAge[i] += dt;
+        if (sAge[i] >= sLife[i]) { sLive[i] = 0; SP[j + 1] = -50; SC[j] = SC[j + 1] = SC[j + 2] = 0; continue; }
+        any++;
+        if (!sRest[i]) {
+          SV[j + 1] -= 9.8 * sG[i] * dt; SP[j] += SV[j] * dt; SP[j + 1] += SV[j + 1] * dt; SP[j + 2] += SV[j + 2] * dt;
+          if (SP[j + 1] <= .025 && sHold[i] > 0) { SP[j + 1] = .025; sRest[i] = 1; sLife[i] = sAge[i] + sHold[i]; }   // a glitter fleck lands and stays
+        }
+        const fade = Math.min(1, (sLife[i] - sAge[i]) / (sRest[i] ? .9 : .3)), tw = sPh[i] > 0 ? .5 + .5 * Math.sin(fx.t * 13 + sPh[i]) * Math.sin(fx.t * 5.3 + sPh[i] * 2) : 1, k = fade * (sPh[i] > 0 ? .35 + .9 * Math.max(0, tw) : 1);
+        SC[j] = SB[j] * k; SC[j + 1] = SB[j + 1] * k; SC[j + 2] = SB[j + 2] * k;
+      }
+      sg.attributes.position.needsUpdate = true; sg.attributes.color.needsUpdate = true;
+      let dOn = false;
+      for (let i = 0; i < ND; i++) {
+        if (dAge[i] >= dLife[i]) continue; dOn = true; any++; dAge[i] += dt; const j = i * 3;
+        if (!dRest[i]) {
+          DV[j + 1] -= 9.8 * dt; DP[j] += DV[j] * dt; DP[j + 1] += DV[j + 1] * dt; DP[j + 2] += DV[j + 2] * dt;
+          if (DP[j + 1] <= .02) { DP[j + 1] = .02; dRest[i] = 1; dAge[i] = Math.max(dAge[i], dLife[i] - .5); if (rnd() < .55) { const B = BLOOD[dTeam[i] ? 'black' : 'white']; decal(DP[j], DP[j + 2], .05 + dSz[i] * .05, B.base, B.drops[0], 2.0 + rnd() * .6); } }
+        }
+        const fadeK = Math.min(1, (dLife[i] - dAge[i]) / .35); _o.position.set(DP[j], DP[j + 1], DP[j + 2]);
+        if (!dRest[i]) { const sp = Math.sqrt(DV[j] * DV[j] + DV[j + 1] * DV[j + 1] + DV[j + 2] * DV[j + 2]); if (sp > .05) { _a.set(DV[j] / sp, DV[j + 1] / sp, DV[j + 2] / sp); _o.quaternion.setFromUnitVectors(_z, _a); const k = dSz[i]; _o.scale.set(k * .8, k * .8, k * (1 + Math.min(4.5, sp * .9))); } }
+        else { _o.quaternion.identity(); const k = dSz[i] * fadeK * 1.4; _o.scale.set(k, k * .2, k); }
+        _o.updateMatrix(); drops.setMatrixAt(i, _o.matrix);
+      }
+      if (dOn || dFlush) { drops.instanceMatrix.needsUpdate = true; dFlush = dOn; }
+      decals.forEach(d => { if (!d.on) return; any++; d.t += dt; const g = Math.min(1, d.t / .16), u = Math.max(0, (d.t - d.hold) / 1.0); d.m.scale.set(Math.max(.001, d.r1 * (1 - Math.pow(1 - g, 3))), Math.max(.001, d.r1 * .88 * (1 - Math.pow(1 - g, 3))), 1); d.m.material.opacity = .8 * (1 - u); if (u >= 1) { d.on = false; d.m.visible = false; } });
+      if (f.on) { any++; f.t += dt; const u = Math.min(1, f.t / .38); f.s.scale.setScalar(f.size * (.5 + 2.4 * (1 - Math.pow(1 - u, 2)))); f.s.material.opacity = .8 * Math.pow(1 - u, 2); if (u >= 1) { f.on = false; f.s.visible = false; } }
+      fx._busy = any > 0;
+    };
+    fx.busy = () => fx.hold || beam.on || fx._busy;
+    /* the self-driving loop: steps the pool until nothing is alive, then frees the GPU resources (decals keep fading after the sequence has ended) */
+    fx.pump = async () => {
+      if (fx._pump) return; fx._pump = true; const X = VG.S3; let last = performance.now();
+      try { do { await X.tween(.1, () => { const n = performance.now(); fx.step((n - last) / 1000); last = n; }, X.ease.lin); } while (fx.busy() && !fx._dead); } finally { fx._pump = false; fx.dispose(); }
+    };
+    fx.dispose = () => {
+      if (fx._dead) return; fx._dead = true;
+      rib.forEach(r => { parent.remove(r.mesh); r.geo.dispose(); r.mat.dispose(); }); parent.remove(pts); sg.dispose(); smat.dispose(); parent.remove(drops); drops.dispose(); dgeo.dispose(); dmat.dispose();
+      decals.forEach(d => { parent.remove(d.m); d.m.material.dispose(); }); cgeo.dispose(); parent.remove(f.s); f.s.material.dispose(); tex.dispose();
+    };
+    return fx;
+  }
+
+  VG.L5FX = { makeFx, PAL, BLOOD };
+})();

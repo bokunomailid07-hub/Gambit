@@ -66,9 +66,9 @@
       run(rig, P, { L: { up: [-.07 * Math.sin(cyc), 0, 0], hd: [.03 * Math.sin(cyc), 0, 0] }, R: { up: [.012 * Math.sin(cyc), 0, 0] } }); wind(rig, t, WALK_V, dark ? .5 : .4); return P;
     }
     /* the cast pose: the right arm thrust out (the sculpt's own extended arm), the wand along it; u = 0..1 eases it in over a second. Placeholder for the finisher pass. */
-    function cast(rig, t, u) {
-      u = u == null ? sm(t / 1.0) : u; const P = STAND(); P.chest[0] += .06 * u; P.spine[0] += .05 * u; P.head[0] += .03 * u;
-      run(rig, P, { R: { aim: { rel: dark ? [-.06, .10, .70] : [-.10, .18, .66], pole: [-.4, -.8, -.1], u }, hd: [-.25 * u, 0, 0] }, L: dark ? { aim: { rel: [.20, .26, .30], pole: [.5, -.2, -.4], u }, hd: [0, 0, 0] } : {} }); wind(rig, t, 0, .6); return P;
+    function cast(rig, t, u, flick, off) {   // flick: extra wrist angle (rad); off: [x, y, z] added to the reach target (the sweep / whip of the arm)
+      u = u == null ? sm(t / 1.0) : u; flick = flick || 0; off = off || [0, 0, 0]; const P = STAND(); P.chest[0] += .06 * u; P.spine[0] += .05 * u; P.head[0] += .03 * u;
+      run(rig, P, { R: { aim: { rel: dark ? [-.06 + off[0], .10 + off[1], .70 + off[2]] : [-.10 + off[0], .18 + off[1], .66 + off[2]], pole: [-.4, -.8, -.1], u }, hd: [-.25 * u + flick, 0, 0] }, L: dark ? { aim: { rel: [.20, .26, .30], pole: [.5, -.2, -.4], u }, hd: [0, 0, 0] } : {} }); wind(rig, t, 0, .6); return P;
     }
     return { WALK_T, WALK_V, STRIDE, STAND, stand, idle, walk, cast, arms, aim };
   }
