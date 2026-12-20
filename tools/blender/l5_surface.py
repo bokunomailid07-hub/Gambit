@@ -3,7 +3,7 @@ ORM map (R = ambient occlusion, G = roughness, B = metal) for the Werewolf's sin
 
 Run inside Blender (Blender MCP):
     exec(open('C:/.../tools/blender/l5_surface.py').read()); run('full'); run('mobile')
-It imports play/assets/l5/white_queen_werewolf_<tier>.glb, bakes, and writes <out>/ww_<tier>_nrm.png and ww_<tier>_orm.png.
+It imports tools/raw_glb/level5_raw/white_queen_werewolf_<tier>_base.glb (the file before any surface pass), bakes, and writes <out>/ww_<tier>_nrm.png, ww_<tier>_orm.png and ww_<tier>_alb.png (the repainted colour atlas).
 tools/l5_pack_surface.py then compresses them and writes them into the GLB (normalTexture, occlusionTexture, metallicRoughnessTexture).
 
 What is baked (everything is procedural from the mesh, in the atlas the file already has):
@@ -67,7 +67,7 @@ def dilate(arr, cov, iters=10):
 
 def load_scene(tier):
     for o in list(bpy.data.objects): bpy.data.objects.remove(o, do_unlink=True)
-    bpy.ops.import_scene.gltf(filepath=f'{ROOT}/play/assets/l5/white_queen_werewolf_{tier}.glb')
+    bpy.ops.import_scene.gltf(filepath=f'{ROOT}/tools/raw_glb/level5_raw/white_queen_werewolf_{tier}_base.glb')   # the file as it was before any surface pass, so the bake is repeatable
     m = max((o for o in bpy.data.objects if o.type == 'MESH'), key=lambda o: len(o.data.polygons))
     return m
 
@@ -91,7 +91,7 @@ def vertex_data(m, rng):
     uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers[0].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
     lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv); vuv = np.zeros((nv, 2), np.float32); vuv[lv] = uv
     lum = np.full(nv, .4, np.float32)
-    tex = next((n for n in bpy.data.images if n.size[0] >= 1024 and not n.name.startswith('ww_')), None)   # the file's own baked colour map
+    tex = next((n for n in bpy.data.images if n.size[0] >= 1024 and not n.name.startswith('ww_')), None)   # the base file's own colour map (its only image)
     if tex is not None:
         W_, H_ = tex.size; px = np.array(tex.pixels[:], np.float32).reshape(H_, W_, 4); ix = np.clip((vuv[:, 0] * W_).astype(int), 0, W_ - 1); iy = np.clip((vuv[:, 1] * H_).astype(int), 0, H_ - 1); lum = px[iy, ix, :3].mean(1)
     return dict(P=P, N=Nv, dom=dom, grp=grp, tv=tv.reshape(-1, 3), tl=tl.reshape(-1, 3), uv=uv, nv=nv, lum=lum)
@@ -152,20 +152,20 @@ def flow_vectors(D, R):
     return f
 
 
-def rasterize(D, R, ao, flow):
+def rasterize(D, R, ao, flow, res_=N, extra=None):
     tv, tl, uvl, P, Nv = D['tv'], D['tl'], D['uv'], D['P'], D['N']
-    ch = 3 + 3 + 6 + 2   # pos, normal, [ao, skin, claw, musc, head, mouth], uvdir
-    buf = np.zeros((N, N, ch), np.float32); cov = np.zeros((N, N), bool)
+    nx_ = 0 if extra is None else extra.shape[1]; ch = 3 + 3 + 6 + 2 + nx_   # pos, normal, [ao, skin, claw, musc, head, mouth], uvdir, extras
+    buf = np.zeros((res_, res_, ch), np.float32); cov = np.zeros((res_, res_), bool)
     vattr = np.stack([ao, R['skin'], R['claw'], R['musc'], R['head'], R['mouth']], 1).astype(np.float32)
     for t in range(len(tv)):
-        a, b, c = tv[t]; uv = uvl[tl[t]] * N   # pixel space (v up)
+        a, b, c = tv[t]; uv = uvl[tl[t]] * res_   # pixel space (v up)
         p0, p1, p2 = P[a], P[b], P[c]; e1, e2 = p1 - p0, p2 - p0; n = np.cross(e1, e2); nl = np.linalg.norm(n)
         if nl < 1e-12: continue
         n = n / nl; d1, d2 = uv[1] - uv[0], uv[2] - uv[0]
         den = d1[0] * d2[1] - d1[1] * d2[0]
         if abs(den) < 1e-9: continue
         x0, x1 = int(np.floor(uv[:, 0].min() - .5)), int(np.ceil(uv[:, 0].max() + .5)); y0, y1 = int(np.floor(uv[:, 1].min() - .5)), int(np.ceil(uv[:, 1].max() + .5))
-        x0, y0 = max(x0, 0), max(y0, 0); x1, y1 = min(x1, N - 1), min(y1, N - 1)
+        x0, y0 = max(x0, 0), max(y0, 0); x1, y1 = min(x1, res_ - 1), min(y1, res_ - 1)
         if x1 < x0 or y1 < y0: continue
         gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + .5, np.arange(y0, y1 + 1) + .5)
         q = np.stack([gx - uv[0, 0], gy - uv[0, 1]], -1)
@@ -179,7 +179,9 @@ def rasterize(D, R, ao, flow):
             ff = flow[vi] - n * np.dot(flow[vi], n); ll = np.linalg.norm(ff); ff = ff / ll if ll > 1e-6 else (e1 / (np.linalg.norm(e1) + 1e-9))
             M = np.stack([e1, e2], 1); sol = np.linalg.lstsq(M, ff, rcond=None)[0]; du = sol[0] * d1 + sol[1] * d2; dl = np.linalg.norm(du); fc.append(du / dl if dl > 1e-9 else np.array([0, 1.]))
         fc = np.array(fc)
-        vals = np.concatenate([L @ P[[a, b, c]], L @ Nv[[a, b, c]], L @ vattr[[a, b, c]], L @ fc], 1)
+        parts = [L @ P[[a, b, c]], L @ Nv[[a, b, c]], L @ vattr[[a, b, c]], L @ fc]
+        if extra is not None: parts.append(L @ extra[[a, b, c]])
+        vals = np.concatenate(parts, 1)
         yy, xx = np.nonzero(ins); buf[y0 + yy, x0 + xx] = vals; cov[y0 + yy, x0 + xx] = True
     return buf, cov
 
@@ -231,8 +233,70 @@ def bake(tier):
         px = np.concatenate([np.clip(arr, 0, 1), np.ones((N, N, 1), np.float32)], -1); img.pixels.foreach_set(px.astype(np.float32).ravel()); img.filepath_raw = f'{OUT}/ww_{tier}_{nm}.png'; img.file_format = 'PNG'; img.save()
     # debug: the masks, for a visual check on the model
     me = m.data; col = me.color_attributes.new('dbg', 'FLOAT_COLOR', 'POINT'); dbg = np.stack([R['claw'], R['skin'], R['head'] * .25 + R['musc'] * .25, np.ones(D['nv'])], 1).astype(np.float32); col.data.foreach_set('color', dbg.ravel())
-    return dict(m=m, D=D, R=R, ao=ao, cov=cov)
+    return dict(m=m, D=D, R=R, ao=ao, cov=cov, flow=flow)
 
 
-def run(tier):
-    res = bake(tier); print('done', tier); return res
+def vnoise(p, f, seed=0):
+    """3D value noise in [0, 1] at points p (..., 3), lattice frequency f (trilinear, smoothstep): continuous across uv seams"""
+    q = p * f; i = np.floor(q); fr = q - i; fr = fr * fr * (3 - 2 * fr); out = 0
+    for dx in (0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                v = np.sin((i[..., 0] + dx) * 127.1 + (i[..., 1] + dy) * 311.7 + (i[..., 2] + dz) * 74.7 + seed * 17.3) * 43758.5453; v = v - np.floor(v)
+                w = (fr[..., 0] if dx else 1 - fr[..., 0]) * (fr[..., 1] if dy else 1 - fr[..., 1]) * (fr[..., 2] if dz else 1 - fr[..., 2]); out = out + w * v
+    return out
+
+
+def hexc(h): return np.array([int(h[i:i + 2], 16) / 255. for i in (1, 3, 5)], np.float32)
+
+
+def ramp(t, stops):
+    """piecewise-linear colour ramp: stops = [(t, '#rrggbb'), ...]"""
+    t = np.clip(t, 0, 1); out = np.zeros(t.shape + (3,), np.float32)
+    for (t0, c0), (t1, c1) in zip(stops[:-1], stops[1:]):
+        m = (t >= t0) & (t <= t1); k = ((t - t0) / (t1 - t0))[..., None]; out = np.where(m[..., None], hexc(c0) * (1 - k) + hexc(c1) * k, out)
+    return out
+
+
+def albedo(tier, D, R, flow):
+    """Replaces the patchwork colour atlas with a continuous stylised fur colour that is a function of the 3D position and normal (so it flows over uv seams):
+       deep charcoal-slate on the spine, shoulders, outer limbs and paws, ash grey / silver-brown on the chest, under the muzzle and the inner thighs,
+       painted strand streaks along the fur flow, a dark wet nose pad, warm muted inner ears and mouth, ivory claws and teeth. No AO is baked in (the game applies the AO map)."""
+    n = 2048 if tier == 'full' else 1024; s = n / 1024.
+    ex = np.stack([R['nose'], R['ear'] * np.clip((-D['N'][:, 1] - .15) * 3, 0, 1), (R['mouth'] * (D['lum'] < .30)).astype(np.float32), R['tooth'], R['claws_only']], 1).astype(np.float32)
+    buf, cov = rasterize(D, R, np.ones(D['nv'], np.float32), flow, n, ex); print('albedo raster', n, 'coverage', round(float(cov.mean()) * 100, 1), '%')
+    pos = buf[..., 0:3]; nr = buf[..., 3:6]; skinT, clawT, muscT, headT, mouthT = [buf[..., 7 + i] for i in range(5)]; fl = buf[..., 12:14].copy(); fl[~cov] = (0, 1)
+    nose, ear, mdark, tooth, claws = [buf[..., 14 + i] for i in range(5)]
+    x, y, z = pos[..., 0], pos[..., 1], pos[..., 2]; nx, ny, nz = nr[..., 0], nr[..., 1], nr[..., 2]
+    # --- value: 0 = deep charcoal-slate, 1 = ash grey / silver-brown ---
+    inner = np.clip(-np.sign(x) * nx, 0, 1) * np.clip((z - .25) / .2, 0, 1) * (z < 1.1)                       # inner thighs and arms face the body centre line
+    light = .50 * np.clip(-ny, 0, 1) + .60 * np.clip(-nz, 0, 1) - .38 * np.clip(nz, 0, 1) - .30 * np.clip(ny, 0, 1) + .26 + .55 * inner
+    light += .22 * headT * np.clip(-nz, 0, 1)                                                                     # the under-muzzle / throat
+    paws = np.clip((.16 - z) / .08, 0, 1) + np.clip((np.abs(x) - .48) / .06, 0, 1) * np.clip((.60 - z) / .10, 0, 1)   # feet and hands stay dark
+    low = vnoise(pos, 2.2, 1); mid = vnoise(pos, 7., 2); hi = vnoise(pos, 22., 3)
+    t = light + .30 * (low - .5) + .20 * (mid - .5) + .07 * (hi - .5) - .55 * np.clip(paws, 0, 1)
+    t = np.clip(t, 0, 1)
+    # painted strands along the fur flow (the same direction field as the normal map)
+    r = np.random.default_rng(5); w0 = blur(r.standard_normal((n, n)).astype(np.float32), .7 * s)
+    strand = norm01(lic(w0, fl, int(10 * s)), cov); strand2 = norm01(lic(blur(r.standard_normal((n, n)).astype(np.float32), 2.4 * s), fl, int(24 * s)), cov)
+    t = np.clip(t + .07 * strand * (1 - .6 * clawT) + .035 * strand2, 0, 1)
+    col = ramp(t, [(0., '#363c44'), (.45, '#5d6168'), (.75, '#8e8d8b'), (1., '#b3aa9a')])
+    # --- material zones, each with a soft edge ---
+    def zone(c, m, sig):
+        nonlocal col; w = np.clip(blur(np.clip(m, 0, 1), sig * s), 0, 1)[..., None]; col = col * (1 - w) + c * w
+    zone(hexc('#6e5048') , ear, 1.6)                                                                              # inner ears: warm, muted
+    zone(hexc('#4d2c2d'), mdark, 1.4)                                                                             # the inside of the mouth
+    zone(hexc('#d4cbb4'), claws, .9)                                                                              # claws: bone
+    zone(hexc('#e8e1cb'), tooth, .7)                                                                              # teeth: ivory
+    zone(hexc('#17120f'), nose, 1.6)                                                                              # the nose pad: dark, wet
+    col = col * (1 + .05 * (vnoise(pos, 40., 4) - .5))[..., None]                                                 # a little tooth in the colour
+    col[~cov] = 0; col = dilate(col, cov, 12); col[~cov] = hexc('#5d6168')
+    img = bpy.data.images.new(f'ww_{tier}_alb', n, n, alpha=False, float_buffer=False); img.colorspace_settings.name = 'Non-Color'
+    px = np.concatenate([np.clip(col, 0, 1), np.ones((n, n, 1), np.float32)], -1).astype(np.float32); img.pixels.foreach_set(px.ravel()); img.filepath_raw = f'{OUT}/ww_{tier}_alb.png'; img.file_format = 'PNG'; img.save()
+    print('albedo mean colour', np.round(col[cov].mean(0), 3), 'value p5/p95', np.round(np.percentile(col[cov].mean(1), [5, 95]), 3))
+
+
+def run(tier, with_albedo=True):
+    res = bake(tier)
+    if with_albedo: albedo(tier, res['D'], res['R'], res['flow'])
+    print('done', tier); return res

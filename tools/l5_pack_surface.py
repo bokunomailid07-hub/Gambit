@@ -1,54 +1,67 @@
-"""Writes the baked Werewolf surface maps into its GLBs (Three-Layer Surface Audit, pilot).
+"""Writes the baked Werewolf surface into its GLBs (Three-Layer Surface Audit, pilot).
 
     python -I tools/l5_pack_surface.py              # both tiers
-    python -I tools/l5_pack_surface.py full
+    python -I tools/l5_pack_surface.py mobile
 
-Reads tools/raw_glb/level5_raw/surface/ww_<tier>_nrm.png and ww_<tier>_orm.png (tools/blender/l5_surface.py), encodes them as JPEG
-(quality 92, 4:4:4: the fur noise would make a PNG normal map about 1.5 MB), and adds them to play/assets/l5/white_queen_werewolf_<tier>.glb:
-    normalTexture                                 <- the normal map
-    occlusionTexture + metallicRoughnessTexture   <- one packed ORM image (R = AO, G = roughness, B = metal)
-The mesh, the colour texture and everything else in the file are left byte for byte as they were. Running it twice replaces the maps it added.
+Input   tools/raw_glb/level5_raw/white_queen_werewolf_<tier>_base.glb      the file before any surface pass (never modified)
+        tools/raw_glb/level5_raw/surface/ww_<tier>_{alb,nrm,orm}.png       from tools/blender/l5_surface.py
+Output  play/assets/l5/white_queen_werewolf_<tier>.glb
+    baseColorTexture                              <- the repainted colour atlas (JPEG, 2048 px Full / 1024 px Mobile)
+    normalTexture                                 <- the normal map            (JPEG, 1024 px Full / 512 px Mobile)
+    occlusionTexture + metallicRoughnessTexture   <- one packed ORM image      (R = AO, G = roughness, B = metal; same sizes)
+The mesh, skin and everything else are copied unchanged. The binary chunk is rebuilt compactly, so the replaced colour image leaves no dead bytes behind.
+After a change to a .glb here, bump GLB_V in play/js/l5_rigs.js (the loader appends ?v=GLB_V to every Level 5 GLB URL).
 """
 import io, json, struct, sys
+import numpy as np
 from PIL import Image
 
 ROOT = __file__.replace('\\', '/').rsplit('/tools/', 1)[0]
+SIZES = {'full': 1024, 'mobile': 512}          # normal / ORM map size per tier
+Q = {'full': {'alb': 88, 'nrm': 92, 'orm': 90}, 'mobile': {'alb': 80, 'nrm': 84, 'orm': 84}}   # JPEG quality per tier (Mobile is trimmed for download size)
 
 
-def jpeg(path):
-    b = io.BytesIO(); Image.open(path).convert('RGB').save(b, 'JPEG', quality=92, subsampling=0); return b.getvalue()
+def encode(path, q, size=None, normal=False):
+    im = Image.open(path).convert('RGB')
+    if size and im.size[0] != size:
+        a = np.asarray(im, np.float32) / 255.
+        k = im.size[0] // size
+        a = a.reshape(size, k, size, k, 3).mean((1, 3))      # box filter (exact for the 2x step)
+        if normal:                                          # keep the vectors unit length after averaging
+            v = a * 2 - 1; v /= np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-6); a = v * .5 + .5
+        im = Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8))
+    b = io.BytesIO(); im.save(b, 'JPEG', quality=q, subsampling=0); return b.getvalue()
 
 
 def pack(tier):
-    glb = f'{ROOT}/play/assets/l5/white_queen_werewolf_{tier}.glb'; data = open(glb, 'rb').read()
+    src = f'{ROOT}/tools/raw_glb/level5_raw/white_queen_werewolf_{tier}_base.glb'; dst = f'{ROOT}/play/assets/l5/white_queen_werewolf_{tier}.glb'
+    S = f'{ROOT}/tools/raw_glb/level5_raw/surface/ww_{tier}'; data = open(src, 'rb').read()
     magic, ver, total = struct.unpack('<III', data[:12]); jl, jt = struct.unpack('<II', data[12:20]); j = json.loads(data[20:20 + jl])
-    bl, bt = struct.unpack('<II', data[20 + jl:28 + jl]); binc = bytearray(data[28 + jl:28 + jl + bl])
+    bl, bt = struct.unpack('<II', data[20 + jl:28 + jl]); binc = data[28 + jl:28 + jl + bl]
+    blobs = [bytes(binc[v.get('byteOffset', 0):v.get('byteOffset', 0) + v['byteLength']]) for v in j['bufferViews']]
     mat = next(m for m in j['materials'] if 'baseColorTexture' in m.get('pbrMetallicRoughness', {}))
-    # drop the maps a previous run added (the last images / textures / bufferViews, tagged by name)
-    for k in ('images', 'textures'): j[k] = [x for x in j.get(k, []) if not str(x.get('name', '')).startswith('l5s_')]
-    keep = [bv for bv in j['bufferViews'] if not str(bv.get('name', '')).startswith('l5s_')]
-    if len(keep) != len(j['bufferViews']):
-        cut = min(bv['byteOffset'] for bv in j['bufferViews'] if str(bv.get('name', '')).startswith('l5s_')); del binc[cut:]; j['bufferViews'] = keep
-    for key in ('normalTexture', 'occlusionTexture'): mat.pop(key, None)
-    mat['pbrMetallicRoughness'].pop('metallicRoughnessTexture', None)
+    img0 = j['textures'][mat['pbrMetallicRoughness']['baseColorTexture']['index']]['source']
+    blobs[j['images'][img0]['bufferView']] = encode(S + '_alb.png', Q[tier]['alb'])           # the repainted colour atlas takes the old image's place
+    sz = SIZES[tier]
 
     def add(img_bytes, name):
-        while len(binc) % 4: binc.append(0)
-        off = len(binc); binc.extend(img_bytes)
-        j['bufferViews'].append({'buffer': 0, 'byteOffset': off, 'byteLength': len(img_bytes), 'name': 'l5s_' + name}); bv = len(j['bufferViews']) - 1
-        j['images'].append({'bufferView': bv, 'mimeType': 'image/jpeg', 'name': 'l5s_' + name}); j['textures'].append({'sampler': 0, 'source': len(j['images']) - 1, 'name': 'l5s_' + name})
+        j['bufferViews'].append({'buffer': 0, 'byteLength': len(img_bytes), 'name': 'l5s_' + name}); blobs.append(img_bytes)
+        j['images'].append({'bufferView': len(blobs) - 1, 'mimeType': 'image/jpeg', 'name': 'l5s_' + name}); j['textures'].append({'sampler': 0, 'source': len(j['images']) - 1, 'name': 'l5s_' + name})
         return len(j['textures']) - 1
-    t_n = add(jpeg(f'{ROOT}/tools/raw_glb/level5_raw/surface/ww_{tier}_nrm.png'), 'nrm_' + tier); t_o = add(jpeg(f'{ROOT}/tools/raw_glb/level5_raw/surface/ww_{tier}_orm.png'), 'orm_' + tier)
-    mat['normalTexture'] = {'index': t_n, 'scale': 1.0}
-    mat['occlusionTexture'] = {'index': t_o, 'strength': 1.0}
+    t_n = add(encode(S + '_nrm.png', Q[tier]['nrm'], sz, True), 'nrm_%s_%d' % (tier, sz)); t_o = add(encode(S + '_orm.png', Q[tier]['orm'], sz), 'orm_%s_%d' % (tier, sz))
+    mat['normalTexture'] = {'index': t_n, 'scale': 1.0}; mat['occlusionTexture'] = {'index': t_o, 'strength': 1.0}
     mat['pbrMetallicRoughness']['metallicRoughnessTexture'] = {'index': t_o}
     mat['pbrMetallicRoughness']['roughnessFactor'] = 1.0; mat['pbrMetallicRoughness']['metallicFactor'] = 1.0   # the texture decides (B = 0: no metal)
-    while len(binc) % 4: binc.append(0)
-    j['buffers'][0]['byteLength'] = len(binc)
+    out_bin = bytearray()
+    for v, b in zip(j['bufferViews'], blobs):
+        while len(out_bin) % 4: out_bin.append(0)
+        v['byteOffset'] = len(out_bin); v['byteLength'] = len(b); out_bin.extend(b)
+    while len(out_bin) % 4: out_bin.append(0)
+    j['buffers'][0]['byteLength'] = len(out_bin)
     js = json.dumps(j, separators=(',', ':')).encode()
     while len(js) % 4: js += b' '
-    out = struct.pack('<III', magic, ver, 12 + 8 + len(js) + 8 + len(binc)) + struct.pack('<II', len(js), jt) + js + struct.pack('<II', len(binc), bt) + bytes(binc)
-    open(glb, 'wb').write(out); print(tier, 'wrote', glb.split('/')[-1], len(data), '->', len(out), 'bytes (+%d)' % (len(out) - len(data)))
+    out = struct.pack('<III', magic, ver, 12 + 8 + len(js) + 8 + len(out_bin)) + struct.pack('<II', len(js), jt) + js + struct.pack('<II', len(out_bin), bt) + bytes(out_bin)
+    open(dst, 'wb').write(out); print(tier, 'wrote', dst.split('/')[-1], len(data), '->', len(out), 'bytes; maps', sz, 'px')
 
 
 if __name__ == '__main__':

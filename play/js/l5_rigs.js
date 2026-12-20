@@ -372,6 +372,8 @@
     m.customProgramCacheKey = () => 'l5inkskin' + w;
     const k = new T.SkinnedMesh(mesh.geometry, m); k.bind(mesh.skeleton, mesh.bindMatrix); k.userData.ink = 1; k.frustumCulled = false; return k;
   }
+  /* the GLB URLs carry a version, so a browser (or the service worker) that cached an older file fetches the new one: bump GLB_V whenever a .glb in play/assets/l5 changes (v2: the Werewolf's surface maps and repainted colour atlas) */
+  const GLB_V = 3, glbUrl = (base, id, tier) => base + id + '_' + tier + '.glb?v=' + GLB_V;
   const glbCache = {}, _gm = new T.Matrix4(), _gq = new T.Quaternion(), _gv = new T.Vector3();
   function attachGLB(rig, gltf, tier) {
     const J = rig.J, root = gltf.scene, byName = {}, bones = {}; root.traverse(o => { byName[o.name] = o; if (o.isBone) bones[o.name] = o; });
@@ -430,7 +432,7 @@
   /* async: builds the proxy rig and swaps in the sculpt. Falls back to the procedural body if the file is missing or the loader is absent. */
   function loadGLB(id, tier, base) {
     tier = tier || (matchMedia('(pointer:coarse)').matches ? 'mobile' : 'full'); base = base || '../play/assets/l5/';
-    const rig = VG.L5.build(id), url = base + id + '_' + tier + '.glb';
+    const rig = VG.L5.build(id), url = glbUrl(base, id, tier);
     if (!T.GLTFLoader) return Promise.resolve(rig);
     const P = glbCache[url] || (glbCache[url] = new Promise((res, rej) => new T.GLTFLoader().load(url, res, null, rej)));
     return P.then(g => attachGLB(rig, cloneGLB(g), tier)).catch(e => { console.warn('[VG.L5] glb failed, procedural body for', id, e); return rig; });
@@ -441,11 +443,11 @@
   /* preload the files of some characters (the theme's prepare step); after that buildSync() attaches a sculpt with no await, which VG.build needs */
   function preloadGLB(ids, tier, base) {
     tier = tier || (matchMedia('(pointer:coarse)').matches ? 'mobile' : 'full'); base = base || 'assets/l5/';
-    return Promise.all(ids.map(id => { const url = base + id + '_' + tier + '.glb'; if (!T.GLTFLoader) return null;
+    return Promise.all(ids.map(id => { const url = glbUrl(base, id, tier); if (!T.GLTFLoader) return null;
       const P = glbCache[url] || (glbCache[url] = new Promise((res, rej) => new T.GLTFLoader().load(url, res, null, rej))); return P.then(g => { glbReady[url] = g; }).catch(e => { console.warn('[VG.L5] preload failed', url, e); }); }));
   }
   function buildSync(id, tier, base) {
-    tier = tier || (matchMedia('(pointer:coarse)').matches ? 'mobile' : 'full'); base = base || 'assets/l5/'; const rig = VG.L5.build(id), g = glbReady[base + id + '_' + tier + '.glb'];
+    tier = tier || (matchMedia('(pointer:coarse)').matches ? 'mobile' : 'full'); base = base || 'assets/l5/'; const rig = VG.L5.build(id), g = glbReady[glbUrl(base, id, tier)];
     if (g) { try { attachGLB(rig, cloneGLB(g), tier); } catch (e) { console.warn('[VG.L5] attach failed, procedural body for', id, e); } } return rig;
   }
 
