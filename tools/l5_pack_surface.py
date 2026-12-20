@@ -19,7 +19,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = __file__.replace('\\', '/').rsplit('/tools/', 1)[0]
-CHARS = {'werewolf': ('white_queen_werewolf', 'ww'), 'vampire': ('vampire', 'vp'), 'white_king': ('white_king', 'wk'), 'guitarist': ('guitarist', 'gt'), 'violinist': ('violinist', 'vl'), 'devil': ('devil', 'dv'), 'angel': ('angel', 'an')}
+CHARS = {'werewolf': ('white_queen_werewolf', 'ww'), 'vampire': ('vampire', 'vp'), 'white_king': ('white_king', 'wk'), 'guitarist': ('guitarist', 'gt'), 'violinist': ('violinist', 'vl'), 'devil': ('devil', 'dv'), 'angel': ('angel', 'an'), 'wizard_light': ('wizard_light', 'wl'), 'wizard_dark': ('wizard_dark', 'wd'), 'white_pawn': ('white_pawn', 'wp')}
 SIZES = {'full': 1024, 'mobile': 512}          # normal / ORM map size per tier
 Q = {'full': {'alb': 88, 'nrm': 92, 'orm': 90}, 'mobile': {'alb': 80, 'nrm': 84, 'orm': 84}}   # JPEG quality per tier (Mobile is trimmed for download size)
 

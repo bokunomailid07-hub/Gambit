@@ -207,6 +207,10 @@ def run(cid, tier):
 #   Angel : silver plates and ivory visor satin .48-.62, charcoal cloth .72-.88; the albedo keeps its restrained values (no lift).
 # ---------------------------------------------------------------------------------------------------------------------------------------------------
 CH['devil'] = dict(pre='dv', glb='devil'); CH['angel'] = dict(pre='an', glb='angel')
+CH['wizard_light'] = dict(pre='wl', glb='wizard_light'); CH['wizard_dark'] = dict(pre='wd', glb='wizard_dark'); CH['white_pawn'] = dict(pre='wp', glb='white_pawn')   # batch 4: vertex colours only, like the Devil and the Angel
+DA_TH = {'angel': (.34, .48), 'wizard_light': (.55, .68), 'wizard_dark': (.50, .62), 'white_pawn': (.52, .66)}   # (display-space values) the band that separates the trim / hardware (the 'plate' class) from the cloth
+DA_RC = {'devil': .66, 'angel': .66, 'wizard_light': .60, 'wizard_dark': .64, 'white_pawn': .60}   # the cloth roughness (a surface-map material has no satin sheen, so the dark cloth needs a roughness the lobe still catches)
+DA_RH = {'devil': .50, 'angel': .50, 'wizard_light': .80, 'wizard_dark': .80, 'white_pawn': .52}   # the head: the wizards' leather mask and hood are strictly matte (.68-.92)
 
 
 def unwrap_if_needed(m):
@@ -255,11 +259,13 @@ def da_weights(cid, old):
     if cid == 'devil':
         redh = 1 - smoothstep(18., 34., np.minimum(hue, 360 - hue)); cr = smoothstep(.26, .42, S) * redh * smoothstep(.10, .20, V); pl = smoothstep(.22, .31, V) * (1 - cr)
     else:
-        cr = np.zeros_like(V); pl = smoothstep(.34, .48, V)
+        cr = np.zeros_like(V); pl = smoothstep(*DA_TH[cid], V)
     return pl, cr, np.clip(1 - pl - cr, 0, 1)
 
 
-DA_AMP = {'devil': dict(pl=(.10, .08, .24, .0), cr=(.14, .16, .10, .22), cl=(.12, .22, .10, .18)), 'angel': dict(pl=(.06, .05, .12, .0), cl=(.10, .18, .06, .15), cr=(0, 0, 0, 0))}
+DA_AMP = {'devil': dict(pl=(.10, .08, .24, .0), cr=(.14, .16, .10, .22), cl=(.12, .22, .10, .18)), 'angel': dict(pl=(.06, .05, .12, .0), cl=(.10, .18, .06, .15), cr=(0, 0, 0, 0)),
+         'wizard_light': dict(pl=(.06, .05, .10, .0), cl=(.10, .20, .06, .16), cr=(0, 0, 0, 0)), 'wizard_dark': dict(pl=(.06, .05, .10, .0), cl=(.10, .22, .06, .18), cr=(0, 0, 0, 0)),
+         'white_pawn': dict(pl=(.08, .06, .14, .0), cl=(.12, .20, .08, .16), cr=(0, 0, 0, 0))}
 
 
 def da_vertex_albedo(cid, D, vc, vcs, headv):
@@ -293,8 +299,8 @@ def run_da(cid, tier):
     buf, cov = rasterize(D, R, ao, flow, n, np.stack([zero, zero, vcs[:, 0], vcs[:, 1], vcs[:, 2]], 1)); print('coverage', round(float(cov.mean()) * 100, 1), '%')
     pos = buf[..., 0:3]; nr = buf[..., 3:6]; aoT = buf[..., 6]; headT = buf[..., 10]; old = np.clip(buf[..., 16:19], 0, 1)
     pl, cr, cl = da_weights(cid, old); low, mid, hi, fold, ridge, wear = da_fields(pos); s = n / 1024.   # (the colours stay in the vertex colours; the atlas pixels only read the classes back)
-    rough = (pl * (.48 + .10 * (wear - .5) + .04 * (hi - .5)) if cid == 'devil' else pl * (.50 + .08 * (wear - .5) + .03 * (hi - .5))) + cr * (.56 + .07 * (wear - .5) + .04 * (hi - .5)) + cl * (.66 + .06 * (mid - .5))   # looser than the .72-.86 asked for: the old satin sheen is gone for a surface-map material, and at .80 the cloth of these two dark figures goes pure black in the moonlight
-    rough = np.where(headT > .55, .50 + .06 * (mid - .5), rough)
+    rough = (pl * (.48 + .10 * (wear - .5) + .04 * (hi - .5)) if cid == 'devil' else pl * (.50 + .08 * (wear - .5) + .03 * (hi - .5))) + cr * (.56 + .07 * (wear - .5) + .04 * (hi - .5)) + cl * (DA_RC[cid] + .06 * (mid - .5))   # looser than the .72-.86 asked for: the old satin sheen is gone for a surface-map material, and at .80 the cloth of these two dark figures goes pure black in the moonlight
+    rough = np.where(headT > .55, DA_RH[cid] + .06 * (mid - .5), rough)
     gx_, gy_ = np.meshgrid(np.arange(n, dtype=np.float32), np.arange(n, dtype=np.float32)); wf = 1.6 / s * (1 + .35 * (vnoise(pos, 5., 11) - .5))
     weave = np.sin((gx_ + 3 * mid) * wf * 3.1) * np.sin((gy_ + 3 * low) * wf * 3.1) + .5 * np.sin((gx_ + gy_) * wf * 2.2 + 4 * hi)
     r9 = np.random.default_rng(9); grain = norm01(blur(r9.standard_normal((n, n)).astype(np.float32), .9 * s), cov); jit = .75 + .5 * vnoise(pos, 9., 8)
