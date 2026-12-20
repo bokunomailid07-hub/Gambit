@@ -374,7 +374,7 @@
     const k = new T.SkinnedMesh(mesh.geometry, m); k.bind(mesh.skeleton, mesh.bindMatrix); k.userData.ink = 1; k.frustumCulled = false; return k;
   }
   /* the GLB URLs carry a version, so a browser (or the service worker) that cached an older file fetches the new one: bump GLB_V whenever a .glb in play/assets/l5 changes (v2: the Werewolf's surface maps, v3: its repainted colour atlas, v4: the Vampire's and the King's surface maps and repainted colour atlases) */
-  const GLB_V = 6, glbUrl = (base, id, tier) => base + id + '_' + tier + '.glb?v=' + GLB_V;
+  const GLB_V = 7, glbUrl = (base, id, tier) => base + id + '_' + tier + '.glb?v=' + GLB_V;
   const glbCache = {}, _gm = new T.Matrix4(), _gq = new T.Quaternion(), _gv = new T.Vector3();
   function attachGLB(rig, gltf, tier) {
     const J = rig.J, root = gltf.scene, byName = {}, bones = {}; root.traverse(o => { byName[o.name] = o; if (o.isBone) bones[o.name] = o; });
@@ -389,7 +389,7 @@
         m.userData.l5k = 1; o.material = m; }   // no environment map in the game: full metal reads black, so metal parts keep a lit base colour
       const map = o.material && o.material.map;   // a baked colour texture (projected from the turnaround sheet) replaces the vertex colours; files without one keep working
       const ex = o.material && (o.material.normalMap || o.material.roughnessMap) ? { nrm: o.material.normalMap, ns: o.material.normalScale ? o.material.normalScale.clone() : new T.Vector2(1, 1), orm: o.material.roughnessMap } : null;   // the surface maps (normal, packed ORM) when the file carries them: the loader already flipped normalScale.y for a mesh without tangents
-      if (o.geometry.attributes.color || (map && o.geometry.attributes.uv)) { const sw = o.isSkinnedMesh && o.geometry.attributes._skirt; o.material = sw ? (map ? swayMaterial(U, map, ex) : sway) : (map ? new T.MeshToonMaterial({ map, gradientMap: RAMP, side: T.DoubleSide }) : plain); if (sw) body = o; }
+      if (o.geometry.attributes.color || (map && o.geometry.attributes.uv)) { const sw = o.isSkinnedMesh && o.geometry.attributes._skirt; o.material = sw ? (map || ex ? swayMaterial(U, map, ex) : sway) : (map ? new T.MeshToonMaterial({ map, gradientMap: RAMP, side: T.DoubleSide }) : plain); if (sw) body = o; }
       else if (o.material && o.material.emissive) { o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity, 1.4); if (/^im_flame/.test(o.material.name) && !o.material.userData.l5f) { o.material.userData.l5f = o.material.emissiveIntensity; (rig.glbFlames = rig.glbFlames || []).push(o.material); } } });   // the Violinist's green flame eyes: update() flickers them
     if (body && !rig.noInk) body.add(inkSkinned(body, rig.inkW));
     if (rig.daX) root.traverse(o => { if (o.isSkinnedMesh && !o.userData.ink && o !== body && o.material && !/^im_/.test(o.material.name)) o.add(inkSkinned(o, (rig.id === 'angel' && /wing/.test(o.name + ':' + o.material.name)) ? Math.min(rig.inkW, .0024) : rig.inkW)); });   // wings, halo, sword: the same bold outline as the body   // (the werewolf has no outline hull: where its sleeve / coat seam opens, the hull showed through as black cracks)

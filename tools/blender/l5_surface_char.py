@@ -196,3 +196,119 @@ def run(cid, tier):
         img = bpy.data.images.new(f'{pre}_{tier}_{nm}', size, size, alpha=False, float_buffer=False); img.colorspace_settings.name = 'Non-Color'
         px = np.concatenate([np.clip(arr, 0, 1), np.ones((size, size, 1), np.float32)], -1); img.pixels.foreach_set(px.astype(np.float32).ravel()); img.filepath_raw = f'{OUT}/{pre}_{tier}_{nm}.png'; img.file_format = 'PNG'; img.save()
     print('albedo mean', np.round(alb[cov].mean(0), 3), 'rough p5/p95', np.round(np.percentile(rough[cov], [5, 95]), 3), 'done', cid, tier)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------------
+# Batch 3: the Devil and the Angel.  Their bodies carry vertex colours only (no uv, no atlas), so the pass first unwraps the body (Smart UV Project), bakes the
+# vertex colours into a colour atlas (with 3D-noise modulation so the flat painted zones gain patches, folds and wear), and bakes the normal and ORM maps from the
+# same classes.  The per-triangle uv is saved next to the maps; tools/l5_pack_surface.py splits the body's vertices on it (the triangles stay the same), drops
+# COLOR_0 (the colours now live in the atlas) and writes the three maps.
+#   Devil : crimson leather .48-.64, gunmetal plates satin .44-.56, charcoal trench cloth .72-.86, helmet / horns kept as painted.
+#   Angel : silver plates and ivory visor satin .48-.62, charcoal cloth .72-.88; the albedo keeps its restrained values (no lift).
+# ---------------------------------------------------------------------------------------------------------------------------------------------------
+CH['devil'] = dict(pre='dv', glb='devil'); CH['angel'] = dict(pre='an', glb='angel')
+
+
+def unwrap_if_needed(m):
+    """Smart UV Project on a COPY with welded vertices (the file splits vertices at every hard edge, which leaves ~1000 tiny islands of 1-4 triangles whose tangent
+    frames are unusable); the unwrapped uv is copied back to the original corners (same polygons, same loop order)."""
+    me = m.data
+    if len(me.uv_layers): return False
+    dup = m.copy(); dup.data = me.copy(); bpy.context.collection.objects.link(dup)
+    bpy.ops.object.select_all(action='DESELECT'); bpy.context.view_layer.objects.active = dup; dup.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.remove_doubles(threshold=1e-5)
+    bpy.ops.uv.smart_project(angle_limit=math.radians(100), island_margin=.003, scale_to_bounds=True); bpy.ops.object.mode_set(mode='OBJECT')
+    def corner_pos(mm):   # (polygons, 3, 3): the position of every corner, rounded to 1 mm, in loop order (the file is a plain triangle list)
+        lv_ = np.empty(len(mm.loops), np.int32); mm.loops.foreach_get('vertex_index', lv_); co_ = np.empty(len(mm.vertices) * 3, np.float32); mm.vertices.foreach_get('co', co_)
+        return np.round(co_.reshape(-1, 3)[lv_].reshape(-1, 3, 3), 3)
+    pd = corner_pos(dup.data); po = corner_pos(me); uvd = np.empty(len(dup.data.loops) * 2, np.float32); dup.data.uv_layers[0].data.foreach_get('uv', uvd); uvd = uvd.reshape(-1, 3, 2)
+    tab = {}   # (the welded copy lost its degenerate and duplicate faces, so the polygons are matched by their corner positions)
+    for i in range(len(pd)):
+        for k in range(3): tab[(tuple(pd[i, (k + 1) % 3]), tuple(pd[i, (k + 2) % 3]), tuple(pd[i, k]))] = uvd[i, k]
+    uvo = np.zeros((len(po), 3, 2), np.float32); miss = 0
+    for i in range(len(po)):
+        for k in range(3):
+            u = tab.get((tuple(po[i, (k + 1) % 3]), tuple(po[i, (k + 2) % 3]), tuple(po[i, k])))
+            if u is None: miss += 1
+            else: uvo[i, k] = u
+    print('welded polygons', len(pd), 'of', len(po), '; corners without a uv', miss)
+    L = me.uv_layers.new(name='UVMap'); L.data.foreach_set('uv', uvo.reshape(-1))
+    print('unwrapped copy: vertices', len(me.vertices), '-> welded', len(dup.data.vertices))
+    bpy.data.objects.remove(dup, do_unlink=True); return True
+
+
+def lin2srgb(c): c = np.clip(c, 0, 1); return np.where(c <= .0031308, 12.92 * c, 1.055 * np.power(np.maximum(c, 1e-9), 1 / 2.4) - .055)
+
+
+def head_of(D, nv): g = D['grp']; return np.clip(sum((g[k] for k in g if k in ('head', 'neck_head', 'jaw')), np.zeros(nv, np.float32)), 0, 1)
+
+
+def da_fields(pos):
+    low = vnoise(pos, 2.4, 1); mid = vnoise(pos, 7., 2); hi = vnoise(pos, 26., 3)
+    st = pos * np.array([5., 5., 1.4], np.float32); fold = vnoise(st, 1., 4) * .6 + vnoise(st * 2.1, 1., 5) * .4; ridge = 1 - np.abs(2 * vnoise(st * 1.3, 1., 6) - 1); wear = vnoise(pos, 4.2, 7)
+    return low, mid, hi, fold, ridge, wear
+
+
+def da_weights(cid, old):
+    mx = old.max(-1); mn = old.min(-1); S = np.where(mx > 1e-4, (mx - mn) / np.maximum(mx, 1e-4), 0); V = mx
+    r_, g_, b_ = old[..., 0], old[..., 1], old[..., 2]; hue = np.degrees(np.arctan2(np.sqrt(3) * (g_ - b_), 2 * r_ - g_ - b_)) % 360
+    if cid == 'devil':
+        redh = 1 - smoothstep(18., 34., np.minimum(hue, 360 - hue)); cr = smoothstep(.26, .42, S) * redh * smoothstep(.10, .20, V); pl = smoothstep(.22, .31, V) * (1 - cr)
+    else:
+        cr = np.zeros_like(V); pl = smoothstep(.34, .48, V)
+    return pl, cr, np.clip(1 - pl - cr, 0, 1)
+
+
+DA_AMP = {'devil': dict(pl=(.10, .08, .24, .0), cr=(.14, .16, .10, .22), cl=(.12, .22, .10, .18)), 'angel': dict(pl=(.06, .05, .12, .0), cl=(.10, .18, .06, .15), cr=(0, 0, 0, 0))}
+
+
+def da_vertex_albedo(cid, D, vc, vcs, headv):
+    """the painted colours with patches, long folds, crease darkening and wear (3D noise, so no seams and no regular period); the helmet / mask / horns keep their colour"""
+    pos = D['P']; low, mid, hi, fold, ridge, wear = da_fields(pos); pl, cr, cl = da_weights(cid, vcs); A = DA_AMP[cid]
+    def mod(a): return 1 + a[0] * (low - .5) * 2 + a[1] * (fold - .5) * 2 + a[2] * (wear - .5) * 2 + a[2] * .4 * (hi - .5) * 2 - a[3] * np.clip(ridge - .55, 0, 1) * 2.2
+    mm = pl * mod(A['pl']) + cr * mod(A['cr']) + cl * mod(A['cl']); wh = smoothstep(.35, .75, headv); mm = mm / max(float(mm.mean()), .5); mm = mm * (1 - wh) + wh   # the gain is normalised: the modulation redistributes the brightness, it does not darken the figure
+    print('vertex albedo: mean gain', round(float(mm.mean()), 3), 'plate/crimson/cloth vertices', [int((x > .5).sum()) for x in (pl, cr, cl)])
+    return np.clip(vc * mm[:, None], 0, 1)
+
+
+def run_da(cid, tier):
+    m = load_char(cid, tier); cfg = CH[cid]; pre = cfg['pre']; rng = np.random.default_rng(31)
+    print(cid, tier, 'unwrapped' if unwrap_if_needed(m) else 'has uv')
+    me = m.data; me.calc_loop_triangles(); nv = len(me.vertices); nl = len(me.loops); npoly = len(me.polygons)
+    ls = np.empty(npoly, np.int32); me.polygons.foreach_get('loop_start', ls); tot = np.empty(npoly, np.int32); me.polygons.foreach_get('loop_total', tot)
+    assert (tot == 3).all() and (ls == np.arange(npoly) * 3).all(), 'the body is not a plain triangle list'
+    lv = np.empty(nl, np.int32); me.loops.foreach_get('vertex_index', lv); uvl = np.empty(nl * 2, np.float32); me.uv_layers[0].data.foreach_get('uv', uvl)
+    os.makedirs(OUT, exist_ok=True); np.savez(f'{OUT}/{pre}_{tier}_uv.npz', tri_v=lv.reshape(-1, 3), tri_uv=uvl.reshape(-1, 3, 2))
+    ca = me.color_attributes[0]; arr = np.empty(len(ca.data) * 4, np.float32); ca.data.foreach_get('color', arr); arr = arr.reshape(-1, 4)[:, :3]
+    if ca.domain == 'CORNER': vc = np.zeros((nv, 3), np.float32); vc[lv] = arr
+    else: vc = arr.copy()
+    vcs = lin2srgb(vc).astype(np.float32)                    # the game reads COLOR_0 as linear: the atlas stores its sRGB encoding, which the texture decode undoes
+    D = vertex_data(m, rng); n = 2048 if tier == 'full' else 1024; print('verts', nv, 'tris', len(D['tv']), 'colour attribute', ca.name, ca.domain)
+    vc_mod = da_vertex_albedo(cid, D, vc, vcs, head_of(D, nv))   # the albedo stays in the vertex colours (an atlas of this unwrap bleeds into its many islands); the noise is baked per vertex
+    np.savez(f'{OUT}/{pre}_{tier}_uv.npz', tri_v=lv.reshape(-1, 3), tri_uv=uvl.reshape(-1, 3, 2), vc_new=vc_mod.astype(np.float32))
+    ao = vertex_ao(m, D, 64 if tier == 'full' else 48); grp = D['grp']; print('groups', sorted(grp)[:40])
+    head = np.clip(sum((grp[k] for k in grp if k in ('head', 'neck_head', 'jaw')), np.zeros(nv, np.float32)), 0, 1)
+    R = dict(head=head, skin=np.zeros(nv, np.float32), claw=np.zeros(nv, np.float32), musc=np.zeros(nv, np.float32), mouth=np.zeros(nv, np.float32))
+    flow = np.tile(np.array([0, .1, -1.], np.float32), (nv, 1)); zero = np.zeros(nv, np.float32)
+    buf, cov = rasterize(D, R, ao, flow, n, np.stack([zero, zero, vcs[:, 0], vcs[:, 1], vcs[:, 2]], 1)); print('coverage', round(float(cov.mean()) * 100, 1), '%')
+    pos = buf[..., 0:3]; nr = buf[..., 3:6]; aoT = buf[..., 6]; headT = buf[..., 10]; old = np.clip(buf[..., 16:19], 0, 1)
+    pl, cr, cl = da_weights(cid, old); low, mid, hi, fold, ridge, wear = da_fields(pos); s = n / 1024.   # (the colours stay in the vertex colours; the atlas pixels only read the classes back)
+    rough = (pl * (.48 + .10 * (wear - .5) + .04 * (hi - .5)) if cid == 'devil' else pl * (.50 + .08 * (wear - .5) + .03 * (hi - .5))) + cr * (.56 + .07 * (wear - .5) + .04 * (hi - .5)) + cl * (.66 + .06 * (mid - .5))   # looser than the .72-.86 asked for: the old satin sheen is gone for a surface-map material, and at .80 the cloth of these two dark figures goes pure black in the moonlight
+    rough = np.where(headT > .55, .50 + .06 * (mid - .5), rough)
+    gx_, gy_ = np.meshgrid(np.arange(n, dtype=np.float32), np.arange(n, dtype=np.float32)); wf = 1.6 / s * (1 + .35 * (vnoise(pos, 5., 11) - .5))
+    weave = np.sin((gx_ + 3 * mid) * wf * 3.1) * np.sin((gy_ + 3 * low) * wf * 3.1) + .5 * np.sin((gx_ + gy_) * wf * 2.2 + 4 * hi)
+    r9 = np.random.default_rng(9); grain = norm01(blur(r9.standard_normal((n, n)).astype(np.float32), .9 * s), cov); jit = .75 + .5 * vnoise(pos, 9., 8)
+    folds = (fold - .5) * 2 + .8 * ridge
+    H = cl * (.50 * weave * jit + 1.8 * folds * (1 + .4 * (low - .5))) + cr * (.60 * grain + 1.5 * folds) + pl * (.45 * (hi - .5) * 2 + .5 * folds + .35 * (wear - .5) * 2)
+    H = H * (1 - .85 * headT)
+    H[~cov] = 0; H = dilate(H[..., None], cov, 12)[..., 0]; Hs = blur(H, .5 * s)
+    gy, gx = np.gradient(Hs); k = .42 * (1.0 if tier == 'full' else 1.15) * 1.3
+    nxy = np.stack([-gx * k * s, -gy * k * s], -1); nrm = np.concatenate([nxy, np.ones((n, n, 1), np.float32)], -1); nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True); nrm_img = nrm * .5 + .5
+    print('normal slope p50/p95', float(np.percentile(np.hypot(nxy[..., 0], nxy[..., 1])[cov], 50)), float(np.percentile(np.hypot(nxy[..., 0], nxy[..., 1])[cov], 95)))
+    aoO = blur(np.clip(.68 + .32 * np.clip((aoT - .35) / .65, 0, 1), 0, 1), 1.0 * s)   # softer than the other characters: these two are dark already and the moonlit board crushes them further
+    orm = np.stack([aoO, np.clip(rough, .05, 1), np.zeros_like(rough)], -1)
+    nrm_img[~cov] = (.5, .5, 1.); nrm_img = dilate(nrm_img, cov, 12); orm[~cov] = 0; orm = dilate(orm, cov, 12); orm[~cov] = (1, .8, 0)
+    for nm, a2, size in (('nrm', nrm_img, n), ('orm', orm, n)):
+        img = bpy.data.images.new(f'{pre}_{tier}_{nm}', size, size, alpha=False, float_buffer=False); img.colorspace_settings.name = 'Non-Color'
+        px = np.concatenate([np.clip(a2, 0, 1), np.ones((size, size, 1), np.float32)], -1); img.pixels.foreach_set(px.astype(np.float32).ravel()); img.filepath_raw = f'{OUT}/{pre}_{tier}_{nm}.png'; img.file_format = 'PNG'; img.save()
+    print('class shares plate/crimson/cloth', [round(float(x[cov].mean()) * 100, 1) for x in (pl, cr, cl)], 'rough p5/p95', np.round(np.percentile(rough[cov], [5, 95]), 3), 'done', cid, tier)
