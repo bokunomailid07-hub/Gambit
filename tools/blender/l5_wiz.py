@@ -112,6 +112,9 @@ def wiz_lean(co, J, k):
 
 
 # ------------------------------------------------------------------------------------------------ the Dark Wizard's hem: one solid tapered mass with pointed tongues
+def sm3(u): u = min(max(u, 0.0), 1.0); return u * u * (3 - 2 * u)
+
+
 def wiz_dark_hem(o, zc=.84, N=10, NT=80, full=True):
     """everything of the sculpt below zc (the paper-thin hanging strips) is replaced by a double-shelled, watertight skirt: its top ring follows the sculpt's own outline, it tapers to ~55 % radius and ends in N thick pointed tongues"""
     co = np.array([v.co for v in o.data.vertices]); z = co[:, 2]; slab = (z >= zc) & (z < zc + .08); P = co[slab]
@@ -120,10 +123,16 @@ def wiz_dark_hem(o, zc=.84, N=10, NT=80, full=True):
     for i in range(B):
         a0 = -math.pi + 2 * math.pi * i / B; m = (ang >= a0) & (ang < a0 + 2 * math.pi / B); rb[i] = np.percentile(rad[m], 88) if m.sum() > 4 else np.nan
     ok = ~np.isnan(rb); rb = np.interp(np.arange(B), np.arange(B)[ok], rb[ok], period=B)
-    for _ in range(3): rb = (np.roll(rb, 1) + 2 * rb + np.roll(rb, -1)) / 4
+    up = (z >= zc + .06) & (z < zc + .26); Pu = co[up]; au = np.arctan2(Pu[:, 1] - cy, Pu[:, 0] - cx); ru = np.hypot(Pu[:, 0] - cx, Pu[:, 1] - cy); rbu = np.full(B, np.nan)
+    for i in range(B):
+        a0 = -math.pi + 2 * math.pi * i / B; m = (au >= a0) & (au < a0 + 2 * math.pi / B)
+        if m.sum() > 4: rbu[i] = np.percentile(ru[m], 62)
+    oku = ~np.isnan(rbu); rbu = np.interp(np.arange(B), np.arange(B)[oku], rbu[oku], period=B); rtop = np.minimum(rbu * 1.04, rb)          # the ring STARTS at the torso's own outline (flush with the belt: no step at the waist) ...
+    for _ in range(3): rb = (np.roll(rb, 1) + 2 * rb + np.roll(rb, -1)) / 4; rtop = (np.roll(rtop, 1) + 2 * rtop + np.roll(rtop, -1)) / 4
     bm = bmesh.new(); bm.from_mesh(o.data); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.nonzero(z < zc)[0]], context='VERTS')
     rs = np.random.RandomState(7); tipz = .10 + .13 * rs.rand(N); NS = 6 if full else 4; zt = zc + .05; thick = .024
     def R(th): return np.interp(th, np.linspace(-math.pi, math.pi, B, endpoint=False), rb, period=2 * math.pi)
+    def RT(th): return np.interp(th, np.linspace(-math.pi, math.pi, B, endpoint=False), rtop, period=2 * math.pi)
     def H(th):
         ph = ((th + math.pi) / (2 * math.pi) * N) % N; i = int(ph) % N; fr = ph - int(ph); tri = 1 - abs(2 * fr - 1); return .50 + (tipz[i] - .50) * tri ** .85
     rows = {0: [], 1: []}
@@ -131,7 +140,7 @@ def wiz_dark_hem(o, zc=.84, N=10, NT=80, full=True):
         for i in range(NS + 1):
             t = i / NS; r_ = []
             for j in range(NT):
-                th = -math.pi + 2 * math.pi * j / NT; h = H(th); zz = zt - (zt - h) * t; rr = (R(th) + .02) * (1 - .45 * t ** 1.15) - sh * thick * (0.55 + .45 * t)
+                th = -math.pi + 2 * math.pi * j / NT; h = H(th); zz = zt - (zt - h) * t; u0 = sm3(t / .30); rr = ((RT(th) * (1 - u0) + R(th) * u0) + .02) * (1 - .45 * max(0.0, (t - .30) / .70) ** 1.15) - sh * thick * (0.55 + .45 * t)     # ... flares out to the full width over the first third, then tapers to the tongues
                 r_.append(bm.verts.new((cx + math.cos(th) * rr, cy + math.sin(th) * rr, zz)))
             rows[sh].append(r_)
     for sh in (0, 1):
@@ -257,7 +266,7 @@ def run_wiz(who, sizes=('full', 'mobile')):
             if abs(tot - t['body']) < .035 * t['body'] or attempt == 2: break
             tgt = int(tgt - (tot - t['body'])); objs().remove(body, do_unlink=True); objs().remove(ao, do_unlink=True)
         log(who, q, 'sharp edges', da_sharpen(body))
-        exp = [ao, body] + eye_slits(body, ao, 'angel' if who == 'wizard_light' else 'devil', feat, ztop, q)
+        exp = [ao, body] + eye_slits(body, ao, 'angel' if who == 'wizard_light' else 'devil', feat, ztop, q, face=True)
         exp += [parts_object(HP, 'hands', [mh], ao), parts_object(WP, 'wand', [mw], ao), empty('wand_tip', wtip, ao, 'handR', True), empty('wand_base', wbase, ao, 'handR', True)]
         log(who, q, 'hands tris', len(HP.T), 'wand tris', len(WP.T))
         export(exp, os.path.join(OUT, who + '_' + q + TEXSUF + '.glb'), tex=False); res[q] = n

@@ -64,18 +64,23 @@ def surf(body, x, z, y0=-1.2):                                                  
 
 
 # ------------------------------------------------------------------------------------------------ eye slits (emissive planes on the visor)
-def eye_slits(body, ao, who, feat, ztop, q, hw=None, hh=.0085):
+def eye_slits(body, ao, who, feat, ztop, q, hw=None, hh=.0085, face=False):
     """two narrow emissive slits seated on the helmet's front: the sheet's eye glow centroids (red for the Devil, cyan for the Angel) projected on the sculpt; each slit is a 7 x 2 strip that follows the surface"""
     key = 'red' if who == 'devil' else 'cyan'; hexc = DA_COL['eye_' + who]; mat = flat_mat('im_eye_' + who, hexc, .4, hexc, 2.2 if who == 'devil' else 2.0); mat.use_backface_culling = False
     P = PartsW(); ctr = {}
     for sd in (1, -1):
         f = feat.get(key, {}).get(sd)
-        ctr[sd] = (f[0], f[1]) if f else (sd * .052, ztop - (.15 if who == 'devil' else .12))
+        ctr[sd] = (f[0], f[1]) if f else (sd * .052, ztop - (.15 if who == 'devil' else (.145 if face else .12)))
     xs = [abs(ctr[1][0]), abs(ctr[-1][0])]; xm = (xs[0] + xs[1]) / 2; zc = (ctr[1][1] + ctr[-1][1]) / 2                                   # symmetric about the helmet: the mean of the two measured blobs
     hw = hw or (.030 if who == 'devil' else .026); xm = float(np.clip(xm, .052 if who == 'angel' else .045, .075)); log(who, 'eye slits: x', round(xm, 3), 'z', round(zc, 3), 'blobs', {k: (round(v[0], 3), round(v[1], 3)) for k, v in ctr.items()})
     NS = 7 if q == 'full' else 4
     zs_ = np.array([v.co[2] for v in body.data.vertices]); xs_ = np.array([v.co[0] for v in body.data.vertices]); hm = (np.abs(zs_ - zc) < .03) & (np.abs(xs_) < .16); xc = float((xs_[hm].min() + xs_[hm].max()) / 2) if hm.sum() > 20 else 0.0     # the sculpt's helmet is not centred on x = 0: the slits mirror about ITS midline
-    log(who, 'visor midline x', round(xc, 4))
+    if face:                                                                                                  # the wizards (hooded): the midline of the FACE (the front-most surface at eye height), not of the hood; the right slit is the exact mirror of the left one
+        ys_ = np.array([v.co[1] for v in body.data.vertices]); bd = (np.abs(zs_ - zc) < .03) & (np.abs(xs_) < .22)
+        if bd.sum() > 20: fm = bd & (ys_ < ys_[bd].min() + .04); xc = float((xs_[fm].min() + xs_[fm].max()) / 2)
+    log(who, 'visor midline x', round(xc, 4)); saved = None; yface = None
+    if face:                                                                                                  # one depth for BOTH slits: the front-most face surface over the whole eye band (+ a 1 cm standoff), so each slit is a clean straight strip, not a trace of the sculpt's noise
+        ysamp = [surf(body, xc + sx * (xm + u_ * hw), zc + dz_)[0] for sx in (1, -1) for u_ in np.linspace(-1, 1, 5) for dz_ in (-.012, 0, .012)]; ysamp = [h[1] for h in ysamp if h is not None]; yface = (min(ysamp) - .010) if ysamp else None
     for sd in (1, -1):
         rows = []
         for j in (0, 1):
@@ -85,8 +90,11 @@ def eye_slits(body, ao, who, feat, ztop, q, hw=None, hh=.0085):
                 z = zc + slant + (j - .5) * hh * 2 * (1 - .55 * abs(u)) * (1.0 if who == 'devil' else .8); hits = [surf(body, x + dx, z + dz_) for dx in (-.005, 0, .005) for dz_ in (-.005, 0, .005)]; hits = [h for h in hits if h[0] is not None]
                 if hits: loc, nrm = min(hits, key=lambda h: h[0][1])                                                         # the front-most point of a 1 cm patch: the helmet's ridges never poke through the strip
                 else: loc, nrm = np.array([x, -.1, z]), np.array([0, -1, 0])
-                row.append(loc + unit(nrm) * .0075)
+                row.append((np.array([loc[0], yface, loc[2]]) if yface is not None else loc + unit(nrm) * .0075))
             rows.append(row)
+        if face:
+            if sd == 1: saved = [[np.array(p, float) for p in rw] for rw in rows]
+            else: rows = [[np.array([2 * xc - p[0], p[1], p[2]]) for p in rw] for rw in saved]
         V = rows[0] + rows[1]; T = []
         for i in range(NS - 1): T += [(i, i + 1, NS + i + 1), (i, NS + i + 1, NS + i)]
         P.add(V, T, 0, 'head')
