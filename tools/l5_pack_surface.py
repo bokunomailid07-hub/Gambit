@@ -3,7 +3,7 @@
     python -I tools/l5_pack_surface.py                      # the Werewolf, both tiers
     python -I tools/l5_pack_surface.py vampire              # one character, both tiers
     python -I tools/l5_pack_surface.py white_king mobile    # one character, one tier
-    (characters: werewolf, vampire, white_king)
+    (characters: werewolf, vampire, white_king, guitarist, violinist)
 
 Input   tools/raw_glb/level5_raw/<glb>_<tier>_base.glb                     the file before any surface pass (never modified)
         tools/raw_glb/level5_raw/surface/<pre>_<tier>_{alb,nrm,orm}.png    from tools/blender/l5_surface.py (Werewolf) or l5_surface_char.py
@@ -19,7 +19,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = __file__.replace('\\', '/').rsplit('/tools/', 1)[0]
-CHARS = {'werewolf': ('white_queen_werewolf', 'ww'), 'vampire': ('vampire', 'vp'), 'white_king': ('white_king', 'wk')}
+CHARS = {'werewolf': ('white_queen_werewolf', 'ww'), 'vampire': ('vampire', 'vp'), 'white_king': ('white_king', 'wk'), 'guitarist': ('guitarist', 'gt'), 'violinist': ('violinist', 'vl')}
 SIZES = {'full': 1024, 'mobile': 512}          # normal / ORM map size per tier
 Q = {'full': {'alb': 88, 'nrm': 92, 'orm': 90}, 'mobile': {'alb': 80, 'nrm': 84, 'orm': 84}}   # JPEG quality per tier (Mobile is trimmed for download size)
 
@@ -42,7 +42,7 @@ def pack(cid, tier):
     magic, ver, total = struct.unpack('<III', data[:12]); jl, jt = struct.unpack('<II', data[12:20]); j = json.loads(data[20:20 + jl])
     bl, bt = struct.unpack('<II', data[20 + jl:28 + jl]); binc = data[28 + jl:28 + jl + bl]
     blobs = [bytes(binc[v.get('byteOffset', 0):v.get('byteOffset', 0) + v['byteLength']]) for v in j['bufferViews']]
-    body = next(p for me in j['meshes'] for p in me['primitives'] if '_SKIRT' in p['attributes'])   # the body: the primitive with the sway mask
+    acc = j['accessors']; body = max((p for me in j['meshes'] for p in me['primitives'] if '_SKIRT' in p['attributes'] and 'TEXCOORD_0' in p['attributes'] and 'material' in p), key=lambda p: acc[p['attributes']['POSITION']]['count'])   # the body: the largest textured primitive with the sway mask (the Violinist's hair bun has the mask too)
     mat = j['materials'][body['material']]
     img0 = j['textures'][mat['pbrMetallicRoughness']['baseColorTexture']['index']]['source']
     blobs[j['images'][img0]['bufferView']] = encode(S + '_alb.png', Q[tier]['alb'])           # the repainted colour atlas takes the old image's place

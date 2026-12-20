@@ -23,6 +23,8 @@ OUT = ROOT + '/tools/raw_glb/level5_raw/surface'
 CH = {
     'vampire':    dict(pre='vp', glb='vampire',    classes=['red', 'plum', 'dark', 'skin', 'neutral'], reliable=[1, 1, 1, 0, 0]),
     'white_king': dict(pre='wk', glb='white_king', classes=['light', 'dark', 'skin', 'mid'],          reliable=[1, 1, 1, 0]),
+    'guitarist':  dict(pre='gt', glb='guitarist',  classes=['light', 'dark', 'denim', 'leather', 'skin', 'mid'], reliable=[1, 1, 1, 1, 1, 0]),
+    'violinist':  dict(pre='vl', glb='violinist',  classes=['light', 'dark', 'cloth', 'skin', 'mid'],            reliable=[1, 1, 1, 1, 0]),
 }
 
 
@@ -50,6 +52,11 @@ def classify(rgb, cid):
         red = (S > .38) & ((hue < 25) | (hue > 335)) & (V > .22); plum = (S > .28) & (hue > 255) & (hue <= 335) & (V > .12)
         dark = V < .24; skin = (S >= .08) & (S < .42) & (V > .55) & (hue > 5) & (hue < 60)
         out[:] = 4; out[skin] = 3; out[(V < .46) & (S < .30)] = 2; out[dark] = 2; out[plum] = 1; out[red] = 0   # dark greys are the black shirt, belt and trousers seen through the projection; only bright greys are artefacts
+    elif cid == 'guitarist':   # light 0, dark 1, denim 2, leather 3, skin 4, mid 5
+        out[:] = 5; out[(V > .62) & (S < .2)] = 0; out[(S > .12) & (hue > 5) & (hue < 55) & (V < .5) & (V >= .2)] = 3; out[(S > .15) & (S < .55) & (V > .5) & (hue > 5) & (hue < 45)] = 4
+        out[(S > .14) & (hue > 195) & (hue < 260) & (V >= .2)] = 2; out[V < .26] = 1
+    elif cid == 'violinist':   # light 0, dark 1, cloth 2, skin 3, mid 4
+        out[:] = 4; out[(V >= .24) & (V <= .6) & (S < .3)] = 2; out[(V > .6) & (S < .22)] = 0; out[(S > .15) & (S < .55) & (V > .5) & (hue > 5) & (hue < 45)] = 3; out[V < .24] = 1
     else:                  # light 0, dark 1, skin 2, mid 3
         dark = V < .30; light = (V > .66) & (S < .22); skin = (S > .10) & (S < .45) & (V > .45) & (hue > 5) & (hue < 60)
         out[:] = 3; out[light] = 0; out[skin] = 2; out[dark] = 1
@@ -95,7 +102,7 @@ def paint(cid, ctx):
         neu = dark
         cols = [red, plum, dark, skin, neu]
         rough_c = [.66 + .14 * (wear - .5) + .06 * (hi - .5), .78 + .08 * (mid - .5), .80 + .06 * (mid - .5), .55 + .06 * (mid - .5), .8 + 0 * mid]
-    else:
+    elif cid == 'white_king':
         t = .58 + .30 * (fold - .5) * 2 * .6 + .16 * (low - .5) + .08 * (mid - .5) + light * 1.4 + .06 * (wear - .5)
         coat = ramp(t, [(0., '#767c86'), (.45, '#a9aeb7'), (.8, '#cdd1d8'), (1., '#e2e5ea')])
         coat = coat * (1 - .10 * np.clip(ridge - .55, 0, 1) * 2.2)[..., None]
@@ -104,14 +111,32 @@ def paint(cid, ctx):
         trou = ramp(.5 + .5 * (fold - .5) + .3 * (low - .5) + light, [(0., '#1f2230'), (.5, '#2f3445'), (1., '#454b60')])   # charcoal-slate / dark indigo
         cols = [coat, dark, skin, coat, trou]
         rough_c = [.80 + .10 * (fold - .5) + .05 * (hi - .5), .81 + .06 * (mid - .5), .55 + .06 * (mid - .5), .80 + 0 * mid, .79 + .07 * (mid - .5)]
+    elif cid == 'guitarist':   # light 0 (shirt), dark 1 (leather jacket, boots), denim 2, leather 3 (straps, brown boots), skin 4, mid 5
+        lt = ramp(.55 + .30 * (fold - .5) + .16 * (low - .5) + light * 1.4, [(0., '#7a7f88'), (.5, '#aeb2ba'), (1., '#d6d9de')])
+        jk = ramp(.45 + .45 * (fold - .5) + .3 * (low - .5) + light * 1.3 + .1 * (wear - .5), [(0., '#0c0c0f'), (1., '#2b2b31')])
+        jk = jk * (1 + .22 * np.clip(ridge - .6, 0, 1) * 2.5)[..., None]                                                      # worn creases catch a little light
+        dn = ramp(.5 + .5 * (fold - .5) + .35 * (low - .5) + .25 * (wear - .5) + light, [(0., '#1b2434'), (.5, '#2f4160'), (1., '#4d6488')])
+        lea = ramp(.5 + .5 * (fold - .5) + light, [(0., '#22170f'), (1., '#4a3524')])
+        skin = ramp(.5 + .5 * (mid - .5), [(0., '#9a7f6e'), (1., '#c9ab98')])
+        cols = [lt, jk, dn, lea, skin, jk]
+        rough_c = [.78 + .08 * (fold - .5), .55 + .07 * (wear - .5) + .04 * (hi - .5), .80 + .06 * (mid - .5), .55 + .06 * (mid - .5), .55 + .06 * (mid - .5), .55 + 0 * mid]
+    elif cid == 'violinist':   # light 0 (shirt, vest), dark 1 (coat), cloth 2 (trousers, grey panels), skin 3, mid 4
+        lt = ramp(.55 + .30 * (fold - .5) + .16 * (low - .5) + light * 1.4, [(0., '#8f8a80'), (.5, '#bdb8ad'), (1., '#e0dbd0')])
+        co = ramp(.45 + .50 * (fold - .5) + .3 * (low - .5) + light * 1.5, [(0., '#16161b'), (1., '#3b3b43')])   # lifted: the coat has to read against the dark board
+        cl = ramp(.45 + .5 * (fold - .5) + .3 * (low - .5) + light * 1.3, [(0., '#2e2d30'), (.5, '#4c4b4d'), (1., '#706f6f')])
+        skin = ramp(.5 + .5 * (mid - .5), [(0., '#9d8b7f'), (1., '#c9b6a6')])
+        cols = [lt, co, cl, skin, co]
+        rough_c = [.76 + .08 * (fold - .5), .80 + .06 * (mid - .5), .80 + .06 * (mid - .5), .55 + .06 * (mid - .5), .80 + 0 * mid]
     alb = sum(pr[..., k:k + 1] * cols[k] for k in range(len(cols))); rough = sum(pr[..., k] * rough_c[k] for k in range(len(cols)))
     # ---- height: cloth twill weave (warped period), long folds, leather grain, hair strands; the face stays smooth ----
     gx, gy = np.meshgrid(np.arange(n, dtype=np.float32), np.arange(n, dtype=np.float32)); wf = 1.6 / s * (1 + .35 * (vnoise(pos, 5., 11) - .5))
     weave = np.sin((gx + 3 * mid) * wf * 3.1) * np.sin((gy + 3 * low) * wf * 3.1) + .5 * np.sin((gx + gy) * wf * 2.2 + 4 * hi)
     grain = norm01(blur(r.standard_normal((n, n)).astype(np.float32), .9 * s), cov)
     folds = (fold - .5) * 2 + .8 * ridge
-    pcoat = pr[..., 0] if cid == 'vampire' else pr[..., 0] + pr[..., 3]
-    H = ((.35 if cid == 'vampire' else .60) * weave * jit * (1 - pcoat * (.65 if cid == 'vampire' else 0)) + .55 * grain * pcoat * (cid == 'vampire') + (1.1 if cid == 'vampire' else 2.1) * folds * (1 + .4 * (low - .5)) + .30 * strand * jit)
+    WV, GR, FD, SP, PL = {'vampire': (.35, 1, 1.1, .65, pr[..., 0]), 'white_king': (.60, 0, 2.1, 0., pr[..., 0] + pr[..., 3]), 'guitarist': (.40, 1, 1.5, .55, pr[..., 1]), 'violinist': (.55, 0, 1.7, 0., pr[..., 1])}[cid]   # weave amplitude, leather grain on / off, fold amplitude, how much the grain class suppresses the weave, the grain class probability
+    twill = np.sin((gx + gy) * wf * 2.7 + 3 * mid + 2 * hi) * .9                                                        # denim: a diagonal twill
+    H = (WV * weave * jit * (1 - PL * SP) + .55 * GR * grain * PL + FD * folds * (1 + .4 * (low - .5)) + .30 * strand * jit)
+    if cid == 'guitarist': H = H + .55 * twill * pr[..., 2] * jit
     H = H * (1 - headT) + (1.0 * strand * jit) * hairT * headT          # the head: smooth skin, strands only on the hair
     H = H * np.where(headT > .55, np.where(hairT > .3, 1., .12), 1.)
     return alb, rough, H
@@ -135,8 +160,12 @@ def run(cid, tier):
     old, w = atlas_pixels(m); assert w == n, (w, n)
     cls = classify(old, cid); zt = pos[..., 2]
     if cid == 'vampire': cls[(zt < .27) & np.isin(cls, (3, 4))] = 2; cls[(handT > .5) & (headT < .5)] = 2        # boots and gloves are black: the grey cells there are projection artefacts
+    elif cid == 'guitarist':   # the grey 'mid' cells follow the garment layout by height: boots, jeans, jacket, shirt
+        cls[(cls == 5) & (zt < .25)] = 1; cls[(cls == 5) & (zt >= .25) & (zt < .8)] = 2; cls[(cls == 5) & (zt >= .8) & (zt < 1.25)] = 1; cls[(cls == 5) & (zt >= 1.25)] = 1
+        cls[(cls == 0) & (headT < .5) & (hairT < .3) & (old.max(-1) < .78)] = 1   # below the head (the long hair is brighter and carries the hair mask, so it is spared) the 'light' cells are projection smears: the shirt reads black in the game, so only the hair (kept by the head blend) stays pale
+    elif cid == 'violinist': cls[cls == 4] = 1
     else: cls[(cls == 1) & (zt >= .24)] = 0; cls[zt < .24] = 1;   # dark cells above the boots are projection smears (they read as stains on the coat and trousers): only the boots stay black
-    if cid != 'vampire': cls[(handT > .5) & (headT < .5) & (cls == 3)] = 0                                      # the King's boots are black; mid-grey on the hands reads as the coat sleeve
+    if cid == 'white_king': cls[(handT > .5) & (headT < .5) & (cls == 3)] = 0                                      # the King's boots are black; mid-grey on the hands reads as the coat sleeve
     nc = len(cfg['classes']); print('old classes', {cfg['classes'][k]: round(float((cls[cov] == k).mean()) * 100, 1) for k in range(nc)})
     pr = vote(pos, cov, cls, nc, cfg['reliable'], .02 if tier == 'full' else .025, src=headT < .5); print('voted', {cfg['classes'][k]: round(float(pr[cov][:, k].mean()) * 100, 1) for k in range(nc)})
     if cid == 'vampire':   # the lining: the coat's inward-facing surfaces (inner lapels, collar interior, the inside of the skirt), found from the surface normals against the torso axis
@@ -144,7 +173,7 @@ def run(cid, tier):
         rx = pos[..., 0] - xc; ry = pos[..., 1] - yc; rr = np.hypot(rx, ry) + 1e-6; inward = -(nr[..., 0] * rx + nr[..., 1] * ry) / rr
         lin = smoothstep(.25, .60, inward) * smoothstep(.07, .13, rr) * smoothstep(.30, .45, zt) * (1 - smoothstep(1.35, 1.5, zt)) * (headT < .5)
         take = np.clip(lin, 0, 1) * pr[..., 0]; pr[..., 1] += take; pr[..., 0] -= take; print('lining share of the body', round(float(pr[cov][:, 1].mean()) * 100, 1), '%')
-    else:                  # the King's trousers: seen through the front opening of the coat, below the waist, near the centre line and behind the coat's front plane (position and height, not colour)
+    elif cid == 'white_king':   # the King's trousers: seen through the front opening of the coat, below the waist, near the centre line and behind the coat's front plane (position and height, not colour)
         xc = pos[cov & (zt > .5) & (zt < 1.0)][:, 0].mean()
         tr = smoothstep(.20, .15, np.abs(pos[..., 0] - xc)) * smoothstep(-.17, -.12, pos[..., 1]) * smoothstep(.22, .30, zt) * (1 - smoothstep(.82, .95, zt)) * (headT < .5)
         tr = np.clip(tr, 0, 1)[..., None]; pr = np.concatenate([pr * (1 - tr), tr], -1); print('trouser share of the body', round(float(pr[cov][:, 4].mean()) * 100, 1), '%')
@@ -155,7 +184,7 @@ def run(cid, tier):
     hs = ((old.max(-1) - old.min(-1)) / np.maximum(old.max(-1), 1e-4)); skinish = (hs < .35) & (old.max(-1) > .5) & (hairT < .3)
     rough = np.where(headT > .55, np.where(skinish, .48 + .14 * vnoise(pos, 30., 3), .60 + .16 * vnoise(pos, 18., 4)), rough)
     s = n / 1024.; H[~cov] = 0; H = dilate(H[..., None], cov, 12)[..., 0]; Hs = blur(H, .5 * s)
-    gy, gx = np.gradient(Hs); k = .42 * (1.0 if tier == 'full' else 1.15) * (1.75 if cid == 'white_king' else 1.25)   # the features scale with the atlas size, so the per-pixel slope is multiplied back by s below (the same relief on both tiers)
+    gy, gx = np.gradient(Hs); k = .42 * (1.0 if tier == 'full' else 1.15) * {'white_king': 1.75, 'vampire': 1.25, 'guitarist': 1.3, 'violinist': 1.5}[cid]   # the features scale with the atlas size, so the per-pixel slope is multiplied back by s below (the same relief on both tiers)
     nxy = np.stack([-gx * k * s * 1.0, -gy * k * s * 1.0], -1); nrm = np.concatenate([nxy, np.ones((n, n, 1), np.float32)], -1); nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True); nrm_img = nrm * .5 + .5
     print('normal slope p50/p95', float(np.percentile(np.hypot(nxy[..., 0], nxy[..., 1])[cov], 50)), float(np.percentile(np.hypot(nxy[..., 0], nxy[..., 1])[cov], 95)))
     aoO = np.clip(.45 + .55 * np.clip((aoT - .35) / .65, 0, 1), 0, 1); aoO = blur(aoO, 1.0 * s)
