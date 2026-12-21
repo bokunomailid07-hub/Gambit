@@ -12,3 +12,7 @@ __pycache__/
 
 # render captures and preview sheets (regenerable; keep them out of history)
 tools/raw_glb/preview/
+
+# Level 5 bake intermediates (surface maps, reference crops): regenerable, keep .git small
+tools/raw_glb/level5_raw/surface/
+tools/raw_glb/level5_raw/tex/
