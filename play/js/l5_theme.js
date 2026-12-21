@@ -10,7 +10,7 @@
   'use strict';
   const VG = window.VG, T = window.THREE, X = VG.S3, S = X.S, { tween, wait, ease, lerp } = X, PI = Math.PI;
   const L5 = VG.L5, G = VG.L5G, I = VG.L5I, V5 = VG.L5V, XR = VG.L5X, W5 = VG.L5W, GORE = VG.L5B;
-  const WHO = { 'black:king': 'guitarist', 'black:bishop': 'violinist', 'black:pawn': 'vampire', 'white:queen': 'queen', 'white:pawn': 'white_pawn', 'white:king': 'white_king', 'black:queen': 'devil', 'white:bishop': 'angel', 'white:rook': 'wizard_light', 'black:rook': 'wizard_dark' }, IDS = ['guitarist', 'violinist', 'vampire', 'white_queen_human', 'white_queen_werewolf', 'white_pawn', 'white_king', 'devil', 'angel', 'wizard_light', 'wizard_dark'];   // the Light / Dark Wizard are the White / Black Rooks, the Devil the Black Queen and the Angel the White Bishop
+  const WHO = { 'black:king': 'guitarist', 'black:bishop': 'violinist', 'black:pawn': 'vampire', 'white:queen': 'angel', 'white:pawn': 'white_pawn', 'white:king': 'white_king', 'black:queen': 'devil', 'white:bishop': 'queen', 'white:rook': 'wizard_light', 'black:rook': 'wizard_dark' }, IDS = ['guitarist', 'violinist', 'vampire', 'white_queen_human', 'white_queen_werewolf', 'white_pawn', 'white_king', 'devil', 'angel', 'wizard_light', 'wizard_dark'];   // the Light / Dark Wizard are the White / Black Rooks, the Devil the Black Queen, the Angel the White Queen and the Werewolf ('queen' id) the White Bishop
   const DEV_TINT = '#d6c8c8', ANG_TINT = '#dcd3c6', WZL_TINT = '#e4d0b4', WZD_TINT = '#cbc6c2';
   /* the wizards' leather and cloth stay matte under the moon: no metal, roughness held in 0.68 - 0.92 (the eye slits, im_ materials, keep their emissive and are left alone) */
   function enforceMatteLeatherMasks(root, isDarkWizard) {
