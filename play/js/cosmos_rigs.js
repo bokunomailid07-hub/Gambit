@@ -88,6 +88,11 @@
   const SURF_S = '\n#if NUM_DIR_LIGHTS > 0\n{ float cxRr = clamp(texture2D(uCxOrm, vCxUv).g, 0.08, 1.0), cxSh = max(4.0, 2.0 / pow(cxRr, 4.0) - 2.0), cxKs = clamp((0.70 - cxRr) * 2.5, 0.0, 1.0); vec3 cxV = normalize(vViewPosition), cxSp = vec3(0.0);'
     + ' for (int i = 0; i < NUM_DIR_LIGHTS; i++) { vec3 cxL = directionalLights[i].direction, cxHh = normalize(cxL + cxV); cxSp += directionalLights[i].color * pow(max(dot(normal, cxHh), 0.0), cxSh) * max(dot(normal, cxL), 0.0); }'
     + ' outgoingLight += cxSp * cxKs * 0.4; }\n#endif\n';
+  /* Metal (ORM B), a second opt-in on top of the surface maps: only a body whose material carries extras.cxMetal (tools/cx_pack_surface.py, the Rooks) reads B. Metal darkens the diffuse a little,
+     strengthens the satin lobe and tints it halfway toward the surface hue (a toon stand-in for a metallic specular). Every body without the flag (the White Bishop) keeps SURF_A / SURF_S exactly. */
+  const SURF_AM = '\n{ vec3 cxO = texture2D(uCxOrm, vCxUv).rgb; diffuseColor.rgb *= mix(1.0, cxO.r, 0.5) * (1.0 - 0.15 * cxO.b); }';
+  const SURF_SM = SURF_S.replace('{ float cxRr = clamp(texture2D(uCxOrm, vCxUv).g,', '{ vec3 cxOr = texture2D(uCxOrm, vCxUv).rgb; float cxMt = cxOr.b; float cxRr = clamp(cxOr.g,')
+    .replace('outgoingLight += cxSp * cxKs * 0.4; }', 'vec3 cxHue = 1.732 * normalize(diffuseColor.rgb + 1e-4); outgoingLight += mix(cxSp, vec3(dot(cxSp, vec3(0.2126, 0.7152, 0.0722))) * cxHue, cxMt) * cxKs * 0.4 * (1.0 + 0.6 * cxMt); }');   // a metal highlight takes the surface hue, not the light's (the arena\'s red key light stained the White trim pink)
   const MASKU = {};
   const maskUniforms = (team, tex) => { const k = team + (tex ? tex.uuid : ''); return MASKU[k] || (MASKU[k] = { uCxMask: { value: tex }, uCxSuit: { value: new T.Color(tex && tex.userData.suit || PAL[team].suit) }, uCxGlow: { value: new T.Color(PAL[team].core).multiplyScalar(GLOW_T[team]) }, uCxTint: { value: tex && tex.userData.tint ? new T.Color(...tex.userData.tint) : team === 'white' ? new T.Color(.9, 1.0, 1.08) : new T.Color(.56, .46, .5) }, uCxGlint: { value: team === 'white' ? 1 : .35 }, uCxRimS: { value: tex && tex.userData.rimS || 1 }, uCxSpec: { value: tex && tex.userData.specS != null ? tex.userData.specS : 1 }, uCxInkS: { value: tex && tex.userData.inkS || 1 }, uCxTintAll: { value: tex && tex.userData.tintAll ? 1 : 0 } }); };
   function bodyMat(team, diss, mask) {
@@ -97,13 +102,13 @@
       sh.uniforms.uRimCol = U.rim[team]; sh.uniforms.uRimN = { value: team === 'black' ? 1 : 0 }; sh.uniforms.uRimK = U.rimK; sh.uniforms.uInkK = U.inkK;
       let f = sh.fragmentShader.replace('#include <gradientmap_pars_fragment>', GRAD_F).replace('#include <common>', (diss ? DISS_F : '#include <common>\n') + 'uniform vec3 uRimCol; uniform float uRimN; uniform float uRimK; uniform float uInkK;' + (mask ? '\nvarying vec2 vCxUv; uniform sampler2D uCxMask; uniform vec3 uCxSuit; uniform vec3 uCxGlow; uniform vec3 uCxTint; uniform float uCxGlint; uniform float uCxRimS; uniform float uCxSpec; uniform float uCxInkS; uniform float uCxTintAll;' : '') + (surf ? SURF_U : ''));
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aKind; varying float vCxK;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCxK = aKind;');
-      if (mask) { Object.assign(sh.uniforms, maskUniforms(team, mask)); sh.vertexShader = sh.vertexShader.replace(...MASK_V).replace(...MASK_V2); f = f.replace('#include <color_fragment>', '#include <color_fragment>' + MASK_F + (surf ? SURF_A : '')); if (surf) { sh.uniforms.uCxNrm = { value: surf.nrm }; sh.uniforms.uCxOrm = { value: surf.orm }; sh.uniforms.uCxNs = { value: 1 }; f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + SURF_N); } }
+      if (mask) { Object.assign(sh.uniforms, maskUniforms(team, mask)); sh.vertexShader = sh.vertexShader.replace(...MASK_V).replace(...MASK_V2); f = f.replace('#include <color_fragment>', '#include <color_fragment>' + MASK_F + (surf ? (surf.metal ? SURF_AM : SURF_A) : '')); if (surf) { sh.uniforms.uCxNrm = { value: surf.nrm }; sh.uniforms.uCxOrm = { value: surf.orm }; sh.uniforms.uCxNs = { value: 1 }; f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + SURF_N); } }
       if (diss) { Object.assign(sh.uniforms, diss); sh.vertexShader = sh.vertexShader.replace(...DISS_V).replace(...DISS_V2); f = f.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + DISS_CUT); }
       // single-pass ink: the grazing-angle band of the silhouette is blended to a dark ink after lighting (no extra mesh, no extra draw call)
-      f = f.replace('#include <output_fragment>', (surf ? SURF_S : '') + '#include <output_fragment>' + (mask ? INK_F.replace('cxL * uInkK)', 'cxL * uInkK * uCxInkS)') : INK_F));
+      f = f.replace('#include <output_fragment>', (surf ? (surf.metal ? SURF_SM : SURF_S) : '') + '#include <output_fragment>' + (mask ? INK_F.replace('cxL * uInkK)', 'cxL * uInkK * uCxInkS)') : INK_F));
       sh.fragmentShader = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + (mask ? RIM.replace('* 0.2;', '* 0.2 * uCxGlint;').replace('* uRimK * rimM;', '* uRimK * rimM * uCxRimS;').replace('* cxS; }', '* cxS * uCxSpec; }') : RIM) + (diss ? '\ntotalEmissiveRadiance += uDCol * cxE * 3.2 + vec3(1.0, .93, .86) * cxHot * 2.6;' : ''));
     };
-    m.customProgramCacheKey = () => (diss ? 'cxBodyDK' : 'cxBodyK') + (mask ? 'M' : '') + (surf ? 'S' : '') + team; return m;
+    m.customProgramCacheKey = () => (diss ? 'cxBodyDK' : 'cxBodyK') + (mask ? 'M' : '') + (surf ? (surf.metal ? 'Sm' : 'S') : '') + team; return m;
   }
   function glowMat(diss) {
     const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }); m.name = 'cx_glow';   // double sided: the scarf / mantle ribbons are single sheets
@@ -974,7 +979,7 @@
   /* GLB_V is appended to every Theme 3 GLB URL as ?v=, so a browser, the service worker or the PWA picks up a re-packed .glb at once: bump it whenever a .glb in play/assets/cosmos changes.
      Tier-aware: manifest.json may list models under "mobile" ({ "models": [...], "mobile": ["white_bishop"] }); on a phone those load <model>_mobile.glb (a decimated body with 512 px maps),
      and fall back to the full file if the mobile one cannot be fetched. */
-  const GLB_V = 1;
+  const GLB_V = 3;
   let _glbP = null;
   function preload() {
     if (_glbP) return _glbP;
@@ -1042,7 +1047,7 @@
       if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material], mt = mats[0] || {};
       const glowy = (mt.emissive && (mt.emissive.r + mt.emissive.g + mt.emissive.b) > .3) || /glow|core|emis/i.test((mt.name || '') + ' ' + (o.name || ''));
-      if (!glowy && !surf && mt.normalMap && (mt.roughnessMap || mt.aoMap)) surf = { nrm: mt.normalMap, orm: mt.roughnessMap || mt.aoMap };      // surface maps (tools/cx_pack_surface.py): only a body that carries them takes the gated path in bodyMat
+      if (!glowy && !surf && mt.normalMap && (mt.roughnessMap || mt.aoMap)) surf = { nrm: mt.normalMap, orm: mt.roughnessMap || mt.aoMap, metal: !!(mt.userData && mt.userData.cxMetal) };      // surface maps (tools/cx_pack_surface.py): only a body that carries them takes the gated path in bodyMat
       const g = o.geometry.clone(); g.applyMatrix4(new T.Matrix4().multiplyMatrices(norm, o.matrixWorld));
       const n = g.attributes.position.count, col = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), vc = g.attributes.color;
       const snm = (mt.name || '') + ' ' + (o.name || ''), kind = glowy ? 0 : slotKind(snm), base = kind > 0 && tp.A.kcol && tp.A.kcol[kind] ? new T.Color(tp.A.kcol[kind]) : slotColor(tm, mt, glowy, snm, kind);   // per-archetype kind colour (the Queen's mint hair; the shared cloth colour stays the Strider's)
