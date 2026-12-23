@@ -16,7 +16,7 @@
   'use strict';
   const VG = window.VG, T = THREE, ENV = VG.ENV, RT = VG.ThemeRuntime, TAU = Math.PI * 2, qs = new URLSearchParams(location.search);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t, sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-  const hdr = ENV.hdr || ((h, k) => new T.Color(h).multiplyScalar(k)), GY = -1.6, HORIZON = '#2d3e60', FOGC = HORIZON, SKYC = '#05070e';
+  const hdr = ENV.hdr || ((h, k) => new T.Color(h).multiplyScalar(k)), GY = -1.6, HORIZON = '#203a60', FOGC = '#162640', SKYC = '#0c1833';   // sky: steel-blue horizon #203a60 -> indigo mid-sky #13264a -> midnight zenith #0c1833; fog a deeper slate-blue, so the far rings sink into blue mist
   /* the final pass tone-maps and gamma-encodes, so a hex written raw into a material comes out much lighter than the hex: `lin` turns a DISPLAY hex into the linear value that renders as that hex (sky stops, fog and rings use it, so they share one palette) */
   const lin = h => new T.Color(h).convertSRGBToLinear(), glsl = c => 'vec3(' + c.r.toFixed(5) + ',' + c.g.toFixed(5) + ',' + c.b.toFixed(5) + ')';
   const lowTier = () => !!(RT && RT.profile.mobile);
@@ -25,7 +25,7 @@
   function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   const dirOf = a => new T.Vector3(Math.sin(a), 0, -Math.cos(a));           // sector azimuth (0 = north / the castle) -> horizontal direction
   const SECTORS = ['N (castle)', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], SEC_A = SECTORS.map((_, i) => i * TAU / 8);
-  const MOON = new T.Vector3(-.256, .375, -.891).normalize();                    // the moon: high behind the castle spires, a little to the east of them
+  const MOON = new T.Vector3(-.429, .326, -.843).normalize();                    // the moon: 19 deg up, 27 deg west of north, clear of the castle on its crag (also the shadow-casting moonlight's direction)
 
   /* ---------------------------------------------------------------- terrain: one height function used by the mesh, the forest and the props */
   function hgt(x, z) {
@@ -72,18 +72,21 @@
         'float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }',
         'float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * n(p); p = p * 2.03 + vec2(3.1, 1.7); a *= .5; } return s; }',
         'void main(){ vec3 d = normalize(vD); float y = clamp(d.y, -.3, 1.); vec3 mn = normalize(uMoon);',
-        // three stops (display hex): moonlit steel-blue horizon #2d3e60, indigo-slate mid-sky #10162b, midnight zenith #05070e; the same horizon colour is the scene's fog
-        ' vec3 c = mix(' + glsl(lin(HORIZON)) + ', ' + glsl(lin('#10162b')) + ', smoothstep(0., .3, y)); c = mix(c, ' + glsl(lin('#05070e')) + ', smoothstep(.26, .9, y)); if (d.y < 0.) c = mix(c, ' + glsl(lin(HORIZON).multiplyScalar(.5)) + ', clamp(-d.y * 5., 0., 1.));',
+        // three stops (display hex): moonlit steel-blue horizon #203a60, indigo mid-sky #13264a, midnight-indigo zenith #0c1833 (the fog is the deeper #162640)
+        ' vec3 c = mix(' + glsl(lin(HORIZON)) + ', ' + glsl(lin('#13264a')) + ', smoothstep(0., .3, y)); c = mix(c, ' + glsl(lin('#0c1833')) + ', smoothstep(.26, .9, y)); if (d.y < 0.) c = mix(c, ' + glsl(lin(HORIZON).multiplyScalar(.5)) + ', clamp(-d.y * 5., 0., 1.));',
         // faint stars in the gaps of the cloud
         ' vec2 g = vec2(atan(d.z, d.x) * 90., asin(clamp(d.y, -1., 1.)) * 90.); vec2 gi = floor(g), gf = fract(g) - .5; float rr = h(gi); float st = step(.978, rr) * smoothstep(.2, .0, length(gf - (vec2(h(gi + 3.7), h(gi + 9.1)) - .5) * .6)) * (.6 + .4 * sin(uT * (1.5 + rr * 3.) + rr * 50.));',
         // the moon: a huge luminous disc with maria, an inner glow and a wide soft halo
-        ' float ms = dot(d, mn); float mar = .78 + .22 * fbm(d.xz * 30. + d.y * 25.) + .06 * fbm(d.xz * 90.);',
-        ' vec3 moon = vec3(.91, .95, 1.) * 1.9 * smoothstep(.9922, .9930, ms) * mar;',
-        ' c += moon + vec3(.55, .66, .95) * pow(max(ms, 0.), 60.) * .55 + vec3(.40, .50, .78) * pow(max(ms, 0.), 8.) * .16 + vec3(.25, .33, .55) * pow(max(ms, 0.), 2.) * .07 + vec3(.50, .62, .95) * pow(max(ms, 0.), 24.) * .16;',
+        ' float ms = dot(d, mn); vec3 mu = normalize(cross(mn, vec3(0., 1., 0.))), mw = cross(mu, mn); vec2 mp = vec2(dot(d, mu), dot(d, mw)) / .1217; float mr = length(mp);',
+        ' float mar = 1. - .42 * smoothstep(.40, .62, fbm(mp * 1.7 + 1.3)) + .12 * (fbm(mp * 7.5) - .5);',
+        ' float cra = 0.; for (int k = 0; k < 2; k++) { float sc = k == 0 ? 4.5 : 10.5; vec2 ci = floor(mp * sc), cf = fract(mp * sc) - .5; vec2 co = (vec2(h(ci + 1.7), h(ci + 8.3)) - .5) * .5; float cr = .14 + .18 * h(ci + 3.1), dd = length(cf - co); cra += step(.66, h(ci + 11.)) * (-.24 * smoothstep(cr, cr * .55, dd) + .16 * smoothstep(cr * .7, cr, dd) * smoothstep(cr * 1.35, cr, dd)) * (k == 0 ? 1. : .6); }',
+        ' float limb = .70 + .30 * sqrt(max(0., 1. - mr * mr));',
+        ' float disc = smoothstep(1., .985, mr) * step(0., ms); vec3 moon = ' + glsl(lin('#dceeff')) + ' * 2.1 * disc * mar * limb * (1. + cra);',
+        ' c += moon + (1. - .9 * disc) * (vec3(.55, .66, .95) * pow(max(ms, 0.), 60.) * .55 + vec3(.40, .50, .78) * pow(max(ms, 0.), 8.) * .16 + vec3(.25, .33, .55) * pow(max(ms, 0.), 2.) * .07 + vec3(.50, .62, .95) * pow(max(ms, 0.), 24.) * .16);',   // the halo stays off the disc, so its surface keeps its contrast
         // storm clouds: domain-warped, swirling slowly round the zenith; silver rims toward the moon, dark and bruised away from it
         ' vec2 q = d.xz / (d.y + .32) * vec2(1.15, 1.9); q += vec2(fbm(q * .7 + uT * .013), fbm(q * .7 + 7.3 - uT * .011)) * 1.25; q += vec2(uT * .01, uT * .004);',
         ' float cd = fbm(q * 1.1), cs = fbm(q * 1.1 + normalize(mn.xz) * .16); float dens = smoothstep(.42, .72, cd) * smoothstep(-.02, .14, d.y); dens *= 1. - .94 * smoothstep(.90, .985, ms); float lit = clamp((cd - cs) * 6. + .35, 0., 1.);',
-        ' float nearM = pow(max(ms, 0.), 5.); vec3 cloud = mix(vec3(.025, .035, .06), vec3(.12, .15, .21), cd); cloud += vec3(.55, .68, .95) * lit * (.25 + .9 * nearM) * dens; cloud += vec3(.35, .45, .7) * nearM * .35;',
+        ' float nearM = pow(max(ms, 0.), 5.); vec3 cloud = mix(vec3(.018, .03, .07), vec3(.085, .125, .22), cd); cloud += vec3(.55, .68, .95) * lit * (.25 + .9 * nearM) * dens; cloud += vec3(.35, .45, .7) * nearM * .35;',
         ' c = mix(c, cloud, dens * .8);',
         ' vec2 q2 = d.xz / (d.y + .55) * vec2(.8, 4.5) + vec2(uT * .004, 0.); float ci = smoothstep(.52, .85, fbm(q2)) * smoothstep(.12, .4, d.y); c += vec3(.35, .45, .65) * ci * .12 * (.4 + nearM * 2.);',
         // sheet lightning: the clouds around the struck sector flare cold white-blue
@@ -163,8 +166,8 @@
     const SPEC = [
       { r: 57, y0: GY - 1.4, h: 16, kind: 'trees', hex: '#070910', win: .88, seed: 31, W: 3072 },
       { r: 70, y0: 1, h: 26, kind: 'pines', hex: '#0e1322', win: .85, seed: 47, W: 3072 },
-      { r: 97, y0: 12, h: 40, kind: 'spires', hex: '#192137', win: .55, seed: 52, W: 3072 },
-      { r: 126, y0: 14, h: 50, kind: 'hills', hex: '#2a3a58', win: .3, seed: 63, W: 2048 }];
+      { r: 97, y0: 12, h: 40, kind: 'spires', hex: '#141d35', win: .55, seed: 52, W: 3072 },
+      { r: 126, y0: 14, h: 50, kind: 'hills', hex: '#1b2a48', win: .3, seed: 63, W: 2048 }];
     return SPEC.map((sp, ri) => {
       const circ = TAU * sp.r, W = low ? sp.W / 2 : sp.W, k = W / circ, H = Math.ceil(sp.h * k / 4) * 4, rnd = rng(sp.seed), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       const x = cv.getContext('2d'); x.setTransform(k, 0, 0, -k, 0, H); x.fillStyle = x.strokeStyle = sp.hex; x.lineCap = x.lineJoin = 'round';
@@ -225,7 +228,7 @@
 
   /* low ground-mist ribbons: three thin annuli just below / around the board edge, filaments of noise that drift at different speeds and directions (alpha .08-.14), clear of the playable tiles */
   function mistRibbons(low) {
-    const spec = [{ r0: 7.4, r1: 15, y: GY + .12, a: .11, K: 3.4, s: .05, col: '#7f95b8' }, { r0: 7.9, r1: 20, y: GY + .46, a: .09, K: 2.5, s: -.034, col: '#7088ab' }, { r0: 8.6, r1: 26, y: GY + .9, a: .13, K: 1.8, s: .022, col: '#8aa0c4' }].slice(0, low ? 2 : 3);
+    const spec = [{ r0: 7.4, r1: 15, y: GY + .12, a: .11, K: 3.4, s: .05, col: '#6683b4' }, { r0: 7.9, r1: 20, y: GY + .46, a: .09, K: 2.5, s: -.034, col: '#5a77a6' }, { r0: 8.6, r1: 26, y: GY + .9, a: .13, K: 1.8, s: .022, col: '#6f8dc0' }].slice(0, low ? 2 : 3);
     return spec.map(o => {
       const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, side: T.DoubleSide,
         uniforms: { uT: { value: 0 }, uCol: { value: lin(o.col) }, uA: { value: o.a }, uK: { value: o.K }, uS: { value: o.s }, uR0: { value: o.r0 }, uR1: { value: o.r1 } },
@@ -500,19 +503,19 @@
     gravestones().forEach(o => G.add(o));
     const bz = braziers(); bz.groups.forEach(g => G.add(g)); E.flames = bz.flames.concat(E.board.userData.flames || []);
     // mist: the low layers hug the graveyard (and fade out over the board), the high ones fill the gorge round the bridge and castle crag
-    E.mists = [mistLayer({ r: 34, y: GY + .25, col: '#8da2bd', a: .2, s: .16, v: [.012, .006], hole: 6.6 }), mistLayer({ r: 40, y: GY + .85, col: '#7d93b0', a: .13, s: .12, v: [-.008, .01], hole: 7.4 }), mistLayer({ r: 90, y: GY - 3.5, col: '#8195b2', a: .4, s: .07, v: [.01, .004] }), mistLayer({ r: 110, y: GY + 3, col: '#6f86a6', a: .26, s: .055, v: [-.006, .008] })];
-    if (!low) E.mists.push(mistLayer({ r: 120, y: GY + 12, col: '#667d9f', a: .2, s: .045, v: [.005, -.004] })); E.mists.forEach(m => G.add(m));
+    E.mists = [mistLayer({ r: 34, y: GY + .25, col: '#6f8cbc', a: .16, s: .16, v: [.012, .006], hole: 6.6 }), mistLayer({ r: 40, y: GY + .85, col: '#627fae', a: .11, s: .12, v: [-.008, .01], hole: 7.4 }), mistLayer({ r: 90, y: GY - 3.5, col: '#5f7cae', a: .36, s: .07, v: [.01, .004] }), mistLayer({ r: 110, y: GY + 3, col: '#52709f', a: .24, s: .055, v: [-.006, .008] })];
+    if (!low) E.mists.push(mistLayer({ r: 120, y: GY + 12, col: '#4f6a98', a: .2, s: .045, v: [.005, -.004] })); E.mists.forEach(m => G.add(m));
     E.ribbons = mistRibbons(low); E.ribbons.forEach(m => G.add(m)); E.motes = motes(low ? 90 : 220); G.add(E.motes);
     E.mistCols = E.mists.map(m => m.material.uniforms.uCol.value.clone());
     E.rain = rain(low ? 900 : 2600); G.add(E.rain); E.rip = ripples(low ? 22 : 70); G.add(E.rip); E.rip2 = ripples(low ? 14 : 36, true); G.add(E.rip2);
     E.bolt = boltMesh(); G.add(E.bolt);
     E.bats = batMesh(low ? 14 : 30); G.add(E.bats); E.batState = [];
-    // lights: the moon (the one shadow caster, low behind the castle so pieces are rim-lit and cast long shadows toward the camera), a cold front key, a sky fill, the lightning flash
-    E.moon = new T.DirectionalLight('#a9c0ff', 1.2); E.moon.position.copy(MOON.clone().multiplyScalar(60)); E.moon.target.position.set(0, 0, 0);
+    // lights: the moon (the one shadow caster, along MOON, up and to the left of the castle, ice-blue #a8cfff, so pieces are rim-lit and cast long shadows toward the camera), a cold front key, a sky fill, the lightning flash
+    E.moon = new T.DirectionalLight('#a8cfff', 1.45); E.moon.position.copy(MOON.clone().multiplyScalar(60)); E.moon.target.position.set(0, 0, 0);
     if (RT) RT.configureSun(E.moon, { enabled: !!(VG.theme && VG.theme.shadows), size: lowTier() ? 512 : 1024, extent: 9, near: 1, far: 90 }); G.add(E.moon, E.moon.target);
     if (E.moon.shadow) { E.moon.shadow.bias = -.0016; E.moon.shadow.normalBias = .09; }   // the bevelled slabs showed striped shadow acne at the far rank
-    E.key = new T.DirectionalLight('#7c98d0', .95); E.key.position.set(6, 9, 13); G.add(E.key);
-    E.hemi = new T.HemisphereLight('#3a4d70', '#10151b', .5); G.add(E.hemi);
+    E.key = new T.DirectionalLight('#7c98d0', .85); E.key.position.set(6, 9, 13); G.add(E.key);
+    E.hemiK = .44; E.hemi = new T.HemisphereLight('#22365e', '#0e1217', E.hemiK); G.add(E.hemi);
     E.fl = new T.DirectionalLight('#d9e6ff', 0); E.fl.position.set(0, 12, -20); G.add(E.fl, E.fl.target);
     E.sky.userData.noMerge = true;
     return G;
@@ -545,7 +548,7 @@
   function lightningStep(dt) {
     const u = E.sky.material.uniforms; E.sf = (E.sf || 0) + dt; if (E.hold) { E.sf = .05; E.strokes = [{ t0: 0, t1: 9, k: 1 }]; } let k = 0; if (E.strokes.length) { E.strokes.forEach(s => { if (E.sf >= s.t0 && E.sf < s.t1) k = Math.max(k, s.k * (.75 + .25 * Math.random())); else if (E.sf >= s.t1 && E.sf < s.t1 + .18) k = Math.max(k, s.k * .3 * (1 - (E.sf - s.t1) / .18)); }); if (E.sf > .9) { E.strokes = []; k = 0; } }
     E.flash += (k - E.flash) * Math.min(1, dt * 40); const f = E.flash; u.uFlash.value = f; E.bolt.material.uniforms.uA.value = f > .05 ? Math.min(1, f * 1.2) : 0; E.bolt.visible = f > .05;
-    E.fl.intensity = f * 3.4; E.hemi.intensity = .5 + f * .8; E.castle.userData.mat.emissiveIntensity = f * .55 * (E.castleK || 0); E.rain.material.uniforms.uFlash.value = f * .6; E.rip.material.uniforms.uFlash.value = f; E.rip2.material.uniforms.uFlash.value = f; if (E.board.userData.wet) E.board.userData.wet.forEach(m => { m.envMapIntensity = (m.userData.e0 || (m.userData.e0 = m.envMapIntensity)) + f * .9; }); E.runes.forEach(m => { m.emissiveIntensity = .35 + f * .9 + .08 * Math.sin(E.t * 1.7); }); E.river.material.uniforms.uFlash.value = f; E.mists.forEach(m => { m.material.uniforms.uFlash.value = f * .5; });
+    E.fl.intensity = f * 3.4; E.hemi.intensity = E.hemiK + f * .8; E.castle.userData.mat.emissiveIntensity = f * .55 * (E.castleK || 0); E.rain.material.uniforms.uFlash.value = f * .6; E.rip.material.uniforms.uFlash.value = f; E.rip2.material.uniforms.uFlash.value = f; if (E.board.userData.wet) E.board.userData.wet.forEach(m => { m.envMapIntensity = (m.userData.e0 || (m.userData.e0 = m.envMapIntensity)) + f * .9; }); E.runes.forEach(m => { m.emissiveIntensity = .35 + f * .9 + .08 * Math.sin(E.t * 1.7); }); E.river.material.uniforms.uFlash.value = f; E.mists.forEach(m => { m.material.uniforms.uFlash.value = f * .5; });
     E.next -= dt; if (E.next <= 0 && !E.manual) { strike(); E.next = 8 + Math.random() * 10; }
   }
 
@@ -586,7 +589,7 @@
     const ob = VG.S3 && VG.S3.orb; if (ob) { ob.elMin = .03; if (ob.elT > .4) { ob.elT = .28; ob.rT = Math.max(ob.rT, 15.5); } const cam = VG.S3.camera; if (cam && !E.fov0) { E.fov0 = cam.fov; cam.fov = 52; cam.updateProjectionMatrix(); } }   // the backdrop only shows near the horizon: let the orbit go low and start there
     if (!ENV.base) ENV.base = { fog: sc.fog, env: sc.environment, bg: ctx.bgScene.background, exp: ctx.S.grade.exposure.value, bloom: [ctx.S.grade.bloom.strength, ctx.S.grade.bloom.radius, ctx.S.grade.bloom.threshold], hl: ENV.hlCols };
     saved = ENV.base; ctx.stoneObjs.forEach(o => { o.visible = false; }); const E0 = ctx.S.env; if (E0) { E0.haze.visible = false; E0.dust.visible = false; }
-    G.visible = true; E.fogC = lin(HORIZON); sc.fog = new T.FogExp2(E.fogC.clone(), .0034); sc.environment = E.env; ctx.bgScene.background = new T.Color(SKYC);
+    G.visible = true; E.fogC = lin(FOGC); sc.fog = new T.FogExp2(E.fogC.clone(), .0029); sc.environment = E.env; ctx.bgScene.background = new T.Color(SKYC);
     ctx.S.grade.exposure.value = 1.08; ctx.S.grade.bloom.strength = .6; ctx.S.grade.bloom.radius = .6; ctx.S.grade.bloom.threshold = 1.0;
     ENV.hlCols = { colors: { capture: '#ff3a5c', select: '#cfe6ff', check: '#ff2a2a', last: '#8ec4ff', move: '#5fe0ff' }, k: { capture: 2.3, select: 1.3, check: 2.6, last: .9, move: 1.7 } };
     if (!hlOrig && ENV.setHighlights !== hlGothic) { hlOrig = ENV.setHighlights; ENV.setHighlights = hlGothic; }
