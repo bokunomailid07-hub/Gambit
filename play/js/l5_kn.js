@@ -169,15 +169,25 @@
       }
       p += kJ * 0.0035 * vec3(sin(kT * 173.0 + p.y * 41.0), sin(kT * 191.0 + p.x * 37.0), sin(kT * 157.0 + p.z * 43.0));   // the rigid frozen tremor
       vKW = p; mvPosition = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mvPosition; }`;
-  const F_DECL = `uniform vec3 kC; uniform float kR, kH, kCr, kT, kMode; varying vec3 vKW;\n` + NOISE + `
+  const F_DECL = `uniform vec3 kC; uniform float kR, kH, kCr, kT, kMode, kS; varying vec3 vKW;\n` + NOISE + `
     vec3 knBB(float t){ vec3 c = mix(vec3(.078,.071,.071), vec3(.62,.05,.03), smoothstep(.12,.38,t)); c = mix(c, vec3(1.,.40,.05), smoothstep(.38,.64,t)); return mix(c, vec3(1.,.96,.84), smoothstep(.70,.95,t)); }\n`;
   const F_BODY = `
     { vec3 kN = normalize(cross(dFdx(vKW), dFdy(vKW))), kV = normalize(cameraPosition - vKW); float fr = pow(1.0 - abs(dot(kN, kV)), 3.0);
       float d = distance(vKW, kC); vec3 lit = gl_FragColor.rgb; float L = dot(lit, vec3(.3, .59, .11));
-      if (kMode < 0.5) {   // melt: radial conduction from the impact, a liquid flicker, char where the heat has passed
-        float n = knN(vKW * 9.0 + vec3(0.0, -kT * 1.3, 0.0)), te = clamp(1.0 - (d + 0.10 * (n - 0.5)) / max(kR, 1e-3), 0.0, 1.0);
-        float temp = clamp(te * 1.25, 0.0, 1.0) * kH * (0.88 + 0.12 * sin(kT * 31.0 + n * 6.0)), ch = smoothstep(0.0, 0.25, clamp(1.0 - d / max(kR * 1.25, 1e-3), 0.0, 1.0)) * min(kH * 1.6, 1.0);
-        gl_FragColor.rgb = mix(lit, vec3(.078, .071, .071) * (0.6 + 0.8 * L), ch * 0.92) + knBB(temp) * smoothstep(0.1, 0.45, temp) * 2.6;
+      if (kMode < 0.5) {   // melt: the heat TINTS the lit armour (shading, seams and plate edges stay); white heat only on a thin front travelling out from kC, cherry-red and char behind it, glowing cracks in a dark crust
+        float n = knN(vKW * 9.0 + vec3(0.0, -kT * 1.3, 0.0)), R = max(kR, 1e-3), dn = d + 0.10 * (n - 0.5), fl = 0.9 + 0.1 * sin(kT * 31.0 + n * 6.0);
+        float inside = smoothstep(R + 0.02, R - 0.02, dn), behind = clamp((R - dn) / 0.28, 0.0, 1.0);   // behind: 0 at the front, 1 some 28 cm back
+        float band = smoothstep(R - 0.07, R - 0.015, dn) * (1.0 - smoothstep(R - 0.015, R + 0.02, dn));   // the front: a ring a few cm wide
+        float rg = 1.0 - abs(2.0 * knN(vKW * vec3(11.0, 7.0, 11.0) + vec3(0.0, -kT * 0.2, 0.0)) - 1.0), rg2 = 1.0 - abs(2.0 * knN(vKW * vec3(23.0, 15.0, 23.0) + 3.1) - 1.0);
+        float crack = max(smoothstep(0.93, 0.988, rg), smoothstep(0.95, 0.992, rg2) * 0.6) * inside * smoothstep(0.05, 0.3, behind);
+        float temp = max(inside * mix(0.92, 0.34, behind), band) * kH * fl;   // white-yellow at the front -> cherry -> towards char
+        vec3 bb = knBB(temp);
+        vec3 c = lit * mix(vec3(1.0), bb * 1.5 + 0.12, inside * min(kH * 1.4, 1.0) * 0.85);   // multiply towards the blackbody colour, never replace
+        float ch = inside * smoothstep(0.2, 0.85, behind) * min(kH * 1.6, 1.0);
+        c = mix(c, c * vec3(.32, .27, .25) + vec3(.012, .010, .010), ch * (1.0 - crack) * 0.65);   // dark crust between the cracks
+        vec3 E = (bb * (band * 0.42 + inside * 0.05) + knBB(0.62 + 0.3 * (1.0 - behind)) * crack * (0.55 - 0.2 * behind)) * kH;
+        float hot = smoothstep(0.08, 0.0, d) * kH * (1.0 - smoothstep(0.0, 0.02, kS));   // the beam's hit point: the only place allowed past the bloom threshold
+        gl_FragColor.rgb = c + min(E, vec3(0.62)) + vec3(1.0, .96, .84) * hot * 1.4;
       } else {   // freeze: a dendritic front (noise-warped distance), glacier ice with a rim and an inner glow, crack lines that flash at peak stress
         float br = knN(vKW * 14.0) * 0.6 + knN(vKW * 31.0) * 0.4, dd = d + 0.11 * (br - 0.5) - 0.05 * knN(vKW * 6.0);
         float f = smoothstep(kR, kR - 0.08, dd), edge = smoothstep(kR - 0.16, kR - 0.03, dd) * (1.0 - smoothstep(kR - 0.03, kR + 0.02, dd));
@@ -217,7 +227,7 @@
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       let a = 1e9, b = 1e9; for (const s of seeds) { const dx = Math.min(Math.abs(x - s[0]), n - Math.abs(x - s[0])), dy = Math.min(Math.abs(y - s[1]), n - Math.abs(y - s[1])), q = dx * dx + dy * dy; if (q < a) { b = a; a = q; } else if (q < b) b = q; }
       const e = Math.sqrt(b) - Math.sqrt(a), r = Math.hypot(x - n / 2, y - n / 2) / (n / 2), line = Math.max(0, 1 - e / 2.2), core = Math.max(0, 1 - r / .55);
-      const k = Math.min(1, line * (1 - .5 * r) + core * core * .9), i = (y * n + x) * 4; d[i] = 255 * k; d[i + 1] = 255 * k * (.55 + .4 * core); d[i + 2] = 255 * k * .25 * core; d[i + 3] = 255;
+      const cc = Math.max(0, 1 - r / .32), k = Math.min(1, line * (1 - .7 * r) * (.75 + .25 * core) + cc * cc * .85), i = (y * n + x) * 4; d[i] = 255 * k; d[i + 1] = 255 * k * (.55 + .4 * core); d[i + 2] = 255 * k * .25 * core; d[i + 3] = 255;
     }
     g.putImageData(img, 0, 0); crackTex = new T.CanvasTexture(c); return crackTex;
   }
@@ -257,12 +267,12 @@
     /* -------- slag droplets (instanced): stretched along their speed while falling, flattened splats on the tile that cool */
     const ND = Math.round(46 * f), dGeo = own(new T.SphereGeometry(1, 6, 4)), dMat = own(new T.MeshStandardMaterial({ color: '#1a1412', emissive: '#ffffff', emissiveIntensity: 1, roughness: .5, vertexColors: false })), dIM = new T.InstancedMesh(dGeo, dMat, ND);
     dIM.instanceMatrix.setUsage(T.DynamicDrawUsage); dIM.frustumCulled = false; dIM.instanceColor = new T.InstancedBufferAttribute(new Float32Array(ND * 3), 3); dIM.instanceColor.setUsage(T.DynamicDrawUsage); g.add(dIM);
-    dMat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_INSTANCING_COLOR\n totalEmissiveRadiance = vColor * 2.4;\n diffuseColor.rgb = vec3(.06);\n#endif'); }; dMat.customProgramCacheKey = () => 'knDrop';
+    dMat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n totalEmissiveRadiance = vColor * 1.4;\n diffuseColor.rgb = vec3(.06);\n#endif'); }; dMat.customProgramCacheKey = () => 'knDrop';
     const D = Array.from({ length: ND }, () => ({ on: false, p: new T.Vector3(), v: new T.Vector3(), s: 0, age: 0, land: -1 })); let dNext = 0;
     K.drops = (p, n, r) => { for (let k = 0; k < n; k++) { const d = D[dNext]; dNext = (dNext + 1) % ND; d.on = true; d.age = 0; d.land = -1; d.s = .010 + R() * .016; d.p.set(p.x + (R() - .5) * (r || .2), p.y, p.z + (R() - .5) * (r || .2)); d.v.set((R() - .5) * .25, -.15 - R() * .3, (R() - .5) * .25); } };
     /* -------- the molten pool */
     K.pool = (x, z, r) => {
-      const mat = own(new T.MeshStandardMaterial({ color: '#141212', emissive: '#ffffff', emissiveMap: crustTex(), emissiveIntensity: 2.4, roughness: .62, metalness: .1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+      const mat = own(new T.MeshStandardMaterial({ color: '#141212', emissive: '#ffffff', emissiveMap: crustTex(), emissiveIntensity: 1.5, roughness: .38, metalness: .55, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
       const geo = own(new T.CircleGeometry(1, 40)); const pa = geo.attributes.position; for (let i = 1; i < pa.count; i++) { const a = Math.atan2(pa.getY(i), pa.getX(i)), k = 1 + .14 * Math.sin(a * 5 + 1) + .08 * Math.sin(a * 9 + 2); pa.setXY(i, pa.getX(i) * k, pa.getY(i) * k); }
       const m = new T.Mesh(geo, mat); m.rotation.x = -PI / 2; m.position.set(x, .018, z); m.scale.setScalar(.001); g.add(m);
       const gl = new T.Sprite(own(new T.SpriteMaterial({ map: soft, color: '#ff7a1a', transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0 }))); gl.position.set(x, .12, z); g.add(gl);
@@ -300,9 +310,9 @@
         if (!d.on) { _o.scale.setScalar(0); _o.updateMatrix(); dIM.setMatrixAt(i, _o.matrix); return; } d.age += dt; dLive = any = true;
         if (d.land < 0) { d.v.y -= 7.5 * dt; d.p.addScaledVector(d.v, dt); if (d.p.y <= .02) { d.p.y = .02; d.land = d.age; } }
         const cool = d.land < 0 ? 0 : clamp((d.age - d.land) / 1.6, 0, 1), sp = d.v.length();
-        if (d.land < 0) { _o.position.copy(d.p); _o.quaternion.setFromUnitVectors(_y, _v.copy(d.v).normalize()); _o.scale.set(d.s, d.s * (1 + sp * 2.2), d.s); }   // a viscous streak while falling
+        if (d.land < 0) { _o.position.copy(d.p); _o.quaternion.setFromUnitVectors(_y, _v.copy(d.v).normalize()); _o.scale.set(d.s, d.s * (1 + sp * 1.0), d.s); }   // a viscous streak while falling (orange, not white: it reads as slag, not sparks)
         else { const fl = sm((d.age - d.land) / .12); _o.position.set(d.p.x, .018, d.p.z); _o.quaternion.identity(); _o.scale.set(d.s * (1 + 1.8 * fl), d.s * (1 - .8 * fl), d.s * (1 + 1.8 * fl)); }   // flattens on impact
-        _o.updateMatrix(); dIM.setMatrixAt(i, _o.matrix); const c = fireCol(.12 + .8 * cool, 1 - cool * .85); dIM.instanceColor.setXYZ(i, c[0], c[1], c[2]);
+        _o.updateMatrix(); dIM.setMatrixAt(i, _o.matrix); const c = fireCol(.3 + .62 * cool, 1 - cool * .85); dIM.instanceColor.setXYZ(i, c[0], c[1], c[2]);
         if (d.land >= 0 && d.age - d.land > 2.6) d.on = false;
       });
       dIM.instanceMatrix.needsUpdate = dIM.instanceColor.needsUpdate = true; dIM.visible = dLive;
@@ -310,8 +320,8 @@
         if (it.done) continue; it.t += dt; any = true;
         if (it.kind === 'pool') {
           const cool = clamp((it.t - .6) / 3.2, 0, 1), fade = 1 - sm((it.t - (it.life - 1.6)) / 1.6), s = it.r * (.25 + .95 * sm(it.spread));
-          it.m.scale.setScalar(s); it.mat.emissiveIntensity = 2.6 * Math.pow(1 - cool, 1.4) * (.92 + .08 * Math.sin(it.t * 11)) + .15 * (1 - cool); it.mat.emissive.setRGB(1, .55 - .3 * cool, .2 - .15 * cool); it.mat.opacity = fade;
-          it.gl.scale.setScalar(s * 2.2); it.gl.material.opacity = .65 * sm(it.spread * 3) * (1 - cool) * fade;
+          it.m.scale.setScalar(s); it.mat.emissiveIntensity = 1.5 * Math.pow(1 - cool, 1.4) * (.92 + .08 * Math.sin(it.t * 11)) + .12 * (1 - cool);   // molten metal: a dark sheen crust, bright only in the cracks and the centre it.mat.emissive.setRGB(1, .55 - .3 * cool, .2 - .15 * cool); it.mat.opacity = fade;
+          it.gl.scale.setScalar(s * 2.2); it.gl.material.opacity = .32 * sm(it.spread * 3) * (1 - cool) * fade;
           if (it.t > it.life) it.done = true;
         } else {
           const fade = 1 - sm((it.t - (it.life - 2.6)) / 2.6);   // the shards sublimate over the last ~2.6 s

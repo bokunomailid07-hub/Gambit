@@ -383,6 +383,7 @@
           U.kT.value = t; U.kH.value = sm((t - .42) / .45) * (1 - .45 * sm((t - 2.4) / .8)); U.kR.value = .04 + vh * .95 * Math.pow(sm((t - .42) / 1.9), .8);   // radial conduction from the scorch point
           U.kS.value = Math.pow(sm((t - 1.35) / 1.3), 1.3);   // structural failure: the head and shoulders sag first, everything settles into the pool
           if (t >= 1.3 && !poolIt) poolIt = K.pool(V.pos.x, V.pos.z, .46); if (poolIt) poolIt.spread = sm((t - 1.3) / 1.5);
+          if (t > 1.35 && t < 2.6 && Math.random() < dt * 14) { const a = Math.random() * 6.283, rr = (.1 + .045 * vh) * (1 + .6 * U.kS.value), top = vh * (.85 - .7 * U.kS.value); K.drops(mid.set(V.pos.x + Math.cos(a) * rr, .15 + Math.random() * Math.max(.05, top - .15), V.pos.z + Math.sin(a) * rr), 1, .02); }   // slag runs down the outside of the slumping body
           if (t > 1.0 && t < 2.6 && Math.random() < dt * 22) K.drops(mid.set(V.pos.x, Math.max(.12, vh * .62 * (1 - U.kS.value)), V.pos.z), 1, .3);
           if (t > .6 && t < 3.2 && Math.random() < dt * 12) K.smoke(mid.set(V.pos.x, Math.max(.1, vh * .6 * (1 - U.kS.value)), V.pos.z), 1, Math.random() < .4);
           if (t > 1.45 && t < 3.0 && Math.random() < dt * 8) { mid.copy(eyeL).lerp(eyeR, .5); K.smoke(mid, 1, false); }   // residual visor smoke
