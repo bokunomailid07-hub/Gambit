@@ -164,7 +164,9 @@
         float hn = h < front ? h : front + (h - front) * 0.10; hn *= 1.0 - 0.55 * kS * kS;
         vec2 r = p.xz - kB.xz; float low = 1.0 - clamp(hn / max(kTop, 0.01), 0.0, 1.0);
         float droop = smoothstep(0.55, 1.0, h / max(kTop, 0.01)) * smoothstep(0.0, 0.35, kS);   // head and shoulders sag first
-        p.xz = kB.xz + r * (1.0 + kS * 1.7 * low * low) + normalize(r + 1e-4) * droop * 0.06;
+        vec2 rw = r * (1.0 + kS * 1.7 * low * low) + normalize(r + 1e-4) * droop * 0.06; float rl = length(rw);   // the base widens into the pool, soft-capped so the slump stays inside its own tile (tiles are 1 m)
+        if (rl > 0.30) rw *= (0.30 + 0.12 * (1.0 - exp(-(rl - 0.30) / 0.12))) / rl;
+        p.xz = kB.xz + rw;
         p.y = kB.y + max(hn - droop * 0.05 + 0.025 * kS * sin(p.x * 15.0 + p.z * 11.0 + kT * 2.6) * (1.0 - low), 0.004);
       }
       p += kJ * 0.0035 * vec3(sin(kT * 173.0 + p.y * 41.0), sin(kT * 191.0 + p.x * 37.0), sin(kT * 157.0 + p.z * 43.0));   // the rigid frozen tremor
