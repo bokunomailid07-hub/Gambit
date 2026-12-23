@@ -373,8 +373,8 @@
     m.customProgramCacheKey = () => 'l5inkskin' + w;
     const k = new T.SkinnedMesh(mesh.geometry, m); k.bind(mesh.skeleton, mesh.bindMatrix); k.userData.ink = 1; k.frustumCulled = false; return k;
   }
-  /* the GLB URLs carry a version, so a browser (or the service worker) that cached an older file fetches the new one: bump GLB_V whenever a .glb in play/assets/l5 changes (v2: the Werewolf's surface maps, v3: its repainted colour atlas, v4: the Vampire's and the King's surface maps and repainted colour atlases) */
-  const GLB_V = 8, glbUrl = (base, id, tier) => base + id + '_' + tier + '.glb?v=' + GLB_V;
+  /* the GLB URLs carry a version, so a browser (or the service worker) that cached an older file fetches the new one: bump GLB_V whenever a .glb in play/assets/l5 changes (v2: the Werewolf's surface maps, v3: its repainted colour atlas, v4: the Vampire's and the King's surface maps and repainted colour atlases; v9: the White Pawn's legs trimmed out from under the cloak, tools/l5_trim_legs.js) */
+  const GLB_V = 9, glbUrl = (base, id, tier) => base + id + '_' + tier + '.glb?v=' + GLB_V;
   const glbCache = {}, _gm = new T.Matrix4(), _gq = new T.Quaternion(), _gv = new T.Vector3();
   function attachGLB(rig, gltf, tier) {
     const J = rig.J, root = gltf.scene, byName = {}, bones = {}; root.traverse(o => { byName[o.name] = o; if (o.isBone) bones[o.name] = o; });

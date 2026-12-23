@@ -78,11 +78,11 @@
       else if (m.name === 'hat_silver') { m.color.set('#8a8d95'); m.metalness = .55; m.roughness = .42; }
     });
     finishApparel(rig, id);
-    const k = W0.hSq / 1.2 * 1; rig.J.root.scale.setScalar(rig.scale = id === 'vampire' ? 1.0 : 1.0);   // 1 rig unit = 1 board unit (see FIT below)
+    const k = W0.hSq / 1.2 * 1; rig.J.root.scale.setScalar(rig.scale = id === 'white_pawn' ? VG.L5P.SCALE : 1.0);   // 1 rig unit = 1 board unit (see FIT below); the Fire Mage is shrunk to 1.15 m so it reads as a Pawn (the hover is set on the root's position, in board units, so it is not scaled)
     const mod = MOD[id], fx = id === 'guitarist' ? G.makeFx(holder, low ? 'low' : 'full') : id === 'violinist' ? I.makeFx(holder, low ? 'low' : 'full') : (id === 'white_pawn' || id === 'white_king' || id === 'angel' || id === 'wizard_light' || id === 'wizard_dark') ? null : id === 'devil' ? mod.makeFx(holder, low) : V5.makeFx(holder);
     const vfx = XR.makeFx(holder, low), g = new T.Group(); g.add(rig.J.root, holder);
     const ch = {
-      group: g, hSq: id === 'vampire' ? 1.75 : id === 'white_pawn' ? 1.3 : id === 'white_king' ? 1.9 : id === 'devil' ? 1.95 : id === 'angel' ? 1.9 : id === 'wizard_light' ? 1.92 : id === 'wizard_dark' ? 2.0 : 1.66, l5: { id, rig, mod, fx, vfx, holder, t: 0, busy: false, uid: nextId++ }, type, team, def: { gait: {} }, reach: .9,
+      group: g, hSq: id === 'vampire' ? 1.75 : id === 'white_pawn' ? 1.15 : id === 'white_king' ? 1.9 : id === 'devil' ? 1.95 : id === 'angel' ? 1.9 : id === 'wizard_light' ? 1.92 : id === 'wizard_dark' ? 2.0 : 1.66, l5: { id, rig, mod, fx, vfx, holder, t: 0, busy: false, uid: nextId++ }, type, team, def: { gait: {} }, reach: .9,
       getPose() { return { p: new T.Vector3(), d: new T.Vector3(0, 1, 0), r: 0, two: 0 }; }, anchor() { return new T.Vector3(); }, mouth() { return new T.Vector3(); },
       update(a, dt, t) {
         const L = ch.l5; if (L.busy) return; L.t += dt; const rg = L.rig;
@@ -94,8 +94,9 @@
           if (a.speed > .12) mod.walk(rg, a.gait / (6.2 * mod.WALK_V)); else mod.idle(rg, L.t);
           if (L5.update) L5.update(rg, dt); return;
         }
-        if (id === 'white_pawn') {   // levitates 14 cm above the square (the file's feet are on y = 0); the idle carries the bob, the cloak sway and the faint tilt; the flames follow the anchors
-          mod.idle(rg, L.t); rg.J.root.position.y = mod.HOVER; if (L5.update) L5.update(rg, dt);
+        if (id === 'white_pawn') {   // levitates 14 cm above the square (the file's hem is on y = 0); never walks: the idle carries the bob, the cloak sway and the faint tilt, and travel blends in the glide (forward tilt, trailing hem); the flames follow the anchors
+          L.gk = L.gk || 0; L.gk += ((a.speed > .12 ? 1 : 0) - L.gk) * (1 - Math.exp(-dt * 4.5));   // glide blend, eased with speed (exponential: the same feel at any frame rate)
+          mod.glide(rg, L.t, L.gk); rg.J.root.position.y = mod.HOVER; if (L5.update) L5.update(rg, dt);
           g.updateWorldMatrix(true, false); L.fh.matrix.copy(g.matrixWorld).invert(); L.fh.matrixWorldNeedsUpdate = true; rg.J.root.updateMatrixWorld(true);
           const an = mod.anchors(rg); an.ground.y = g.matrixWorld.elements[13] + .012; VG.L5FIRE.step(L.fire, dt, an, a.speed > .12 ? 1.25 : 1); return;
         }
