@@ -275,7 +275,7 @@
     }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.15);
   }
-  /* placeholder strike for the White Pawn and the White King (their real finishers come later): it walks up, a flare (flames for the mage, a lightning surge for the king), the victim is gone */
+  /* the White Pawn's incineration and the placeholder strike for the Devil and the Angel (the White King has capKing): it walks up, a flare (flames for the mage, a lightning surge for the king), the victim is gone */
   async function capPawn(A, V, B) {
     const L = A.ch.l5, king = L.id === 'white_king', pawn = L.id === 'white_pawn', low = tier() === 'mobile', vh = V.ch.hSq || 1.66, vt = V.ch.team === 'black' ? 'black' : 'white'; face(A, V.pos); face(V, A.pos);
     const stand = adj(A, V.pos, 1.5); await go(A, stand, .9 + .1 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos);
@@ -416,6 +416,150 @@
       A.pos.x = B.x; A.pos.z = B.z; L.busy = false; try { mod.idle(rg, L.t); } catch (e) {}
     }
   }
+  /* ---------- the White King's finisher: gothic chain-grapple and decapitation (3 s + the advance) ----------
+     brace 0-.4 (fists back, the chest chain's lightning surges) -> both gauntlets lash .4-.7: two silver chains fly to the victim's neck, crackling with lightning -> snare at .7 (a ring of links
+     round the neck, hit-stop) and yank .7-1.08 (the victim is dragged toward him, never closer than 1.05 m) -> the right chain lets go and the right arm rises 1.08-1.42, the left chain stays taut ->
+     the chop 1.42-1.56: at 1.55 the head comes off on a clean neck plane (hit-stop, shake, silver sparks, team-coded blood: an arc of spray, arterial jets from the stump, a pool) and flies on a ballistic
+     arc, bouncing once -> the left chain retracts, the body slumps and fades (1.6-2.4) -> he advances onto the square, the pose blending into his stride (L5K.kill), the head and decals fade.
+     The severed head is the victim's OWN mesh: the skinned vertices above the neck plane are baked once into a world-space copy (kingHead), and GORE.cutVictim discards the same half-space on the body.
+     Everything built here (links, arcs, the head copy, cloned materials) is disposed in the finally; the sparks and blood decals finish on their own (fx.pump). */
+  const TAU = PI * 2, _kv = new T.Vector3(), _kn = new T.Vector3(), _ka = new T.Vector3(), _kb = new T.Vector3(), _kq = new T.Quaternion(), _km = new T.Matrix4(), _ks = new T.Vector3(), _ku = new T.Vector3(0, 1, 0);
+  function neckOf(V, p, n) {   // the neck plane: a point between the neck and head joints and the neck's axis (Level 5 rigs), else below the head anchor (Theme 2 rigs), else from the piece height
+    const vh = V.ch.hSq || 1.66, J = V.ch.l5 && V.ch.l5.rig && V.ch.l5.rig.J;
+    if (J && J.neck && J.head) { J.neck.getWorldPosition(_ka); J.head.getWorldPosition(_kb); p.copy(_ka).lerp(_kb, .45); n.copy(_kb).sub(_ka); if (n.lengthSq() < 1e-6) n.set(0, 1, 0); n.normalize(); if (n.y < .5) n.lerp(_ku, .5).normalize(); return p; }
+    if (V.ch.anchor) { const h = V.ch.anchor('head'); if (h && h.y > .3) { p.set(V.pos.x, h.y - .15 * vh / 1.66, V.pos.z); n.set(0, 1, 0); return p; } }
+    p.set(V.pos.x, vh * .8, V.pos.z); n.set(0, 1, 0); return p;
+  }
+  const comp = (A, i, k) => (k === 0 ? A.getX(i) : k === 1 ? A.getY(i) : k === 2 ? A.getZ(i) : A.getW(i));   // r147 attributes have no getComponent
+  function kingHead(root, p, n) {   // bake the part of every visible mesh above the plane (p, n) into one world-space group pivoted at p; the copy's materials discard below the plane
+    root.updateMatrixWorld(true); const g = new T.Group(), own = [], v = new T.Vector3(), w = new T.Vector3(), M = new T.Matrix4(), B = new T.Matrix4(), N3 = new T.Matrix3(), n0 = n.clone();
+    const shown = o => { for (let q = o; q && q !== root.parent; q = q.parent) if (!q.visible) return false; return true; };
+    let lo = 1e9, hi = -1e9;
+    root.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh || !o.geometry || !o.geometry.attributes.position || !shown(o) || o.userData.ink || /^ink/.test(o.name)) return;
+      const G0 = o.geometry, P = G0.attributes.position, NA = G0.attributes.normal, cnt = P.count, skin = o.isSkinnedMesh && G0.attributes.skinIndex && o.skeleton;
+      if (skin) o.skeleton.update();
+      const WP = new Float32Array(cnt * 3), WN = new Float32Array(cnt * 3), up = new Uint8Array(cnt); let any = false;
+      for (let i = 0; i < cnt; i++) {
+        v.fromBufferAttribute(P, i);
+        if (skin) {   // the shader's skinning: bindMatrixInverse * sum(w * bone.matrixWorld * boneInverse) * bindMatrix, then the model matrix
+          const SI = G0.attributes.skinIndex, SW = G0.attributes.skinWeight; const e = M.elements; e.fill(0);
+          for (let k = 0; k < 4; k++) { const wt = comp(SW, i, k); if (!wt) continue; const bi = comp(SI, i, k), b = o.skeleton.bones[bi]; if (!b) continue; B.multiplyMatrices(b.matrixWorld, o.skeleton.boneInverses[bi]); const be = B.elements; for (let j = 0; j < 16; j++) e[j] += be[j] * wt; }
+          M.premultiply(o.bindMatrixInverse).multiply(o.bindMatrix).premultiply(o.matrixWorld);
+        } else M.copy(o.matrixWorld);
+        v.applyMatrix4(M); WP[i * 3] = v.x; WP[i * 3 + 1] = v.y; WP[i * 3 + 2] = v.z; if (v.sub(p).dot(n0) > 0) { up[i] = 1; any = true; }
+        if (NA) { N3.getNormalMatrix(M); w.fromBufferAttribute(NA, i).applyMatrix3(N3).normalize(); WN[i * 3] = w.x; WN[i * 3 + 1] = w.y; WN[i * 3 + 2] = w.z; }
+      }
+      if (!any) return;
+      const idx = G0.index, nTri = (idx ? idx.count : cnt) / 3, arr = Array.isArray(o.material), groups = arr && G0.groups.length ? G0.groups : [{ start: 0, count: nTri * 3, materialIndex: 0 }];
+      const extra = Object.keys(G0.attributes).filter(k => k !== 'position' && k !== 'normal' && k !== 'skinIndex' && k !== 'skinWeight');
+      groups.forEach(gr => {
+        const src = arr ? o.material[gr.materialIndex] : o.material; if (!src) return; const keep = [];
+        for (let f = gr.start; f < gr.start + gr.count; f += 3) { const a = idx ? idx.getX(f) : f, b = idx ? idx.getX(f + 1) : f + 1, c = idx ? idx.getX(f + 2) : f + 2; if (up[a] || up[b] || up[c]) keep.push(a, b, c); }
+        if (!keep.length) return;
+        const ng = new T.BufferGeometry(), pos = new Float32Array(keep.length * 3), nrm = new Float32Array(keep.length * 3);
+        keep.forEach((vi, k) => { pos[k * 3] = WP[vi * 3] - p.x; pos[k * 3 + 1] = WP[vi * 3 + 1] - p.y; pos[k * 3 + 2] = WP[vi * 3 + 2] - p.z; nrm[k * 3] = WN[vi * 3]; nrm[k * 3 + 1] = WN[vi * 3 + 1]; nrm[k * 3 + 2] = WN[vi * 3 + 2]; lo = Math.min(lo, pos[k * 3 + 1]); hi = Math.max(hi, pos[k * 3 + 1]); });
+        ng.setAttribute('position', new T.BufferAttribute(pos, 3)); if (NA) ng.setAttribute('normal', new T.BufferAttribute(nrm, 3)); else ng.computeVertexNormals();
+        extra.forEach(k => { const A0 = G0.attributes[k]; if (A0.isInterleavedBufferAttribute) return; const s = A0.itemSize, out = new A0.array.constructor(keep.length * s); keep.forEach((vi, j) => { for (let c = 0; c < s; c++) out[j * s + c] = A0.array[vi * s + c]; }); ng.setAttribute(k, new T.BufferAttribute(out, s, A0.normalized)); });
+        const m = src.clone(); m.transparent = true; m.side = T.DoubleSide; const U = { uKn: { value: n0.clone() } };
+        if (!m.isShaderMaterial) { m.onBeforeCompile = sh => { if (sh.vertexShader.indexOf('#include <project_vertex>') < 0 || sh.fragmentShader.indexOf('void main() {') < 0) return; sh.uniforms.uKn = U.uKn;
+          sh.vertexShader = 'varying vec3 vKl;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vKl = position;');
+          sh.fragmentShader = 'varying vec3 vKl; uniform vec3 uKn;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\n  if (dot(vKl, uKn) < 0.) discard;'); }; m.customProgramCacheKey = () => 'l5khead'; }
+        m.userData.k0 = m.opacity; const mesh = new T.Mesh(ng, m); mesh.userData.noMerge = true; mesh.frustumCulled = false; g.add(mesh); own.push(ng, m);
+      });
+    });
+    g.position.copy(p); g.userData.noMerge = true; g.userData.own = own; g.userData.r = Math.max(.08, Math.min(.3, (hi - Math.max(lo, 0)) * .5 || .12)); return g;
+  }
+  function kingChains(scene, low) {   // two silver chains (one InstancedMesh of links, including the ring round the neck) and their crackling lightning (one LineSegments)
+    const NL = 34, NR = 10, geo = new T.TorusGeometry(.03, .009, 5, 10), mat = new T.MeshStandardMaterial({ color: '#c9d3e0', metalness: .92, roughness: .28, emissive: '#5f8cff', emissiveIntensity: .25 });
+    const links = new T.InstancedMesh(geo, mat, NL * 2 + NR); links.frustumCulled = false; links.userData.noMerge = true; links.count = 0; scene.add(links);
+    const SEG = low ? 10 : 18, lg = new T.BufferGeometry(), lp = new Float32Array(2 * SEG * 2 * 3 + NR * 2 * 3); lg.setAttribute('position', new T.BufferAttribute(lp, 3)); lg.setDrawRange(0, 0);
+    const lm = new T.LineBasicMaterial({ color: new T.Color(1.5, 1.75, 2.3), transparent: true, opacity: .9, blending: T.AdditiveBlending, depthWrite: false, fog: false });
+    const arcs = new T.LineSegments(lg, lm); arcs.frustumCulled = false; arcs.userData.noMerge = true; arcs.renderOrder = 8; scene.add(arcs);
+    const o = new T.Object3D(), d = new T.Vector3(), sd = new T.Vector3(), up2 = new T.Vector3(), pt = new T.Vector3(); let ni = 0, li = 0;
+    const C = {
+      begin() { ni = 0; li = 0; },
+      chain(h, tgt, e, slack, t) {   // links from the hand h toward tgt, shown up to fraction e; slack bows the chain sideways (it whips while it flies)
+        const L = h.distanceTo(tgt); if (e <= 0 || L < .05) return; d.copy(tgt).sub(h).normalize(); sd.crossVectors(d, _ku); if (sd.lengthSq() < 1e-4) sd.set(1, 0, 0); sd.normalize(); up2.crossVectors(sd, d);
+        const n = Math.min(NL, Math.max(2, Math.round(L * e / .052)));
+        for (let i = 0; i < n; i++) { const u = (i + .5) / n * e, bow = Math.sin(PI * u) * slack; pt.copy(h).lerp(tgt, u).addScaledVector(sd, bow * Math.sin(t * 9 + u * 6)).addScaledVector(up2, bow * .6);
+          _km.makeBasis(d, i % 2 ? sd : up2, i % 2 ? up2 : sd); o.position.copy(pt); o.quaternion.setFromRotationMatrix(_km); o.scale.set(1.5, 1, 1); o.updateMatrix(); links.setMatrixAt(ni++, o.matrix); }
+        if (li + SEG * 2 * 3 <= lp.length && e > .05) { let px = h.x, py = h.y, pz = h.z; const j = .045 * (low ? .8 : 1);
+          for (let s = 1; s <= SEG; s++) { const u = s / SEG * e, bow = Math.sin(PI * u) * slack; pt.copy(h).lerp(tgt, u).addScaledVector(sd, bow * Math.sin(t * 9 + u * 6)).addScaledVector(up2, bow * .6); if (s < SEG) pt.x += (Math.random() - .5) * j, pt.y += (Math.random() - .5) * j, pt.z += (Math.random() - .5) * j;
+            lp[li++] = px; lp[li++] = py; lp[li++] = pz; lp[li++] = pt.x; lp[li++] = pt.y; lp[li++] = pt.z; px = pt.x; py = pt.y; pz = pt.z; } }
+      },
+      ring(c, nrm, r, k) {   // the snare: a ring of links round the neck
+        if (k <= 0) return; sd.crossVectors(nrm, _ku); if (sd.lengthSq() < 1e-4) sd.set(1, 0, 0); sd.normalize(); up2.crossVectors(nrm, sd).normalize();
+        for (let i = 0; i < NR && ni < NL * 2 + NR; i++) { const a = i / NR * TAU, a2 = a + PI / 2; pt.copy(c).addScaledVector(sd, Math.cos(a) * r).addScaledVector(up2, Math.sin(a) * r); d.copy(sd).multiplyScalar(-Math.sin(a)).addScaledVector(up2, Math.cos(a)).normalize();
+          _km.makeBasis(d, i % 2 ? nrm : _ks.copy(sd).multiplyScalar(Math.cos(a)).addScaledVector(up2, Math.sin(a)), i % 2 ? _ks.copy(sd).multiplyScalar(Math.cos(a)).addScaledVector(up2, Math.sin(a)) : nrm); o.position.copy(pt); o.quaternion.setFromRotationMatrix(_km); o.scale.set(1.5 * k, k, k); o.updateMatrix(); links.setMatrixAt(ni++, o.matrix); }
+        if (li + NR * 2 * 3 <= lp.length) for (let i = 0; i < NR; i++) { const a = i / NR * TAU, b = (i + 1) / NR * TAU, rr = r * 1.12; [a, b].forEach(x => { pt.copy(c).addScaledVector(sd, Math.cos(x) * rr).addScaledVector(up2, Math.sin(x) * rr); lp[li++] = pt.x + (Math.random() - .5) * .03; lp[li++] = pt.y + (Math.random() - .5) * .03; lp[li++] = pt.z + (Math.random() - .5) * .03; }); }
+      },
+      end(arcK) { links.count = ni; links.instanceMatrix.needsUpdate = true; lg.attributes.position.needsUpdate = true; lg.setDrawRange(0, li / 3); lm.opacity = .9 * Math.max(0, Math.min(1, arcK)); arcs.visible = li > 0 && arcK > .01; links.visible = ni > 0; },
+      dispose() { scene.remove(links, arcs); geo.dispose(); mat.dispose(); links.dispose(); lg.dispose(); lm.dispose(); }
+    };
+    return C;
+  }
+  async function capKing(A, V, B) {
+    const L = A.ch.l5, rg = L.rig, mod = L.mod, low = tier() === 'mobile', vh = V.ch.hSq || 1.66, vteam = V.ch.team === 'black' ? 'black' : 'white', KT = mod.KILL_T, id = 'white_king';
+    const sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, c01 = u => Math.max(0, Math.min(1, u));
+    face(A, V.pos); face(V, A.pos); const stand = adj(A, V.pos, 1.7); if (A.pos.distanceTo(stand) > .05) { await go(A, stand, .9 + .5 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos); }
+    L.busy = true; const vu = V.ch.update; V.ch.update = () => {}; if (V.ch.l5) V.ch.l5.busy = true;   // the victim holds its pose: rigid in the snare
+    const fx = VG.L5FX.makeFx(X.scene, low); fx.hold = true; fx.pump(); const C = kingChains(X.scene, low), vroot = V.ch.group, cut = GORE.cutVictim(vroot);
+    const p0 = A.pos.clone(), v0 = V.pos.clone(), dir = V.pos.clone().sub(A.pos).setY(0).normalize(), pull = Math.max(0, Math.min(.3, A.pos.distanceTo(V.pos) - 1.05)), side = new T.Vector3(-dir.z, 0, dir.x);
+    const neck = new T.Vector3(), nrm = new T.Vector3(), hL = new T.Vector3(), hR = new T.Vector3(), tL = new T.Vector3(), tR = new T.Vector3(), stump = new T.Vector3(), mid = new T.Vector3();
+    const dAdv = Math.hypot(B.x - p0.x - dir.x * 0, B.z - p0.z), T_ADV = KT.still, advDur = Math.max(.9, Math.min(2.4, dAdv / .75)), T_END = T_ADV + advDur + .35, neckR = .085 * Math.min(1.25, Math.max(.75, vh / 1.66));
+    let fadeL = null, tPrev = 0, snared = false, cutDone = false, gone = false, head = null, hv = new T.Vector3(), hw = new T.Vector3(), hRest = false, sprayAcc = 0, n0y = 0, scorch = false, bounced = 0;
+    try {
+      await stageTimeline(T_END, t => {
+        const dt = Math.max(0, t - tPrev); tPrev = t; L.kt = t;
+        // the King: kill pose, then the advance (pose blended into the stride; the root glides with ease.io, the stride clock follows the distance walked)
+        const ga = c01((t - T_ADV) / advDur), g = ease.io(ga); if (t >= T_ADV) { A.pos.x = lerp(p0.x, B.x, g); A.pos.z = lerp(p0.z, B.z, g); }
+        const wk = t < T_ADV ? 0 : sm((t - T_ADV) / .3) * (1 - sm((t - T_ADV - advDur) / .3)); mod.kill(rg, t, g * dAdv / mod.WALK_V, wk); L.t += dt;
+        L5.setLightning(rg, t < KT.cut ? 1 + 1.4 * sm(t / .4) + .4 * Math.sin(t * 23) : 1 + 1.4 * (1 - sm((t - KT.cut) / .8)));
+        if (L5.update) L5.update(rg, dt);
+        // the victim: dragged in by the yank, rigid, a faint brittle tremor while it is held
+        const yk = sm((t - .72) / .36); V.pos.x = v0.x - dir.x * pull * yk; V.pos.z = v0.z - dir.z * pull * yk; if (snared && !cutDone) { V.pos.x += (Math.random() - .5) * .008; V.pos.z += (Math.random() - .5) * .008; }
+        if (!cutDone) { vroot.updateMatrixWorld(true); neckOf(V, neck, nrm); }
+        rg.J.handL.getWorldPosition(hL); rg.J.handR.getWorldPosition(hR);
+        // chains: fly .4-.7, held, the right one lets go at 1.08, the left one retracts after the cut
+        C.begin(); const fly = Math.pow(c01((t - KT.lash) / (KT.snare - KT.lash)), 1.5), slack = .18 * (1 - sm((t - KT.lash) / .32));
+        tL.copy(neck).addScaledVector(side, neckR * .9); tR.copy(neck).addScaledVector(side, -neckR * .9);
+        const eL = t < KT.cut + .05 ? fly : 1 - sm((t - KT.cut - .05) / .45), eR = t < KT.raise ? fly : 1 - sm((t - KT.raise) / .2);
+        if (!cutDone || eL > 0) { C.chain(hL, cutDone ? stump : tL, eL, slack, t); C.chain(hR, tR, eR, slack, t); }
+        if (t >= KT.snare && !cutDone) C.ring(neck, nrm, neckR * 1.05, sm((t - KT.snare) / .08));
+        C.end(t < KT.lash ? 0 : t < KT.cut + .5 ? .75 + .25 * Math.random() : 1 - sm((t - KT.cut - .5) / .3));
+        if (t >= KT.snare && !snared) { snared = true; hs(50); shake(.3); fx.flash(neck, '#cfe4ff', .7); fx.burst(neck, id, 16); }
+        if (snared && !cutDone && Math.random() < dt * 14) fx.burst(mid.copy(neck).addScaledVector(side, (Math.random() - .5) * .25), id, 2);   // the lightning crawls over the snare
+        if (t >= .75 && !scorch) { scorch = true; VG.L5FX.sharedFx(low).scorch(V.pos.x, V.pos.z, .42); }   // the lightning scorches the tile under the victim
+        // the cut (1.55): the head comes off on the neck plane and flies; blood and silver sparks
+        if (t >= KT.cut && !cutDone) {
+          cutDone = true; vroot.updateMatrixWorld(true); neckOf(V, neck, nrm); stump.copy(neck); n0y = neck.y; cut.head(neck, nrm, true);
+          fadeL = []; vroot.traverse(o => { if (!o.isMesh || !o.material) return; for (let q = o; q && q !== vroot.parent; q = q.parent) if (!q.visible) return; fadeL.push([o, o.castShadow]); });   // only what is SHOWN fades (XR.fade would un-hide the GLB pieces' proxy meshes)
+          head = kingHead(vroot, neck, nrm); X.scene.add(head);
+          hv.copy(dir).multiplyScalar(1.1).addScaledVector(side, (Math.random() - .5) * .8).setY(3.1); hw.set(5 + Math.random() * 4, (Math.random() - .5) * 4, (Math.random() - .5) * 3);
+          hs(65); shake(.65); lens(A, V, .8, .45, .75); fx.flash(neck, '#ffffff', 1.1); fx.impact(neck, id, 1); fx.burst(neck, id, 30);
+          fx.spatter({ victimTeam: vteam, origin: neck.clone(), impactDir: _kv.copy(side).negate().addScaledVector(dir, .4).normalize(), attackType: 'slash', n: 64, pool: .5 });
+        }
+        if (head && head.visible) {   // the head: ballistic, spinning, bounces once low and settles
+          if (!hRest) { hv.y -= 9.8 * dt; head.position.addScaledVector(hv, dt); head.rotation.x += hw.x * dt; head.rotation.y += hw.y * dt; head.rotation.z += hw.z * dt; const r = head.userData.r;
+            if (head.position.y <= r && hv.y < 0) { head.position.y = r; if (bounced < 1 && hv.y < -1.2) { bounced++; hv.y *= -.28; hv.x *= .45; hv.z *= .45; hw.multiplyScalar(.35); fx.spatter({ victimTeam: vteam, origin: head.position.clone(), impactDir: _ku, attackType: 'slash', n: 10, pool: .22 }); } else { hv.set(0, 0, 0); hw.set(0, 0, 0); hRest = true; } } }
+          if (Math.random() < dt * 18 && !hRest) fx.spatter({ victimTeam: vteam, origin: head.position.clone(), impactDir: _kv.copy(hv).normalize(), attackType: 'slash', n: 1 });   // the trail of the arc
+        }
+        // the body: arterial jets from the stump, then it slumps (the cut plane follows the stump down) and fades
+        if (cutDone && !gone) {
+          const sl = sm((t - KT.cut - .08) / .6); vroot.scale.set(1 + .05 * sl, 1 - .42 * sl, 1 + .05 * sl); stump.y = V.pos.y + (n0y - V.pos.y) * (1 - .42 * sl); cut.head(stump, nrm, true);
+          if (t < KT.cut + .7) { sprayAcc += dt * 70 * (1 - (t - KT.cut) / .7); const n = Math.floor(sprayAcc); if (n > 0) { sprayAcc -= n; fx.spatter({ victimTeam: vteam, origin: stump.clone(), impactDir: _kv.set((Math.random() - .5) * .5, 1, (Math.random() - .5) * .5).normalize(), attackType: 'slash', n: Math.max(1, Math.round(n * .5)) }); } }
+          const fa = 1 - sm((t - (KT.cut + .5)) / .4); if (fa < 1) fadeL.forEach(([o]) => { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.transparent = true; m.depthWrite = false; m.opacity = fa; }); o.castShadow = false; });   // the cut's cloned materials: cut.restore() puts the originals back
+          if (fa <= .01) { gone = true; V.group.visible = false; V.dead = true; }
+        }
+        if (head && t > T_ADV + .4) { const a = 1 - sm((t - T_ADV - .4) / Math.max(.4, T_END - T_ADV - .6)); head.children.forEach(m => { m.material.opacity = a * (m.material.userData.k0 || 1); }); head.visible = a > .01; }
+      });
+    } finally {
+      C.dispose(); if (head) { X.scene.remove(head); head.userData.own.forEach(o => o.dispose()); }
+      if (fadeL) fadeL.forEach(([o, cs]) => { o.castShadow = cs; }); cut.restore(); vroot.scale.setScalar(1); V.ch.update = vu; V.group.visible = false; V.dead = true;
+      fx.hold = false; L5.setLightning(rg, 1); A.pos.x = B.x; A.pos.z = B.z; L.busy = false; try { mod.idle(rg, L.t); } catch (e) {}   // the sparks and the blood decals finish on their own (fx.pump), then free themselves
+    }
+  }
   async function l5Cap(A, V, B) {
     const id = A.ch.l5.id, cam = VG.WM && VG.WM.camPush ? VG.WM.camPush(A, V, .6) : null;
     try {
@@ -424,7 +568,8 @@
       else if (id === 'queen') await capQueen(A, V, B);
       else if (id === 'wizard_light' || id === 'wizard_dark') await capWizard(A, V, B);
       else if (id === 'white_knight' || id === 'black_knight') await capKnight(A, V, B);
-      else if (id === 'white_pawn' || id === 'white_king' || id === 'devil' || id === 'angel') await capPawn(A, V, B);
+      else if (id === 'white_king') await capKing(A, V, B);
+      else if (id === 'white_pawn' || id === 'devil' || id === 'angel') await capPawn(A, V, B);
       else await capVampire(A, V, B);
     } finally { if (cam) cam(); }
   }
