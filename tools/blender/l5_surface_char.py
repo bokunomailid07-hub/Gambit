@@ -311,10 +311,42 @@ def run_da(cid, tier):
     gy, gx = np.gradient(Hs); k = .42 * (1.0 if tier == 'full' else 1.15) * 1.3
     nxy = np.stack([-gx * k * s, -gy * k * s], -1); nrm = np.concatenate([nxy, np.ones((n, n, 1), np.float32)], -1); nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True); nrm_img = nrm * .5 + .5
     print('normal slope p50/p95', float(np.percentile(np.hypot(nxy[..., 0], nxy[..., 1])[cov], 50)), float(np.percentile(np.hypot(nxy[..., 0], nxy[..., 1])[cov], 95)))
-    aoO = blur(np.clip(.68 + .32 * np.clip((aoT - .35) / .65, 0, 1), 0, 1), 1.0 * s)   # softer than the other characters: these two are dark already and the moonlit board crushes them further
-    orm = np.stack([aoO, np.clip(rough, .05, 1), np.zeros_like(rough)], -1)
+    aoF = KN_AO.get(cid, .68); aoO = blur(np.clip(aoF + (1 - aoF) * np.clip((aoT - .35) / .65, 0, 1), 0, 1), 1.0 * s)   # softer than the other characters (the AO floor per character: KN_AO for the Knights, .68 otherwise): the dark figures are crushed by the moonlit board
+    metal = np.zeros_like(rough)
+    if cid in KN_AO: rough, metal = kn_rough_metal(cid, old, rough, headT, low, mid, hi, wear, ridge)
+    orm = np.stack([aoO, np.clip(rough, .05, 1), np.clip(metal, 0, 1)], -1)
     nrm_img[~cov] = (.5, .5, 1.); nrm_img = dilate(nrm_img, cov, 12); orm[~cov] = 0; orm = dilate(orm, cov, 12); orm[~cov] = (1, .8, 0)
     for nm, a2, size in (('nrm', nrm_img, n), ('orm', orm, n)):
         img = bpy.data.images.new(f'{pre}_{tier}_{nm}', size, size, alpha=False, float_buffer=False); img.colorspace_settings.name = 'Non-Color'
         px = np.concatenate([np.clip(a2, 0, 1), np.ones((size, size, 1), np.float32)], -1); img.pixels.foreach_set(px.astype(np.float32).ravel()); img.filepath_raw = f'{OUT}/{pre}_{tier}_{nm}.png'; img.file_format = 'PNG'; img.save()
     print('class shares plate/crimson/cloth', [round(float(x[cov].mean()) * 100, 1) for x in (pl, cr, cl)], 'rough p5/p95', np.round(np.percentile(rough[cov], [5, 95]), 3), 'done', cid, tier)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------------
+# Batch 5: the Knights (vertex colours only, like batch 3 / 4: the run_da path above, plus a metal channel).
+#   White Knight (wn): cracked white ceramic plate matte .70-.82, dark titanium joints / trim metal .85 at .28-.38, the orange magma seams .55 (they glow from the vertex colours).
+#   Black Knight (bn): carbon-titanium plate .55-.68 with chipped metallic edges .26-.36 (wear noise on the plate's ridges and the light frost-rimmed edges), coat cloth .66-.74.
+#   Soft AO floors: .65 White, .68 Black (half strength in the game).
+# ---------------------------------------------------------------------------------------------------------------------------------------------------
+CH['white_knight'] = dict(pre='wn', glb='white_knight'); CH['black_knight'] = dict(pre='bn', glb='black_knight')
+DA_TH.update({'white_knight': (.42, .58), 'black_knight': (.15, .26)}); DA_RC.update({'white_knight': .34, 'black_knight': .70}); DA_RH.update({'white_knight': .74, 'black_knight': .60})
+DA_AMP.update({'white_knight': dict(pl=(.06, .03, .16, .0), cl=(.08, .06, .14, .10), cr=(0, 0, 0, 0)), 'black_knight': dict(pl=(.08, .04, .16, .0), cl=(.10, .18, .08, .16), cr=(0, 0, 0, 0))})
+KN_AO = {'white_knight': .65, 'black_knight': .68}
+
+
+def kn_rough_metal(cid, old, rough0, headT, low, mid, hi, wear, ridge):
+    mx = old.max(-1); mn = old.min(-1); S = np.where(mx > 1e-4, (mx - mn) / np.maximum(mx, 1e-4), 0); V = mx
+    r_, g_, b_ = old[..., 0], old[..., 1], old[..., 2]; hue = np.degrees(np.arctan2(np.sqrt(3) * (g_ - b_), 2 * r_ - g_ - b_)) % 360
+    pl = smoothstep(*DA_TH[cid], V)
+    if cid == 'white_knight':
+        seam = smoothstep(.35, .55, S) * (1 - smoothstep(28., 48., np.abs(hue - 25.))) * smoothstep(.35, .55, V)   # the orange magma seams
+        trim = np.clip((1 - pl) * (1 - seam), 0, 1); plate = np.clip(pl * (1 - seam), 0, 1)
+        rough = plate * (.76 + .05 * (wear - .5) * 2 + .02 * (hi - .5)) + trim * (.33 + .04 * (wear - .5) * 2) + seam * .55
+        metal = trim * .85
+    else:
+        chip = smoothstep(.62, .80, wear * .6 + ridge * .4) * pl + smoothstep(.30, .42, V) * .8   # worn ridges and the light frost-rimmed edges
+        chip = np.clip(chip, 0, 1); plate = np.clip(pl - chip, 0, 1); cloth = np.clip(1 - pl, 0, 1) * (1 - chip)
+        rough = plate * (.615 + .055 * (wear - .5) * 2 + .02 * (hi - .5)) + chip * (.31 + .04 * (mid - .5) * 2) + cloth * (.70 + .04 * (mid - .5) * 2)
+        metal = chip * .8
+    rough = np.where(headT > .55, DA_RH[cid] + .05 * (mid - .5), rough); metal = np.where(headT > .55, metal * (.5 if cid == 'black_knight' else 1), metal)
+    return rough.astype(np.float32), metal.astype(np.float32)

@@ -10,8 +10,8 @@
   'use strict';
   const VG = window.VG, T = window.THREE, X = VG.S3, S = X.S, { tween, wait, ease, lerp } = X, PI = Math.PI;
   const L5 = VG.L5, G = VG.L5G, I = VG.L5I, V5 = VG.L5V, XR = VG.L5X, W5 = VG.L5W, GORE = VG.L5B;
-  const WHO = { 'black:king': 'guitarist', 'black:bishop': 'violinist', 'black:pawn': 'vampire', 'white:queen': 'angel', 'white:pawn': 'white_pawn', 'white:king': 'white_king', 'black:queen': 'devil', 'white:bishop': 'queen', 'white:rook': 'wizard_light', 'black:rook': 'wizard_dark' }, IDS = ['guitarist', 'violinist', 'vampire', 'white_queen_human', 'white_queen_werewolf', 'white_pawn', 'white_king', 'devil', 'angel', 'wizard_light', 'wizard_dark'];   // the Light / Dark Wizard are the White / Black Rooks, the Devil the Black Queen, the Angel the White Queen and the Werewolf ('queen' id) the White Bishop
-  const DEV_TINT = '#d6c8c8', ANG_TINT = '#dcd3c6', WZL_TINT = '#e4d0b4', WZD_TINT = '#cbc6c2';
+  const WHO = { 'black:king': 'guitarist', 'black:bishop': 'violinist', 'black:pawn': 'vampire', 'white:queen': 'angel', 'white:pawn': 'white_pawn', 'white:king': 'white_king', 'black:queen': 'devil', 'white:bishop': 'queen', 'white:rook': 'wizard_light', 'black:rook': 'wizard_dark', 'white:knight': 'white_knight', 'black:knight': 'black_knight' }, IDS = ['guitarist', 'violinist', 'vampire', 'white_queen_human', 'white_queen_werewolf', 'white_pawn', 'white_king', 'devil', 'angel', 'wizard_light', 'wizard_dark', 'white_knight', 'black_knight'];   // the Light / Dark Wizard are the White / Black Rooks, the Devil the Black Queen, the Angel the White Queen and the Werewolf ('queen' id) the White Bishop
+  const WKN_TINT = '#b9bcc4', DEV_TINT = '#d6c8c8', ANG_TINT = '#dcd3c6', WZL_TINT = '#e4d0b4', WZD_TINT = '#cbc6c2';
   /* the wizards' leather and cloth stay matte under the moon: no metal, roughness held in 0.68 - 0.92 (the eye slits, im_ materials, keep their emissive and are left alone) */
   function enforceMatteLeatherMasks(root, isDarkWizard) {
     root.traverse(o => { if (!o.isMesh || o.userData.ink || !o.material) return;
@@ -37,7 +37,7 @@
     m.customProgramCacheKey = () => pk + '|satin';
   }
   function finishApparel(rig, id) {
-    const cut = (id === 'devil' || id === 'angel' || id === 'wizard_light' || id === 'wizard_dark') ? .82 : .86;   // no-face pieces: the helmet / hood / mask sits in the body mesh, so everything above this height stays matte
+    const cut = (id === 'devil' || id === 'angel' || id === 'wizard_light' || id === 'wizard_dark' || id === 'white_knight' || id === 'black_knight') ? .82 : .86;   // no-face pieces: the helmet / hood / mask sits in the body mesh, so everything above this height stays matte
     rig.J.root.traverse(o => {
       if (!o.isMesh || o.userData.ink || /^ink/.test(o.name) || !o.material || Array.isArray(o.material)) return; let m = o.material, nm = m.name || '';
       if (/^im_|eye|mask|lens|lightning|ember|flame|halo/i.test(nm + ' ' + o.name)) return;   // emissives, eyes, masks and glass are never touched
@@ -49,7 +49,7 @@
       }
     });
   }
-  const MOD = { guitarist: G, violinist: I, vampire: V5, white_pawn: VG.L5P, white_king: VG.L5K, devil: VG.L5DV, angel: VG.L5AN, wizard_light: VG.L5WZ.wizard_light, wizard_dark: VG.L5WZ.wizard_dark };
+  const MOD = { guitarist: G, violinist: I, vampire: V5, white_pawn: VG.L5P, white_king: VG.L5K, devil: VG.L5DV, angel: VG.L5AN, wizard_light: VG.L5WZ.wizard_light, wizard_dark: VG.L5WZ.wizard_dark, white_knight: VG.L5WK, black_knight: VG.L5BK };
   const tier = () => ((VG.ThemeRuntime && VG.ThemeRuntime.profile && VG.ThemeRuntime.profile.mobile) || (window.matchMedia && matchMedia('(pointer:coarse)').matches) ? 'mobile' : 'full');
   const phase = () => VG.SEQ._phase, face = (a, b) => VG.SEQ._face(a, b);
   const v3 = X.v3, hash = (i, s) => { const x = Math.sin(i * 12.9898 + s * 78.233) * 43758.5453; return x - Math.floor(x); };
@@ -77,18 +77,25 @@
       else if (m.name === 'mask_teeth') { m.color.set('#ffffff'); m.emissive.set('#26241f'); }
       else if (m.name === 'hat_silver') { m.color.set('#8a8d95'); m.metalness = .55; m.roughness = .42; }
     });
+    if (id === 'white_knight') rig.J.root.traverse(o => {   // the white ceramic plate blew out pink-white under the moon (warm painted shading in the sheet): a cool neutral multiplier keeps it white; the visor, throats and crown spikes keep their own colours
+      if (!o.isMesh || o.userData.ink || !o.material || !(o.material.map || o.material.vertexColors) || !o.material.color) return; o.material.color.set(WKN_TINT);
+    });
     finishApparel(rig, id);
     const k = W0.hSq / 1.2 * 1; rig.J.root.scale.setScalar(rig.scale = id === 'white_pawn' ? VG.L5P.SCALE : 1.0);   // 1 rig unit = 1 board unit (see FIT below); the Fire Mage is shrunk to 1.15 m so it reads as a Pawn (the hover is set on the root's position, in board units, so it is not scaled)
-    const mod = MOD[id], fx = id === 'guitarist' ? G.makeFx(holder, low ? 'low' : 'full') : id === 'violinist' ? I.makeFx(holder, low ? 'low' : 'full') : (id === 'white_pawn' || id === 'white_king' || id === 'angel' || id === 'wizard_light' || id === 'wizard_dark') ? null : id === 'devil' ? mod.makeFx(holder, low) : V5.makeFx(holder);
+    const mod = MOD[id], fx = id === 'guitarist' ? G.makeFx(holder, low ? 'low' : 'full') : id === 'violinist' ? I.makeFx(holder, low ? 'low' : 'full') : (id === 'white_pawn' || id === 'white_king' || id === 'angel' || id === 'wizard_light' || id === 'wizard_dark') ? null : id === 'devil' ? mod.makeFx(holder, low) : (id === 'white_knight' || id === 'black_knight') ? mod.makeFx(holder, low, id) : V5.makeFx(holder);   // the Knights: crown / exhaust fire and the flickering crown light (White), sinking cold vapour and eye halos (Black), l5_kn.js
     const vfx = XR.makeFx(holder, low), g = new T.Group(); g.add(rig.J.root, holder);
     const ch = {
-      group: g, hSq: id === 'vampire' ? 1.75 : id === 'white_pawn' ? 1.15 : id === 'white_king' ? 1.9 : id === 'devil' ? 1.95 : id === 'angel' ? 1.9 : id === 'wizard_light' ? 1.92 : id === 'wizard_dark' ? 2.0 : 1.66, l5: { id, rig, mod, fx, vfx, holder, t: 0, busy: false, uid: nextId++ }, type, team, def: { gait: {} }, reach: .9,
+      group: g, hSq: id === 'vampire' ? 1.75 : id === 'white_pawn' ? 1.15 : id === 'white_king' ? 1.9 : id === 'devil' ? 1.95 : id === 'angel' ? 1.9 : id === 'wizard_light' ? 1.92 : id === 'wizard_dark' ? 2.0 : id === 'white_knight' ? 1.95 : id === 'black_knight' ? 2.0 : 1.66, l5: { id, rig, mod, fx, vfx, holder, t: 0, busy: false, uid: nextId++ }, type, team, def: { gait: {} }, reach: .9,
       getPose() { return { p: new T.Vector3(), d: new T.Vector3(0, 1, 0), r: 0, two: 0 }; }, anchor() { return new T.Vector3(); }, mouth() { return new T.Vector3(); },
       update(a, dt, t) {
         const L = ch.l5; if (L.busy) return; L.t += dt; const rg = L.rig;
         if (id === 'devil' || id === 'angel' || id === 'wizard_light' || id === 'wizard_dark') {   // the no-face pair (and the wizards: l5_wiz.js, the Dark one hovers 26 cm in its own pose): a cold, grounded stance and a slow stride; wings / halo / eye trails (l5_da.js); placeholder motion until the finisher pass
           if (a.speed > .12) mod.walk(rg, a.gait / (6.2 * mod.WALK_V)); else mod.idle(rg, L.t);
           if (L5.update) L5.update(rg, dt); if (L.fx && mod.fxEyes) mod.fxEyes(L.fx, rg, L.t, dt); return;
+        }
+        if (id === 'white_knight' || id === 'black_knight') {   // the Knights (l5_kn.js): a heavy armoured stance and stride; the fire plume / cold vapour follow the file's anchors every frame
+          if (a.speed > .12) mod.walk(rg, a.gait / (6.2 * mod.WALK_V)); else mod.idle(rg, L.t);
+          if (L5.update) L5.update(rg, dt); if (L.fx) mod.fxStep(L.fx, rg, L.t, dt, 0); return;
         }
         if (id === 'white_king') {   // the royal stance and a slow, heavy stride; the chain's lightning crackles in both (L5K sets the idle surge)
           if (a.speed > .12) mod.walk(rg, a.gait / (6.2 * mod.WALK_V)); else mod.idle(rg, L.t);
@@ -156,7 +163,7 @@
 
   /* ---------- plain move ---------- */
   async function l5Move(A, B) {
-    const SP = ({ white_king: .5, devil: .55, angel: .6, wizard_light: .9, wizard_dark: .75 }[A.ch.l5.id]) || ({ king: .72, bishop: .8, pawn: .8, queen: 1.3 }[A.type] || .8), n = stepsTo(A, B);   // (the White King walks at his own heavy stride: .55 m/s)
+    const SP = ({ white_king: .5, devil: .55, angel: .6, wizard_light: .9, wizard_dark: .75, white_knight: .55, black_knight: .7 }[A.ch.l5.id]) || ({ king: .72, bishop: .8, pawn: .8, queen: 1.3 }[A.type] || .8), n = stepsTo(A, B);   // (the White King walks at his own heavy stride: .55 m/s)
     const vp = A.ch.l5 && A.ch.l5.id === 'vampire'; if (vp) { A.ch.l5.upT = 1; }
     face(A, B); await wait(vp ? .62 : .12); try { await go(A, B, (.9 / SP) * n + .3); } finally { if (vp) A.ch.l5.upT = 0; }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.18);
@@ -333,6 +340,78 @@
       A.pos.x = B.x; A.pos.z = B.z; L.busy = false; try { mod.idle(rg, L.t); } catch (e) {}
     }
   }
+  /* ---------- the Knights' finishers (l5_kn.js: poses, fx, the victim programs) ----------
+     White (3.4 s): telegraph 0-.4 (braced stance, visor / seams / throats surge white-hot #fff5d6, the crown roars, its light ramps) -> twin lava-eye beams .4-1.4 from the eye anchors onto the chest
+       (scorch point, sparks, blackbody conduction spreading from the impact) -> liquefaction 1.4-2.6 (top-down structural collapse into a widening pool, slag drops that flatten, steam / soot) ->
+       beams cut, residual visor smoke, the knight glides over the cooling pool 2.6-3.4. The victim is hidden only once it has slumped flat into the pool.
+     Black (3.0 s): lunge and two-handed neck grab 0-.5 (a short piece is lifted a little, a tall one gripped level; cold mist pours down from the grip) -> flash freeze .5-1.5 (a dendritic frost
+       front from the neck, rigid micro-tremor, crack cues) -> crack flash and shatter at 1.5 (25-40 shards, frozen team-coloured flecks, ice dust) -> release 1.5-2.2 -> claims the square 2.2-3.0. */
+  function iceCrack(k) {   // a short brittle crack (filtered noise burst), only when the game's sound is on
+    try { const AU = VG.audio, c = AU && AU._k; if (!c || !c.ctx || (AU.isOn && !AU.isOn()) || c.ctx.state !== 'running') return; const x = c.ctx, n = Math.floor(x.sampleRate * .09), b = x.createBuffer(1, n, x.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 6) * (Math.random() < .3 ? 1 : .35);
+      const s = x.createBufferSource(), h = x.createBiquadFilter(), g = x.createGain(); s.buffer = b; h.type = 'highpass'; h.frequency.value = 1800 + 2400 * Math.random(); g.gain.value = .25 * k; s.connect(h); h.connect(g); g.connect(c.dry || x.destination); s.onended = () => { try { s.disconnect(); h.disconnect(); g.disconnect(); } catch (e) {} }; s.start();
+    } catch (e) {}
+  }
+  async function capKnight(A, V, B) {
+    const L = A.ch.l5, rg = L.rig, mod = L.mod, W = L.id === 'white_knight', low = tier() === 'mobile', vh = V.ch.hSq || 1.66, vteam = V.ch.team === 'black' ? 'black' : 'white', KN = VG.L5KN;
+    face(A, V.pos); face(V, A.pos); L.busy = true;
+    const vu = V.ch.update; V.ch.update = () => {}; if (V.ch.l5) V.ch.l5.busy = true;   // the victim holds its pose: it melts / freezes as it stood
+    const K = KN.killFx(X.scene, low); K.hold = true; K.pump();
+    const prog = K.victim(V.group, W ? 'melt' : 'freeze'), U = prog.U, dir = V.pos.clone().sub(A.pos).setY(0).normalize(), p0 = A.pos.clone(), vy0 = V.pos.y;
+    U.kB.value.set(V.pos.x, 0, V.pos.z); U.kTop.value = vh * 1.05;
+    const sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, c01 = u => Math.max(0, Math.min(1, u)), byN = n => rg.glb && rg.glb.byName && rg.glb.byName[n];
+    const glow = []; if (W && rg.glb) rg.glb.root.traverse(o => { if (o.isMesh && o.material && o.material.emissive && /^im_|eye/i.test((o.material.name || '') + ' ' + o.name)) glow.push({ m: o.material, e: o.material.emissive.clone(), k: o.material.emissiveIntensity }); });
+    const HOT = new T.Color('#fff5d6'), eyeL = new T.Vector3(), eyeR = new T.Vector3(), mid = new T.Vector3();
+    let tPrev = 0, hit = false, gone = false, poolIt = null, beams = null, acc = 0, cracks = 0;
+    try {
+      if (W) {
+        const chest = new T.Vector3(V.pos.x, vh * .6, V.pos.z).addScaledVector(dir, -.1); U.kC.value.copy(chest); beams = K.beams(2);
+        await stageTimeline(3.4, t => {
+          const dt = Math.max(0, t - tPrev); tPrev = t; L.t += dt; acc += dt; L.kt = t;   // (kt: the finisher's clock, read by the capture tests)
+          const kPose = sm(t / .4) * (1 - sm((t - 2.6) / .3)), surge = sm(t / .4) * (1 - sm((t - 1.4) / 1.0)) + .25 * sm(t / .4) * (1 - sm((t - 2.6) / .5));
+          if (t < 2.75) mod.beam(rg, L.t, kPose); else { const g = ease.io(c01((t - 2.75) / .65)); A.pos.x = lerp(p0.x, B.x, g); A.pos.z = lerp(p0.z, B.z, g); mod.walk(rg, L.t); }   // over the cooling pool onto the square
+          if (L5.update) L5.update(rg, dt); mod.fxStep(L.fx, rg, L.t, dt, surge);
+          glow.forEach(q => { q.m.emissive.copy(q.e).lerp(HOT, Math.min(1, surge)); q.m.emissiveIntensity = q.k * (1 + 2.2 * surge); });
+          const e1 = byN('eye_L'), e2 = byN('eye_R'); if (e1) e1.getWorldPosition(eyeL); else eyeL.set(A.pos.x + .04, 1.6, A.pos.z); if (e2) e2.getWorldPosition(eyeR); else eyeR.set(A.pos.x - .04, 1.6, A.pos.z);
+          const on = t >= .4 && t < 1.48, head = sm((t - .4) / .07), alpha = on ? 1 - sm((t - 1.4) / .08) : 0;   // collimated: the head reaches the target in ~70 ms, the beams cut cleanly at 1.4 s
+          beams.set(0, eyeL, chest, head, alpha, t); beams.set(1, eyeR, chest, head, alpha, t);
+          if (on && acc > .03) { acc = 0; K.sparks(eyeL, 1, null, [1, .9, .6]); K.sparks(eyeR, 1, null, [1, .9, .6]); K.sparks(chest, 3, mid.copy(dir).negate(), null); }
+          if (t >= .47 && !hit) { hit = true; hs(50); shake(.35); lens(A, V, .6, .35, .5); K.sparks(chest, 26, mid.copy(dir).negate()); VG.L5FX.spawnBloodSpatter({ victimTeam: vteam, origin: chest.clone(), impactDir: dir.clone(), attackType: 'burst', n: 10, low }); }
+          U.kT.value = t; U.kH.value = sm((t - .42) / .45) * (1 - .45 * sm((t - 2.4) / .8)); U.kR.value = .04 + vh * .95 * Math.pow(sm((t - .42) / 1.9), .8);   // radial conduction from the scorch point
+          U.kS.value = Math.pow(sm((t - 1.35) / 1.3), 1.3);   // structural failure: the head and shoulders sag first, everything settles into the pool
+          if (t >= 1.3 && !poolIt) poolIt = K.pool(V.pos.x, V.pos.z, .46); if (poolIt) poolIt.spread = sm((t - 1.3) / 1.5);
+          if (t > 1.0 && t < 2.6 && Math.random() < dt * 22) K.drops(mid.set(V.pos.x, Math.max(.12, vh * .62 * (1 - U.kS.value)), V.pos.z), 1, .3);
+          if (t > .6 && t < 3.2 && Math.random() < dt * 12) K.smoke(mid.set(V.pos.x, Math.max(.1, vh * .6 * (1 - U.kS.value)), V.pos.z), 1, Math.random() < .4);
+          if (t > 1.45 && t < 3.0 && Math.random() < dt * 8) { mid.copy(eyeL).lerp(eyeR, .5); K.smoke(mid, 1, false); }   // residual visor smoke
+          if (t >= 2.72 && !gone) { gone = true; V.group.visible = false; V.dead = true; }   // flat in the pool by now: the pool carries on cooling
+        });
+      } else {
+        const stand = V.pos.clone().addScaledVector(dir, -.62), chestW = new T.Vector3(); rg.J.chest.getWorldPosition(chestW);
+        const lift = vh < 1.45 ? .1 * c01((1.45 - vh) / .3) : 0, neckY = vh * .83, dy = (neckY + lift - chestW.y) / (rg.scale || 1), neck = new T.Vector3(V.pos.x, neckY, V.pos.z);
+        U.kC.value.copy(neck);
+        await stageTimeline(3.0, t => {
+          const dt = Math.max(0, t - tPrev); tPrev = t; L.t += dt; acc += dt; L.kt = t;   // (kt: the finisher's clock, read by the capture tests)
+          const grip = sm((t - .18) / .3) * (1 - sm((t - 1.6) / .55));
+          if (t < .45) { const g = ease.io(c01(t / .45)); A.pos.x = lerp(p0.x, stand.x, g); A.pos.z = lerp(p0.z, stand.z, g); }   // the lunge
+          if (t >= 2.2) { const g = ease.io(c01((t - 2.2) / .8)); A.pos.x = lerp(stand.x, B.x, g); A.pos.z = lerp(stand.z, B.z, g); mod.walk(rg, L.t); } else mod.grab(rg, L.t, grip, dy);
+          if (L5.update) L5.update(rg, dt); mod.fxStep(L.fx, rg, L.t, dt, Math.max(grip, .3 * (1 - sm((t - 2.2) / .6))));
+          if (!gone) { V.pos.y = vy0 + lift * sm((t - .35) / .3); neck.y = neckY + V.pos.y - vy0; U.kC.value.copy(neck); }   // a short piece is hoisted a little by the grip
+          if (t > .4 && t < 1.7 && acc > .05) { acc = 0; K.mist(neck, 2, .2); }   // dense cold air pours down from the grip
+          U.kT.value = t; U.kR.value = vh * 1.3 * Math.pow(sm((t - .5) / 1.0), .85); U.kJ.value = gone ? 0 : sm((t - .6) / .3); U.kCr.value = sm((t - 1.3) / .2) * (.75 + .25 * Math.sin(t * 90));
+          if ((cracks === 0 && t > .62) || (cracks === 1 && t > 1.05) || (cracks === 2 && t > 1.36)) { cracks++; iceCrack(.5 + .2 * cracks); }
+          if (t >= 1.5 && !gone) {
+            gone = true; hs(60); shake(.5); lens(A, V, .7, .4, .6); iceCrack(1.4); V.group.visible = false; V.dead = true;
+            K.shatter(V.pos.clone(), vh, dir, vteam); K.sparkle(neck, low ? 18 : 36, .5); K.sparkle(mid.set(V.pos.x, vh * .45, V.pos.z), low ? 12 : 24, .7); K.mist(neck, 10, .5);
+            V.pos.y = vy0;
+          }
+        });
+      }
+    } finally {
+      if (beams) beams.off(); prog.dispose(); V.ch.update = vu; V.pos.y = vy0; if (!gone) { V.group.visible = false; V.dead = true; }
+      glow.forEach(q => { q.m.emissive.copy(q.e); q.m.emissiveIntensity = q.k; }); K.hold = false;   // the pool / shards / particles finish on their own (K.pump) and free themselves
+      A.pos.x = B.x; A.pos.z = B.z; L.busy = false; try { mod.idle(rg, L.t); } catch (e) {}
+    }
+  }
   async function l5Cap(A, V, B) {
     const id = A.ch.l5.id, cam = VG.WM && VG.WM.camPush ? VG.WM.camPush(A, V, .6) : null;
     try {
@@ -340,6 +419,7 @@
       else if (id === 'violinist') await capSonic(A, V, B, pick(id, 2), id);
       else if (id === 'queen') await capQueen(A, V, B);
       else if (id === 'wizard_light' || id === 'wizard_dark') await capWizard(A, V, B);
+      else if (id === 'white_knight' || id === 'black_knight') await capKnight(A, V, B);
       else if (id === 'white_pawn' || id === 'white_king' || id === 'devil' || id === 'angel') await capPawn(A, V, B);
       else await capVampire(A, V, B);
     } finally { if (cam) cam(); }

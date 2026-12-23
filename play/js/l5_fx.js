@@ -19,7 +19,9 @@
   const VG = (window.VG = window.VG || {}), T = window.THREE, PI = Math.PI;
   const PAL = {
     wizard_light: { outer: '#ff1493', mid: '#da70d6', core: '#fff0ff', spark: ['#ff1493', '#da70d6', '#ffffff', '#f0b8ff'] },
-    wizard_dark: { outer: '#107c10', mid: '#00ff66', core: '#e8ff4a', spark: ['#00ff66', '#107c10', '#d8ff5a', '#7dffa8'] }
+    wizard_dark: { outer: '#107c10', mid: '#00ff66', core: '#e8ff4a', spark: ['#00ff66', '#107c10', '#d8ff5a', '#7dffa8'] },
+    white_knight: { outer: '#ff3c00', mid: '#ff8a1a', core: '#fff3c4', spark: ['#ff8a1a', '#ffb347', '#fff0b0', '#ff4a10'] },   // the twin eye beams (l5_theme.js capKnight)
+    black_knight: { outer: '#1d6bd8', mid: '#7fd8ff', core: '#ffffff', spark: ['#bfe9ff', '#7fd8ff', '#ffffff', '#4aa8ff'] }    // the frost burst at the claw
   };
   const BLOOD = {
     white: { drops: ['#00f0ff', '#38d9ff'], base: '#0099cc', glit: ['#eaffff', '#b8f6ff', '#ffffff', '#7ff0ff'] },

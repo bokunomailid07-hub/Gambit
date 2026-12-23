@@ -3,7 +3,7 @@
     python -I tools/l5_pack_surface.py                      # the Werewolf, both tiers
     python -I tools/l5_pack_surface.py vampire              # one character, both tiers
     python -I tools/l5_pack_surface.py white_king mobile    # one character, one tier
-    (characters: werewolf, vampire, white_king, guitarist, violinist, devil, angel)
+    (characters: werewolf, vampire, white_king, guitarist, violinist, devil, angel, wizard_light, wizard_dark, white_pawn, white_knight, black_knight)
 
 Input   tools/raw_glb/level5_raw/<glb>_<tier>_base.glb                     the file before any surface pass (never modified)
         tools/raw_glb/level5_raw/surface/<pre>_<tier>_{alb,nrm,orm}.png    from tools/blender/l5_surface.py (Werewolf) or l5_surface_char.py
@@ -19,7 +19,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = __file__.replace('\\', '/').rsplit('/tools/', 1)[0]
-CHARS = {'werewolf': ('white_queen_werewolf', 'ww'), 'vampire': ('vampire', 'vp'), 'white_king': ('white_king', 'wk'), 'guitarist': ('guitarist', 'gt'), 'violinist': ('violinist', 'vl'), 'devil': ('devil', 'dv'), 'angel': ('angel', 'an'), 'wizard_light': ('wizard_light', 'wl'), 'wizard_dark': ('wizard_dark', 'wd'), 'white_pawn': ('white_pawn', 'wp')}
+CHARS = {'white_knight': ('white_knight', 'wn'), 'black_knight': ('black_knight', 'bn'), 'werewolf': ('white_queen_werewolf', 'ww'), 'vampire': ('vampire', 'vp'), 'white_king': ('white_king', 'wk'), 'guitarist': ('guitarist', 'gt'), 'violinist': ('violinist', 'vl'), 'devil': ('devil', 'dv'), 'angel': ('angel', 'an'), 'wizard_light': ('wizard_light', 'wl'), 'wizard_dark': ('wizard_dark', 'wd'), 'white_pawn': ('white_pawn', 'wp')}
 SIZES = {'full': 1024, 'mobile': 512}          # normal / ORM map size per tier
 Q = {'full': {'alb': 88, 'nrm': 92, 'orm': 90}, 'mobile': {'alb': 80, 'nrm': 84, 'orm': 84}}   # JPEG quality per tier (Mobile is trimmed for download size)
 

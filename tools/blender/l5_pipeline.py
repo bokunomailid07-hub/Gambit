@@ -518,7 +518,7 @@ def classify_sleeve(co, F, aw, crease_k=40.0, min_island=300, seeds=None):
     return sleeve
 
 
-def split_seam(co, F, col, att, M, names, z0=1.32, h=.08, seeds=None, cuffs=None):
+def split_seam(co, F, col, att, M, names, z0=1.32, h=.08, seeds=None, cuffs=None, min_island=300):
     """Separates sleeve and coat. A face is sleeve when most of its vertices follow the arm bones; the mesh is split along the sleeve / coat border (every shared vertex becomes two coincident copies), so the arm can swing free of the flank:
     the sleeve copies follow ONLY the arm bones, the coat copies ONLY chest / spine / hips / legs, blended back to the original smooth weights above the armpit (z0) so the shoulder stays one skin. Each side's open border is then
     closed with its own patch (triangle fill; flat shaded, so the crease does not smear the normals): the coat gets the flank under the arm, the sleeve gets its inner wall."""
@@ -526,7 +526,7 @@ def split_seam(co, F, col, att, M, names, z0=1.32, h=.08, seeds=None, cuffs=None
     Ma = M.copy(); Ma[:, nc] = 0; sa = Ma.sum(1, keepdims=True); Ma = np.where(sa > 1e-6, Ma / np.maximum(sa, 1e-9), M)
     Mc = M.copy(); Mc[:, ac] = 0; sc = Mc.sum(1, keepdims=True); Mc = np.where(sc > 1e-6, Mc / np.maximum(sc, 1e-9), M); ch = names.index('chest'); bad = (sc[:, 0] <= 1e-6); Mc[bad] = 0; Mc[bad, ch] = 1
     Ms = (1 - t) * M + t * Ma; Mcc = (1 - t) * M + t * Mc
-    sleeve = classify_sleeve(co, F, aw, seeds=seeds); n = len(co); useS = np.zeros(n, bool); useC = np.zeros(n, bool); useS[F[sleeve].ravel()] = True; useC[F[~sleeve].ravel()] = True
+    sleeve = classify_sleeve(co, F, aw, seeds=seeds, min_island=min_island); n = len(co); useS = np.zeros(n, bool); useC = np.zeros(n, bool); useS[F[sleeve].ravel()] = True; useC[F[~sleeve].ravel()] = True
     mixed = useS & useC; mi = np.nonzero(mixed)[0]; nidx = np.full(n, -1, np.int64); nidx[mi] = n + np.arange(len(mi)); F2 = F.copy(); Fs = F[sleeve]; F2[sleeve] = np.where(mixed[Fs], nidx[Fs], Fs)
     co2 = np.concatenate([co, co[mi]]); col2 = np.concatenate([col, col[mi]]); att2 = {k_: np.concatenate([v, v[mi]]) for k_, v in att.items()}
     if cuffs:                                                                                  # strapped cuffs: the sleeve's flare around the wrist is pulled in toward the forearm axis (the glove is excluded by its colour)
@@ -2797,6 +2797,7 @@ def run(who, sizes=('full', 'mobile')):
     if who == 'white_pawn': return run_wp(sizes)
     if who in ('wizard_light', 'wizard_dark'): return run_wiz(who, sizes)                    # l5_wiz.py (loaded at the end of this file)
     if who in ('devil', 'angel'): return run_da(who, sizes)                                  # l5_da.py (loaded at the end of this file)
+    if who in ('white_knight', 'black_knight'): return run_kn(who, sizes)                    # l5_kn.py (loaded at the end of this file)
     cfg = CFG[who]; k = BODY_H[who] / 1.66
     for o in list(objs()): objs().remove(o, do_unlink=True)
     body0 = import_raw(cfg['raw'], who + '_hi'); normalise(body0, BODY_H[who]); clean_character(who, body0)
@@ -2895,3 +2896,5 @@ _DA = os.path.join(os.path.dirname(globals().get('__file__', os.path.join(ROOT, 
 if os.path.exists(_DA): exec(compile(open(_DA, encoding='utf-8').read(), _DA, 'exec'), globals())
 _WZ = os.path.join(os.path.dirname(globals().get('__file__', os.path.join(ROOT, 'tools', 'blender', 'l5_pipeline.py'))), 'l5_wiz.py')                          # the Light and Dark Wizards
 if os.path.exists(_WZ): exec(compile(open(_WZ, encoding='utf-8').read(), _WZ, 'exec'), globals())
+_KN = os.path.join(os.path.dirname(globals().get('__file__', os.path.join(ROOT, 'tools', 'blender', 'l5_pipeline.py'))), 'l5_kn.py')                          # the White and Black Knights (after l5_da.py: it uses its helpers)
+if os.path.exists(_KN): exec(compile(open(_KN, encoding='utf-8').read(), _KN, 'exec'), globals())

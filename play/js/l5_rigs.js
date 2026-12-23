@@ -374,7 +374,7 @@
     const k = new T.SkinnedMesh(mesh.geometry, m); k.bind(mesh.skeleton, mesh.bindMatrix); k.userData.ink = 1; k.frustumCulled = false; return k;
   }
   /* the GLB URLs carry a version, so a browser (or the service worker) that cached an older file fetches the new one: bump GLB_V whenever a .glb in play/assets/l5 changes (v2: the Werewolf's surface maps, v3: its repainted colour atlas, v4: the Vampire's and the King's surface maps and repainted colour atlases; v9: the White Pawn's legs trimmed out from under the cloak, tools/l5_trim_legs.js) */
-  const GLB_V = 9, glbUrl = (base, id, tier) => base + id + '_' + tier + '.glb?v=' + GLB_V;
+  const GLB_V = 10, glbUrl = (base, id, tier) => base + id + '_' + tier + '.glb?v=' + GLB_V;
   const glbCache = {}, _gm = new T.Matrix4(), _gq = new T.Quaternion(), _gv = new T.Vector3();
   function attachGLB(rig, gltf, tier) {
     const J = rig.J, root = gltf.scene, byName = {}, bones = {}; root.traverse(o => { byName[o.name] = o; if (o.isBone) bones[o.name] = o; });
@@ -572,7 +572,7 @@
   /* ---------- Devil and Angel: the no-face hard-surface pair (files devil_<tier>.glb / angel_<tier>.glb, see tools/blender/l5_da.py) ----------
      Standard 17-joint skeleton scaled by K = helmet top / 1.63. Extra joints the pose modules drive and glbSync retargets: wing_L/R (child of chest), wingB_L/R (the outer wing, child of wing_L) and, for the Angel, halo (child of head: J.halo.position bobs it, J.halo.rotation spins it).
      Props in the file (not joints): eye_slits (emissive), wings_<tier>, and for the Angel halo, sword_<tier> (bone handR, weight 1.0), seam_lights. Anchors: hand_grabL/R, chinTip; eye_L / eye_R are the file's empties on the visor (the Devil's eye trails). */
-  const DA = { devil: { K: 1.826 / 1.63, h: 1.95, ink: .0058 }, angel: { K: 1.90 / 1.63, h: 1.90, ink: .0052 }, wizard_light: { K: 1.175, h: 1.92, ink: .0050, wiz: true }, wizard_dark: { K: 1.196, h: 1.95, ink: .0056, wiz: true } };   // the wizards: K = the pipeline's helmet top / 1.63; wiz = chest-held rest pose (l5_wiz.js drives the arms by FK from the file's own rest)
+  const DA = { devil: { K: 1.826 / 1.63, h: 1.95, ink: .0058 }, angel: { K: 1.90 / 1.63, h: 1.90, ink: .0052 }, wizard_light: { K: 1.175, h: 1.92, ink: .0050, wiz: true }, wizard_dark: { K: 1.196, h: 1.95, ink: .0056, wiz: true }, white_knight: { K: 1.83 / 1.63, h: 1.97, ink: .0056, kn: true }, black_knight: { K: 1.80 / 1.63, h: 2.08, ink: .0054, kn: true } };   // the Knights (tools/blender/l5_kn.py): K = the sculpt top / 1.63 (White 1.83 m, Black 1.80 m), h with the White's crown spikes / the Black's antlers   // the wizards: K = the pipeline's helmet top / 1.63; wiz = chest-held rest pose (l5_wiz.js drives the arms by FK from the file's own rest)
   function buildDA(id) {
     const c = DA[id], K = c.K, J = skeleton(K), D = J.root.userData.D, dev = id === 'devil', dark = toon(dev ? '#2a2426' : '#1c1f26'), trim = toon(dev ? '#4a151b' : '#d8d5ce'), gl = dev ? '#1a1a1f' : '#1c1f26';
     const HL = hand(J, 'L', 1, gl, gl, false), HR = hand(J, 'R', -1, gl, gl, false), rig = { id, height: c.h, J, fingers: { L: HL.fingers, R: HR.fingers }, thumbs: { L: HL.thumb, R: HR.thumb }, props: {}, parts: {}, anchors: {}, daX: true, wiz: !!c.wiz, inkW: c.ink };
@@ -580,12 +580,12 @@
     put(J.head, sph(.095, 14, 10), trim, { p: [0, .065, 0], s: [1, 1.15, 1.05], name: 'helmet' });
     [['L', 1], ['R', -1]].forEach(([s, sd]) => { const ua = J['uA' + s], fa = J['fA' + s], th = J['th' + s], sh = J['sh' + s], ft = J['ft' + s]; put(ua, cyl(.05 * K, .045 * K, D.upper, 10), dark); put(fa, cyl(.045 * K, .04 * K, D.fore, 10), dark); put(th, cyl(.075 * K, .06 * K, D.thigh, 10), dark); put(sh, cyl(.055 * K, .045 * K, D.shin, 10), dark); put(ft, box(.11, .08, .28), dark, { p: [0, -.02, .06] }); });
     ['L', 'R'].forEach(s => { J['wing_' + s] = grp(J.chest, 'wing_' + s, 0, 0, 0); J['wingB_' + s] = grp(J['wing_' + s], 'wingB_' + s, 0, 0, 0); });
-    if (!dev) J.halo = grp(J.head, 'halo', 0, .2, 0);
+    if (!dev && !c.kn) J.halo = grp(J.head, 'halo', 0, .2, 0);
     const A = rig.anchors; A.mouth = grp(J.head, 'mouthAnchor', 0, -.012, .09); A.chinTip = grp(J.head, 'chinTip', 0, -.055, .06); A.eye_L = grp(J.head, 'eye_L', .05, .075, .09); A.eye_R = grp(J.head, 'eye_R', -.05, .075, .09);
     [['L', 1], ['R', -1]].forEach(([s, sd]) => { A['hand_grab' + s] = grp(J['hand' + s], 'hand_grab' + s, 0, -.05, 0); A['slam_' + s] = grp(J.chest, 'slam_' + s, sd * .27 * K, .26 * K, 0); });
     J.root.updateMatrixWorld(true); return rig;
   }
 
-  const BUILD = { devil: () => buildDA('devil'), angel: () => buildDA('angel'), wizard_light: () => buildDA('wizard_light'), wizard_dark: () => buildDA('wizard_dark'), violinist: buildViolinist, guitarist: buildGuitarist, vampire: buildVampire, white_queen_human: buildWhiteQueenHuman, white_queen_werewolf: buildWerewolf, white_king: buildWhiteKing, white_pawn: buildWhitePawn };
+  const BUILD = { devil: () => buildDA('devil'), angel: () => buildDA('angel'), wizard_light: () => buildDA('wizard_light'), wizard_dark: () => buildDA('wizard_dark'), white_knight: () => buildDA('white_knight'), black_knight: () => buildDA('black_knight'), violinist: buildViolinist, guitarist: buildGuitarist, vampire: buildVampire, white_queen_human: buildWhiteQueenHuman, white_queen_werewolf: buildWerewolf, white_king: buildWhiteKing, white_pawn: buildWhitePawn };
   VG.L5 = { setLightning, loadGLB, preloadGLB, buildSync, attachGLB, update, basis, build(id) { const r = BUILD[id](); if (id === 'guitarist') makeStrap(r); r.scale = 1; return r; }, solve, snap, ik2, setInk, DIM, toon, ids: Object.keys(BUILD) };
 })();
