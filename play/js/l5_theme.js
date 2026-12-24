@@ -275,7 +275,7 @@
     }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.15);
   }
-  /* the White Pawn's incineration and the placeholder strike for the Devil and the Angel (the White King has capKing): it walks up, a flare (flames for the mage, a lightning surge for the king), the victim is gone */
+  /* the White Pawn's incineration and the placeholder strike for the Devil (the White King has capKing, the Angel capAngel): it walks up, a flare (flames for the mage, a lightning surge for the king), the victim is gone */
   async function capPawn(A, V, B) {
     const L = A.ch.l5, king = L.id === 'white_king', pawn = L.id === 'white_pawn', low = tier() === 'mobile', vh = V.ch.hSq || 1.66, vt = V.ch.team === 'black' ? 'black' : 'white'; face(A, V.pos); face(V, A.pos);
     const stand = adj(A, V.pos, 1.5); await go(A, stand, .9 + .1 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos);
@@ -584,6 +584,125 @@
       fx.hold = false; L5.setLightning(rg, 1); A.pos.x = B.x; A.pos.z = B.z; L.busy = false; try { mod.idle(rg, L.t); } catch (e) {}   // the sparks and the blood decals finish on their own (fx.pump), then free themselves
     }
   }
+  /* ---------- the White Queen (Angel) kill: takeoff and winged flight -> brake and a horizontal greatsword swing across the neck (kingHead / GORE: only the victim's own head comes off) ->
+     the head flies along the swing, bounces low and rolls to rest; arterial jets from the stump; the headless body staggers, kneels and topples with a thud -> the Angel descends onto the square ---------- */
+  function bladeOf(rg) {   // the sword mesh (bone handR, weight 1.0): its tip and the hilt as points in that bone's frame, read back in world space each frame
+    const root = rg.glb && rg.glb.root; if (!root) return null; let o = null; root.traverse(m => { if (!o && m.isSkinnedMesh && /^sword/.test(m.name)) o = m; }); if (!o || !o.skeleton) return null;
+    const G0 = o.geometry, P = G0.attributes.position, SI = G0.attributes.skinIndex; if (!P || !SI) return null; const bi = comp(SI, 0, 0), bone = o.skeleton.bones[bi], inv = o.skeleton.boneInverses[bi]; if (!bone || !inv) return null;
+    const v = new T.Vector3(), tip = new T.Vector3(), hilt = new T.Vector3(); let best = -1, near = 1e9;
+    for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.bindMatrix).applyMatrix4(inv); const d = v.length(); if (d > best) { best = d; tip.copy(v); } if (d < near) { near = d; hilt.copy(v); } }
+    const M = new T.Matrix4(), at = (loc, out) => { M.multiplyMatrices(o.matrixWorld, o.bindMatrixInverse).multiply(bone.matrixWorld); return out.copy(loc).applyMatrix4(M); };
+    return { tip: out => at(tip, out), hilt: out => at(hilt, out), len: best };
+  }
+  function slashTrail(scene, low) {   // the blade's arc: a ribbon over the last K (hilt-side, tip) pairs, additive, fading along its length
+    const K = low ? 10 : 18, geo = new T.BufferGeometry(), pos = new Float32Array(K * 2 * 3), col = new Float32Array(K * 2 * 3), idx = [];
+    for (let i = 0; i < K - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('color', new T.BufferAttribute(col, 3)); geo.setIndex(idx);
+    const mat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false }), mesh = new T.Mesh(geo, mat);
+    mesh.frustumCulled = false; mesh.userData.noMerge = true; mesh.renderOrder = 7; mesh.visible = false; scene.add(mesh); const hist = []; const C0 = new T.Color('#bfe8ff');
+    return {
+      push(a, b, k) { hist.unshift([a.clone(), b.clone()]); if (hist.length > K) hist.pop(); for (let i = 0; i < K; i++) { const h = hist[Math.min(i, hist.length - 1)], f = Math.pow(1 - i / (K - 1), 1.6) * k, j = i * 6;
+        if (!h) continue; pos[j] = h[0].x; pos[j + 1] = h[0].y; pos[j + 2] = h[0].z; pos[j + 3] = h[1].x; pos[j + 4] = h[1].y; pos[j + 5] = h[1].z;
+        col[j] = C0.r * f * .35; col[j + 1] = C0.g * f * .35; col[j + 2] = C0.b * f * .35; col[j + 3] = C0.r * f; col[j + 4] = C0.g * f; col[j + 5] = C0.b * f; }
+        geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true; mesh.visible = k > .01 && hist.length > 1; },
+      fade(k) { if (hist.length) this.push(hist[0][0], hist[0][1], k); else mesh.visible = false; },
+      dispose() { scene.remove(mesh); geo.dispose(); mat.dispose(); }
+    };
+  }
+  function kneeler(V) {   // the headless body kneels upright: thighs a little forward, shins folded back flat, the hips drop until the knees reach the tile (hinge signs are found on the rig itself, so any Level 5 skeleton works)
+    const rg = V.ch.l5 && V.ch.l5.rig, J = rg && rg.J; if (!J || !J.hips || !J.thL || !J.thR || !J.shL || !J.shR || !J.ftL || !J.root) return null;
+    const R = J.root, X1 = new T.Vector3(1, 0, 0), q = new T.Quaternion(), w = new T.Vector3(), keys = ['thL', 'thR', 'shL', 'shR', 'spine'], base = {}; keys.forEach(k => { if (J[k]) base[k] = J[k].quaternion.clone(); });
+    const hy = J.hips.position.y, loc = o => { R.updateMatrixWorld(true); o.getWorldPosition(w); return R.worldToLocal(w); };
+    const sign = (k, probe, want) => { const z0 = loc(probe).z; J[k].quaternion.copy(base[k]).multiply(q.setFromAxisAngle(X1, .3)); const z1 = loc(probe).z; J[k].quaternion.copy(base[k]); R.updateMatrixWorld(true); return (z1 - z0) * want >= 0 ? 1 : -1; };
+    const sT = sign('thL', J.shL, 1), sS = sign('shL', J.ftL, -1), sB = J.spine && J.head ? sign('spine', J.head, 1) : 0, kl0 = Math.min(loc(J.shL).y, loc(J.shR).y), g = .06 / Math.max(1e-3, R.getWorldScale(w).y);
+    return {
+      set(k, lean) {   // k 0..1 the kneel, lean the torso's forward slump (rad)
+        J.hips.position.y = hy; ['L', 'R'].forEach(s => { J['th' + s].quaternion.copy(base['th' + s]).multiply(q.setFromAxisAngle(X1, sT * .30 * k)); J['sh' + s].quaternion.copy(base['sh' + s]).multiply(q.setFromAxisAngle(X1, sS * 1.85 * k)); });
+        if (sB) J.spine.quaternion.copy(base.spine).multiply(q.setFromAxisAngle(X1, sB * lean));
+        const kl = Math.min(loc(J.shL).y, loc(J.shR).y); J.hips.position.y = hy - Math.max(0, kl - (kl0 + (g - kl0) * k));
+        R.updateMatrixWorld(true); if (rg.glbSync) rg.glbSync();
+      },
+      reset() { J.hips.position.y = hy; keys.forEach(k => { if (base[k]) J[k].quaternion.copy(base[k]); }); R.updateMatrixWorld(true); if (rg.glbSync) rg.glbSync(); }
+    };
+  }
+  async function capAngel(A, V, B) {
+    const L = A.ch.l5, rg = L.rig, mod = L.mod, low = tier() === 'mobile', vh = V.ch.hSq || 1.66, vteam = V.ch.team === 'black' ? 'black' : 'white', id = 'angel';
+    const sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, c01 = u => Math.max(0, Math.min(1, u));
+    face(A, V.pos); face(V, A.pos); L.busy = true; const vu = V.ch.update; V.ch.update = () => {}; if (V.ch.l5) V.ch.l5.busy = true;   // the victim holds its pose
+    const fx = VG.L5FX.makeFx(X.scene, low); fx.hold = true; fx.pump(); const vroot = V.ch.group, vr0 = vroot.rotation.clone(), cut = GORE.cutVictim(vroot), trail = slashTrail(X.scene, low), blade = bladeOf(rg), kn = kneeler(V);
+    const p0 = A.pos.clone(), v0 = V.pos.clone(), dir = V.pos.clone().sub(A.pos).setY(0).normalize(), sw = new T.Vector3(dir.z, 0, -dir.x);   // sw: the swing's sweep (the Angel's right to his left)
+    const neck = new T.Vector3(), nrm = new T.Vector3(), stump = new T.Vector3(), snrm = new T.Vector3(), tip = new T.Vector3(), hilt = new T.Vector3(), tmp = new T.Vector3(), nLoc = new T.Vector3(), nAx = new T.Vector3();
+    vroot.updateMatrixWorld(true); neckOf(V, neck, nrm); rg.J.root.updateMatrixWorld(true); rg.J.chest.getWorldPosition(tmp); const chestY = tmp.y - A.pos.y;
+    const SP = v0.clone().addScaledVector(dir, -1.12); SP.y = 0; const dist = Math.hypot(SP.x - p0.x, SP.z - p0.z), F = Math.max(.65, Math.min(1.4, .45 + dist / 3.2));
+    const hover = Math.max(.14, Math.min(.9, neck.y - chestY)), dip = Math.max(0, Math.min(.6, Math.atan2(hover + chestY - neck.y, 1.0))), arcH = Math.min(.6, .22 + .14 * dist), O = { F, dip };
+    const T_CUT_MIN = F + .22, T_CUT_MAX = F + .36, T_LAND = F + 1.7, T_END = mod.KILL_END(O) + .05, nj = V.ch.l5 && V.ch.l5.rig && V.ch.l5.rig.J && V.ch.l5.rig.J.neck;
+    let tPrev = 0, cutDone = false, gone = false, head = null, hv = new T.Vector3(), hw = new T.Vector3(), hState = 0, sprayAcc = 0, spurt = 0, fadeL = null, thud = false, crossPrev = null, pooled = false;
+    L.angel = { F, hover, dip, chestY: +chestY.toFixed(3), neckY: +neck.y.toFixed(3), blade: !!blade, kneel: !!kn };
+    try {
+      await stageTimeline(T_END, t => {
+        const dt = Math.max(0, t - tPrev); tPrev = t; L.kt = t; L.t += dt;
+        // 1. the Angel: root path (takeoff arc -> hover at the strike point -> descent onto the square), the pose a pure function of t
+        if (t < F) { const u = c01(t / F), uh = sm(c01((t - .08) / (F - .08))); A.pos.x = lerp(p0.x, SP.x, uh); A.pos.z = lerp(p0.z, SP.z, uh); A.zx = hover * sm(u * 1.15) + arcH * Math.sin(PI * uh) * (1 - .4 * u) * sm(t / .12); }
+        else if (t < T_LAND) { A.pos.x = SP.x; A.pos.z = SP.z; A.zx = hover + .035 * Math.sin((t - F) * 4.4) * sm((t - F - .4) / .3); }
+        else { const g = ease.io(c01((t - T_LAND) / (T_END - .05 - T_LAND))), bob = .035 * Math.sin((t - F) * 4.4) * (1 - sm((t - T_LAND) / .4)); A.pos.x = lerp(SP.x, B.x, g); A.pos.z = lerp(SP.z, B.z, g); A.zx = Math.max(0, (hover + bob) * (1 - sm(c01((t - T_LAND) / (T_END - .05 - T_LAND))))); }
+        mod.kill(rg, t, O); if (L5.update) L5.update(rg, dt);
+        // 2. the blade's arc and the cut on the crossing (the blade passes the neck; a fixed window F+.22 .. F+.36 as the fallback)
+        if (blade) { blade.tip(tip); blade.hilt(hilt).lerp(tip, .35); } else { rg.J.handR.getWorldPosition(hilt); tip.copy(hilt).addScaledVector(dir, 1); }
+        if (t > F + .14 && t < F + .5) trail.push(hilt, tip, 1 - sm((t - F - .38) / .12)); else if (t >= F + .5) trail.fade(0);
+        if (!cutDone && t >= T_CUT_MIN) {
+          vroot.updateMatrixWorld(true); neckOf(V, neck, nrm); const hx = neck.x - hilt.x, hz = neck.z - hilt.z, bx = tip.x - hilt.x, bz = tip.z - hilt.z, cr = bx * hz - bz * hx;
+          const crossed = crossPrev !== null && Math.sign(cr) !== Math.sign(crossPrev); crossPrev = cr;
+          if (crossed || t >= T_CUT_MAX) {
+            cutDone = true; L.angel.cutT = +t.toFixed(3); L.angel.tipAtCut = [tip.x - neck.x, tip.y - neck.y, tip.z - neck.z].map(x => +x.toFixed(3)); L.angel.crossed = crossed;
+            const hjt = V.ch.l5 && V.ch.l5.rig && V.ch.l5.rig.J && V.ch.l5.rig.J.head;
+            head = kingHead(vroot, neck, nrm, hjt); X.scene.add(head); cut.head(neck, nrm, true, head.userData.rad); head.userData.spare.forEach(o => cut.spare(o));
+            // re-pivot the copy on its own centre, so it spins and rolls about the middle of the head, not the neck
+            const bb = new T.Box3(); head.children.forEach(m => { if (m.geometry) { m.geometry.computeBoundingBox(); bb.union(m.geometry.boundingBox); } else bb.expandByPoint(m.position); }); const ctr = bb.isEmpty() ? new T.Vector3(0, .1, 0) : bb.getCenter(new T.Vector3());
+            head.children.forEach(m => m.position.sub(ctr)); head.position.add(ctr); const sz = bb.isEmpty() ? new T.Vector3(.2, .2, .2) : bb.getSize(new T.Vector3()); head.userData.r = Math.max(.07, Math.min(.2, (sz.x + sz.y + sz.z) / 6));
+            if (nj) { nj.updateMatrixWorld(true); nLoc.copy(neck); nj.worldToLocal(nLoc); nAx.copy(nrm).transformDirection(_km.copy(nj.matrixWorld).invert()); }   // the stump rides on the neck joint as the body kneels and falls
+            stump.copy(neck); snrm.copy(nrm);
+            fadeL = []; vroot.traverse(o => { if (!o.isMesh || !o.material) return; for (let q = o; q && q !== vroot.parent; q = q.parent) if (!q.visible) return; fadeL.push([o, o.castShadow]); });
+            hv.copy(sw).multiplyScalar(2.3).addScaledVector(dir, .45).setY(1.7); hw.copy(dir).multiplyScalar(-9).addScaledVector(_ku, (Math.random() - .5) * 3);   // along the swing's momentum, a pop up, a lateral spin
+            hs(60); shake(.5); lens(A, V, .75, .4, .7); fx.flash(neck, '#e8f6ff', 1.0); fx.impact(neck, id, 1); fx.burst(neck, id, 26);
+            fx.spatter({ victimTeam: vteam, origin: neck.clone(), impactDir: sw, attackType: 'slash', n: 54, pool: .35 });
+          }
+        }
+        // 3. the head: ballistic, spinning; one low bounce, then it rolls (angular speed = v / r about up x v) and comes to rest
+        if (head && head.visible) {
+          const r = head.userData.r;
+          if (hState === 0) { hv.y -= 9.8 * dt; head.position.addScaledVector(hv, dt); _kq.setFromAxisAngle(_kv.copy(hw).normalize(), hw.length() * dt); head.quaternion.premultiply(_kq);
+            if (Math.random() < dt * 16) fx.spatter({ victimTeam: vteam, origin: head.position.clone(), impactDir: _kv.copy(hv).setY(0).normalize(), attackType: 'slash', n: 1 });
+            if (head.position.y <= r && hv.y < 0) { head.position.y = r; hv.y *= -.22; hv.x *= .55; hv.z *= .55; hw.multiplyScalar(.4); hState = 1; shake(.12); fx.spatter({ victimTeam: vteam, origin: head.position.clone(), impactDir: _ku, attackType: 'crush', n: 8, pool: .18 }); } }
+          else if (hState === 1) { hv.y -= 9.8 * dt; head.position.addScaledVector(hv, dt); _kq.setFromAxisAngle(_kv.copy(hw).normalize(), hw.length() * dt); head.quaternion.premultiply(_kq); if (head.position.y <= r && hv.y < 0) { head.position.y = r; hv.y = 0; hState = 2; } }
+          else if (hState === 2) { const sp = Math.hypot(hv.x, hv.z), ns = Math.max(0, sp - 1.6 * dt); if (sp > 1e-4) { hv.x *= ns / sp; hv.z *= ns / sp; } head.position.x += hv.x * dt; head.position.z += hv.z * dt; head.position.y = r;
+            if (ns > .02) { _kv.set(hv.z, 0, -hv.x).normalize(); _kq.setFromAxisAngle(_kv, ns / r * dt); head.quaternion.premultiply(_kq); if (Math.random() < dt * 8) fx.spatter({ victimTeam: vteam, origin: tmp.copy(head.position).setY(.05), impactDir: _ku, attackType: 'agony_bash', n: 1 }); } else hState = 3; }
+        }
+        // 4. the body: a stagger, the kneel (legs fold, hips drop to the knees), the topple away from the rolling head (about the knees), a thud; jets follow the stump
+        if (cutDone && !gone) {
+          const s = t - (L.angel.cutT || t), stg = Math.sin(c01(s / .3) * PI) * (1 - c01(s / .3) * .5), kk = sm((s - .22) / .5), tp = c01((s - .78) / .42), th = tp * tp * 1.32 - (tp >= 1 ? .06 * Math.sin(c01((s - 1.2) / .25) * PI) : 0);
+          if (kn) kn.set(kk, .25 * kk + .08 * stg); else vroot.scale.set(1 + .04 * kk, 1 - .3 * kk, 1 + .04 * kk);
+          vroot.rotation.set(vr0.x - .06 * stg, vr0.y, vr0.z - th);
+          vroot.updateMatrixWorld(true);
+          if (nj) { stump.copy(nLoc); nj.localToWorld(stump); snrm.copy(nAx).transformDirection(nj.matrixWorld); } else { stump.copy(neck); snrm.copy(nrm); }
+          cut.head(stump, snrm, true, head ? head.userData.rad : 0);
+          if (tp >= 1 && !thud) { thud = true; hs(45); shake(.32); const sh = VG.L5FX.sharedFx(low); sh.ash({ origin: tmp.copy(stump).setY(0), height: .18, n: 26, radius: .5 }); sh.pump(); }
+          if (thud && !pooled && s > 1.35) { pooled = true; fx.spatter({ victimTeam: vteam, origin: tmp.copy(stump).setY(.04), impactDir: snrm, attackType: 'agony_bash', n: 10, pool: .55 }); }
+          if (s < 1.25) {   // the arterial fountain: pressurised spurts along the stump's axis, weaker each beat
+            spurt += dt; const beat = .19, pk = Math.pow(Math.max(0, Math.cos(PI * (spurt % beat) / beat)), 3), str = (1 - s / 1.25);
+            sprayAcc += dt * 95 * str * (.35 + pk); const n = Math.floor(sprayAcc);
+            if (n > 0) { sprayAcc -= n; const el = Math.asin(Math.max(-1, Math.min(1, snrm.y))) * 180 / PI; fx.spatter({ victimTeam: vteam, origin: stump.clone(), impactDir: _kv.set(snrm.x + (Math.random() - .5) * .3, 0, snrm.z + (Math.random() - .5) * .3), attackType: 'pierce', elev: Math.max(25, el), n: Math.max(1, Math.round(n * .5)) }); }
+          }
+          const fa = 1 - sm((s - 1.55) / .5); if (fa < 1) fadeL.forEach(([o]) => { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.transparent = true; m.depthWrite = false; m.opacity = fa; }); o.castShadow = false; });
+          if (fa <= .01) { gone = true; V.group.visible = false; V.dead = true; }
+        }
+        if (head && t > T_LAND + .35) { const a = 1 - sm((t - T_LAND - .35) / Math.max(.3, T_END - T_LAND - .4)); head.children.forEach(m => { m.material.opacity = a * (m.material.userData.k0 === undefined ? 1 : m.material.userData.k0); }); head.visible = a > .01; }
+      });
+    } finally {
+      trail.dispose(); if (head) { X.scene.remove(head); head.userData.own.forEach(o => o.dispose()); head.userData.hid.forEach(o => { o.visible = true; }); }
+      if (kn) kn.reset(); if (fadeL) fadeL.forEach(([o, cs]) => { o.castShadow = cs; }); cut.restore(); vroot.scale.setScalar(1); vroot.rotation.copy(vr0); V.ch.update = vu; V.group.visible = false; V.dead = true;
+      fx.hold = false; A.pos.x = B.x; A.pos.z = B.z; A.zx = 0; L.busy = false; try { mod.idle(rg, L.t); } catch (e) {}
+    }
+  }
   async function l5Cap(A, V, B) {
     const id = A.ch.l5.id, cam = VG.WM && VG.WM.camPush ? VG.WM.camPush(A, V, .6) : null;
     try {
@@ -593,7 +712,8 @@
       else if (id === 'wizard_light' || id === 'wizard_dark') await capWizard(A, V, B);
       else if (id === 'white_knight' || id === 'black_knight') await capKnight(A, V, B);
       else if (id === 'white_king') await capKing(A, V, B);
-      else if (id === 'white_pawn' || id === 'devil' || id === 'angel') await capPawn(A, V, B);
+      else if (id === 'angel') await capAngel(A, V, B);
+      else if (id === 'white_pawn' || id === 'devil') await capPawn(A, V, B);
       else await capVampire(A, V, B);
     } finally { if (cam) cam(); }
   }

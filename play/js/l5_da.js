@@ -43,7 +43,46 @@
       else P.handR = { p: [-.25 + SWORD_X, -ARM, .07], q: [0, 0, 0], pole: [-.08 + SWORD_X * .6, -.5, -.85] };                                              // the Angel's sword arm hangs still
       wings(rig, t, WS.open + .10, WS.fold + .12, .8); halo(rig, t, .7); L5.solve(rig, P); sway(rig, t, WALK_V, .4); return P;
     }
-    return { WALK_T, WALK_V, STRIDE, STAND: S, stand, idle, walk, wings, halo };
+    /* ---------- the Angel's kill (l5_theme.js capAngel), every pose a pure function of (t, o): o.F = the flight time (s), o.dip = how far the blade tips down at the cross (a short victim) ----------
+       0 .. F       takeoff (a short crouch) and the winged flight: fast wingbeats, the body pitched forward, the legs trailing, the sword held low behind
+       F .. F+.20   the brake: the wings flare forward, the torso winds up to the right and the sword cocks back over the right shoulder
+       F+.20 .. .40 the horizontal swing across the victim's neck (the cut lands on the blade's crossing, about F+.30), follow-through to the left
+       .40 .. .95   recovery into a hovering stance;   F+1.7 .. F+2.45 the descent onto the square, the wings folding back to idle */
+    const lerpP = (a, b, u) => { if (typeof a === 'number') return a + (b - a) * u; if (Array.isArray(a)) return a.map((v, i) => v + (b[i] - v) * u); const r = {}; for (const k in a) r[k] = (b && k in b) ? lerpP(a[k], b[k], u) : a[k]; return r; };
+    const KP = {
+      crouch: P => { P.hip.p = [0, -.07, 0]; P.spine = [.10, 0, 0]; P.chest = [.02, 0, 0]; P.head = [.02, 0, 0]; P.handR.p = [-.30 + SWORD_X, -.42, -.04]; },
+      fly: P => { P.hip.p = [0, 0, 0]; P.spine = [.24, 0, 0]; P.chest = [.10, 0, 0]; P.neck = [-.04, 0, 0]; P.head = [-.10, 0, 0];
+        P.footL = { p: [.11, .14, -.24], yaw: -.04, toe: .6 }; P.footR = { p: [-.11, .10, -.18], yaw: .04, toe: .55 };
+        P.handL = { p: [.27, -.36, -.08], q: [0, 0, 0], pole: [.08, -.5, -.85] }; P.handR = { p: [-.30, -.34, -.16], q: [.35, 0, 0], pole: [-.2, -.5, -.85] }; },
+      brake: P => { KP.fly(P); P.spine = [-.04, -.18, 0]; P.chest = [-.04, -.20, 0]; P.neck = [0, .10, 0]; P.head = [.06, .12, 0]; P.footL = { p: [.12, .06, .06], yaw: -.05, toe: .4 }; P.footR = { p: [-.12, .04, .02], yaw: .05, toe: .4 };
+        P.handL = { p: [.32, -.12, .18], q: [-.4, 0, 0], pole: [.4, -.4, -.7] }; P.handR = { p: [-.42, .12, -.08], q: [-1.45, 0, -2.0], pole: [-.7, .1, -.6] }; P.curlR = .9; },
+      cock: P => { KP.brake(P); P.spine = [.02, -.26, 0]; P.chest = [0, -.26, 0]; P.handR = { p: [-.46, .16, -.14], q: [-1.40, 0, -2.35], pole: [-.7, .15, -.6] }; },
+      cross: (P, o) => { KP.brake(P); P.spine = [.12, .02, 0]; P.chest = [.06, .04, 0]; P.neck = [0, 0, 0]; P.head = [.08, 0, 0]; P.handL = { p: [.34, -.18, .02], q: [0, 0, 0], pole: [.4, -.4, -.7] };
+        P.handR = { p: [-.06, .02 - .25 * (o.dip || 0), .58], q: [-1.57 + (o.dip || 0), 0, .05], pole: [-.6, -.2, -.7] }; },
+      follow: P => { KP.brake(P); P.spine = [.10, .22, 0]; P.chest = [.04, .24, 0]; P.neck = [0, -.08, 0]; P.head = [.06, -.10, 0]; P.handL = { p: [.30, -.30, -.10], q: [0, 0, 0], pole: [.3, -.5, -.8] };
+        P.handR = { p: [.36, -.04, .26], q: [-1.50, 0, 1.75], pole: [-.4, -.4, -.7] }; },
+      hover: P => { P.hip.p = [0, 0, 0]; P.spine = [.04, 0, 0]; P.chest = [0, 0, 0]; P.head = [.06, 0, 0]; P.footL = { p: [.12, .07, -.06], yaw: -.06, toe: .4 }; P.footR = { p: [-.12, .05, -.03], yaw: .06, toe: .38 }; }
+    };
+    const AK = [[0, null, 0], [.12, 'crouch', 0], [.42, 'fly', 1], [1, 'fly', 1], [1.10, 'brake', 1], [1.20, 'cock', 1], [1.30, 'cross', 1], [1.40, 'follow', 1], [1.95, 'hover', 1], [2.70, 'hover', 1], [3.45, null, 1]];   // times: s = t, with s = F mapped to 1 (keys >= 1 are F + (k - 1))
+    const keyP = (k, o) => { const P = S(); if (k) KP[k](P, o); return P; };
+    function killP(t, o) {
+      const F = o.F || .65, map = k => (k <= 1 ? k * F : F + (k - 1)), T_END = map(AK[AK.length - 1][0]);
+      if (t <= 0) return S(); if (t >= T_END) return S();
+      let i = 0; while (i < AK.length - 2 && t >= map(AK[i + 1][0])) i++;
+      const a = AK[i], b = AK[i + 1], u = (t - map(a[0])) / Math.max(1e-4, map(b[0]) - map(a[0]));
+      return lerpP(keyP(a[1], o), keyP(b[1], o), b[1] === 'cross' ? u * u : sm(u));   // the swing accelerates into the cross
+    }
+    function killWings(rig, t, o) {   // continuous: one flap phase (faster through the flight), amplitude / spread envelopes per stage
+      const F = o.F || .65, ph = 2 * PI * (2.2 * t + .6 * F * sm(t / F)), s = t - F, fl = Math.sin(ph);
+      let open, fold, amp;
+      if (t < F) { const w = sm(t / .14); open = mixn(WS.open, .78 + .55 * fl, w); fold = mixn(WS.fold, -.04, w); amp = .3; }
+      else if (s < .45) { const w = sm(s / .12); open = mixn(.78 + .55 * fl, 1.30 - .08 * sm((s - .2) / .25), w); fold = mixn(-.04, -.18, w); amp = .2; }
+      else if (s < 1.7) { const w = sm((s - .45) / .3); open = mixn(1.22, .72 + .32 * fl, w); fold = mixn(-.18, .0, w); amp = .4; }
+      else { const w = sm((s - 1.7) / .75); open = mixn(.72 + .32 * fl * (1 - w), WS.open, w); fold = mixn(0, WS.fold, w); amp = mixn(.4, 1, w); }
+      wings(rig, t, open, fold, amp);
+    }
+    function kill(rig, t, o) { o = o || {}; const P = killP(t, o); killWings(rig, t, o); halo(rig, t, 1); L5.solve(rig, P); sway(rig, t, t < (o.F || .65) ? 1.2 : .3, .6); return P; }
+    return { WALK_T, WALK_V, STRIDE, STAND: S, stand, idle, walk, wings, halo, kill, killP, KILL_END: o => (o && o.F || .65) + 2.45 };
   }
 
   /* ---------- the Devil's eye trails: wispy crimson embers that rise and drift back from the two slits (a Points pool; every particle is a pure function of time, lagging the head's own velocity) ---------- */
