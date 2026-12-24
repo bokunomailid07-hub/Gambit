@@ -2,7 +2,7 @@
    - makeFx(parent, low): glossy blue blood (one InstancedMesh of drops with gravity, floor pools that spread) and severed-part props (a head, a hand) with simple tumbling physics.
      `parent` is the scene root: everything is in WORLD coordinates. fx.spray(origin, dir, n, speed, spread, life), fx.head(pos, scale), fx.hand(pos, vel, scale), fx.pool(x, z, r), fx.step(dt), fx.fade(a), fx.dispose().
    - cutVictim(root): clones the materials of every mesh under `root` and patches them (onBeforeCompile) so that fragments are DISCARDED in a head half-space and in two wrist half-cylinders, in world space.
-     That removes the victim's head and hands from any skinned or plain mesh without touching its geometry. ctl.head(point, normal, on), ctl.hand('L'|'R', point, dir, on, radius), ctl.restore().
+     That removes the victim's head and hands from any skinned or plain mesh without touching its geometry. ctl.head(point, normal, on, radius = 0: the whole half-space; else only within that distance of the neck axis), ctl.hand('L'|'R', point, dir, on, radius), ctl.spare(mesh) (leave one mesh uncut), ctl.restore().
    Cost: one InstancedMesh (160 drops Full / 70 Low), at most six pool discs and a few props; nothing is allocated per frame. */
 (function () {
   'use strict';
@@ -87,8 +87,8 @@
   }
 
   /* ---------- the cut: discard fragments in world-space regions of the victim ---------- */
-  const DECL = 'varying vec3 vCutW; uniform vec3 uHp; uniform vec3 uHn; uniform float uHon; uniform vec3 uLp; uniform vec3 uLd; uniform float uLon; uniform vec3 uRp; uniform vec3 uRd; uniform float uRon; uniform float uRad;\n';
-  const CUT = '\n  if (uHon > .5 && dot(vCutW - uHp, uHn) > 0.) discard;\n  if (uLon > .5) { vec3 d = vCutW - uLp; float s = dot(d, uLd); if (s > 0. && length(d - uLd * s) < uRad) discard; }\n  if (uRon > .5) { vec3 d = vCutW - uRp; float s = dot(d, uRd); if (s > 0. && length(d - uRd * s) < uRad) discard; }\n';
+  const DECL = 'varying vec3 vCutW; uniform vec3 uHp; uniform vec3 uHn; uniform float uHon; uniform float uHr; uniform vec3 uLp; uniform vec3 uLd; uniform float uLon; uniform vec3 uRp; uniform vec3 uRd; uniform float uRon; uniform float uRad;\n';
+  const CUT = '\n  if (uHon > .5) { vec3 hd = vCutW - uHp; float hh = dot(hd, uHn); if (hh > 0. && (uHr <= 0. || length(hd - uHn * hh) < uHr)) discard; }\n  if (uLon > .5) { vec3 d = vCutW - uLp; float s = dot(d, uLd); if (s > 0. && length(d - uLd * s) < uRad) discard; }\n  if (uRon > .5) { vec3 d = vCutW - uRp; float s = dot(d, uRd); if (s > 0. && length(d - uRd * s) < uRad) discard; }\n';
   function patch(m, U) {
     m.onBeforeCompile = sh => {
       if (sh.vertexShader.indexOf('#include <project_vertex>') < 0 || sh.fragmentShader.indexOf('void main() {') < 0) return;   // not a stock-chunk shader: leave it alone
@@ -99,7 +99,7 @@
     m.customProgramCacheKey = () => 'l5cut'; m.needsUpdate = true;
   }
   function cutVictim(root) {
-    const U = { uHp: { value: new T.Vector3() }, uHn: { value: new T.Vector3(0, 1, 0) }, uHon: { value: 0 }, uLp: { value: new T.Vector3() }, uLd: { value: new T.Vector3(1, 0, 0) }, uLon: { value: 0 }, uRp: { value: new T.Vector3() }, uRd: { value: new T.Vector3(-1, 0, 0) }, uRon: { value: 0 }, uRad: { value: .11 } };
+    const U = { uHp: { value: new T.Vector3() }, uHn: { value: new T.Vector3(0, 1, 0) }, uHon: { value: 0 }, uHr: { value: 0 }, uLp: { value: new T.Vector3() }, uLd: { value: new T.Vector3(1, 0, 0) }, uLon: { value: 0 }, uRp: { value: new T.Vector3() }, uRd: { value: new T.Vector3(-1, 0, 0) }, uRon: { value: 0 }, uRad: { value: .11 } };
     const saved = [], inks = [];
     root.traverse(o => {
       if (!o.isMesh || !o.material) return; if (o.userData.ink || /^ink/.test(o.name)) { inks.push([o, o.visible]); return; }
@@ -108,8 +108,9 @@
     });
     const ctl = {
       U,
-      head(p, n, on) { U.uHp.value.copy(p); U.uHn.value.copy(n).normalize(); U.uHon.value = on ? 1 : 0; if (on) inks.forEach(([o]) => { o.visible = false; }); },
+      head(p, n, on, r) { U.uHp.value.copy(p); U.uHn.value.copy(n).normalize(); U.uHon.value = on ? 1 : 0; U.uHr.value = r || 0; if (on) inks.forEach(([o]) => { o.visible = false; }); },
       hand(side, p, d, on, rad) { const k = side === 'L' ? 'uL' : 'uR'; U[k + 'p'].value.copy(p); U[k + 'd'].value.copy(d).normalize(); U[k + 'on'].value = on ? 1 : 0; if (rad) U.uRad.value = rad; },
+      spare(o) { const e = saved.find(x => x[0] === o); if (!e) return; e[2].forEach(c => c.dispose()); const ms = Array.isArray(e[1]) ? e[1] : [e[1]]; e[2] = ms.map(m => m.clone()); o.material = Array.isArray(e[1]) ? e[2] : e[2][0]; },   // leave this mesh uncut (plain clones, so a fade on it does not touch the originals; restore() puts those back)
       restore() { saved.forEach(([o, orig, cl]) => { o.material = orig; cl.forEach(c => c.dispose()); }); inks.forEach(([o, v]) => { o.visible = v; }); saved.length = 0; inks.length = 0; }
     };
     return ctl;

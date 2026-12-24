@@ -428,28 +428,44 @@
     const vh = V.ch.hSq || 1.66, J = V.ch.l5 && V.ch.l5.rig && V.ch.l5.rig.J;
     if (J && J.neck && J.head) { J.neck.getWorldPosition(_ka); J.head.getWorldPosition(_kb); p.copy(_ka).lerp(_kb, .45); n.copy(_kb).sub(_ka); if (n.lengthSq() < 1e-6) n.set(0, 1, 0); n.normalize(); if (n.y < .5) n.lerp(_ku, .5).normalize(); return p; }
     if (V.ch.anchor) { const h = V.ch.anchor('head'); if (h && h.y > .3) { p.set(V.pos.x, h.y - .15 * vh / 1.66, V.pos.z); n.set(0, 1, 0); return p; } }
-    p.set(V.pos.x, vh * .8, V.pos.z); n.set(0, 1, 0); return p;
+    p.set(V.pos.x, V.pos.y + vh * .85, V.pos.z); n.set(0, 1, 0); return p;   // no usable head joint or anchor: about 85 % of the piece height
   }
   const comp = (A, i, k) => (k === 0 ? A.getX(i) : k === 1 ? A.getY(i) : k === 2 ? A.getZ(i) : A.getW(i));   // r147 attributes have no getComponent
-  function kingHead(root, p, n) {   // bake the part of every visible mesh above the plane (p, n) into one world-space group pivoted at p; the copy's materials discard below the plane
+  function kingHead(root, p, n, hj) {   // bake the part of every visible mesh above the plane (p, n) and inside the head's own radius into one world-space group pivoted at p; the copy's materials discard outside that cylinder
     root.updateMatrixWorld(true); const g = new T.Group(), own = [], v = new T.Vector3(), w = new T.Vector3(), M = new T.Matrix4(), B = new T.Matrix4(), N3 = new T.Matrix3(), n0 = n.clone();
     const shown = o => { for (let q = o; q && q !== root.parent; q = q.parent) if (!q.visible) return false; return true; };
-    let lo = 1e9, hi = -1e9;
+    let lo = 1e9, hi = -1e9; const L = [], lat = (x, y, z) => { _kv.set(x - p.x, y - p.y, z - p.z); return _kv.addScaledVector(n0, -_kv.dot(n0)).length(); };
+    const headBone = b => { for (let q = b; q && q.isBone; q = q.parent) if (q.name === 'head') return true; return false; };
+    const onHead = o => { for (let q = o; q && q !== root.parent; q = q.parent) if (q === hj || (q.isBone && q.name === 'head')) return true; return false; };
     root.traverse(o => {
       if (!o.isMesh || o.isInstancedMesh || !o.geometry || !o.geometry.attributes.position || !shown(o) || o.userData.ink || /^ink/.test(o.name)) return;
       const G0 = o.geometry, P = G0.attributes.position, NA = G0.attributes.normal, cnt = P.count, skin = o.isSkinnedMesh && G0.attributes.skinIndex && o.skeleton;
       if (skin) o.skeleton.update();
-      const WP = new Float32Array(cnt * 3), WN = new Float32Array(cnt * 3), up = new Uint8Array(cnt); let any = false;
+      const WP = new Float32Array(cnt * 3), WN = new Float32Array(cnt * 3), up = new Uint8Array(cnt), mine = new Uint8Array(cnt), allMine = !skin && onHead(o), hb = skin ? o.skeleton.bones.map(headBone) : null;
       for (let i = 0; i < cnt; i++) {
         v.fromBufferAttribute(P, i);
         if (skin) {   // the shader's skinning: bindMatrixInverse * sum(w * bone.matrixWorld * boneInverse) * bindMatrix, then the model matrix
           const SI = G0.attributes.skinIndex, SW = G0.attributes.skinWeight; const e = M.elements; e.fill(0);
-          for (let k = 0; k < 4; k++) { const wt = comp(SW, i, k); if (!wt) continue; const bi = comp(SI, i, k), b = o.skeleton.bones[bi]; if (!b) continue; B.multiplyMatrices(b.matrixWorld, o.skeleton.boneInverses[bi]); const be = B.elements; for (let j = 0; j < 16; j++) e[j] += be[j] * wt; }
-          M.premultiply(o.bindMatrixInverse).multiply(o.bindMatrix).premultiply(o.matrixWorld);
-        } else M.copy(o.matrixWorld);
-        v.applyMatrix4(M); WP[i * 3] = v.x; WP[i * 3 + 1] = v.y; WP[i * 3 + 2] = v.z; if (v.sub(p).dot(n0) > 0) { up[i] = 1; any = true; }
+          let hw = 0; for (let k = 0; k < 4; k++) { const wt = comp(SW, i, k); if (!wt) continue; const bi = comp(SI, i, k), b = o.skeleton.bones[bi]; if (!b) continue; if (hb[bi]) hw += wt; B.multiplyMatrices(b.matrixWorld, o.skeleton.boneInverses[bi]); const be = B.elements; for (let j = 0; j < 16; j++) e[j] += be[j] * wt; }
+          M.premultiply(o.bindMatrixInverse).multiply(o.bindMatrix).premultiply(o.matrixWorld); if (hw >= .5) mine[i] = 1;
+        } else { M.copy(o.matrixWorld); if (allMine) mine[i] = 1; }
+        v.applyMatrix4(M); WP[i * 3] = v.x; WP[i * 3 + 1] = v.y; WP[i * 3 + 2] = v.z; if (v.sub(p).dot(n0) > 0) up[i] = 1;
         if (NA) { N3.getNormalMatrix(M); w.fromBufferAttribute(NA, i).applyMatrix3(N3).normalize(); WN[i * 3] = w.x; WN[i * 3 + 1] = w.y; WN[i * 3 + 2] = w.z; }
       }
+      L.push({ o, G0, NA, cnt, WP, WN, up, mine });
+    });
+    // the head's own radius: the 95th percentile of the head-owned vertices' distance from the neck axis (head weight >= .5, or a prop hung on the head), clamped to .12-.28 m:
+    // the farthest one picked up a hood or shoulder with some head weight (.46 m on the Dark Wizard), which on a single-mesh sculpt would cut through the shoulders. 0 = none found, cut the whole half-space
+    const ds = []; L.forEach(e => { for (let i = 0; i < e.cnt; i++) if (e.mine[i] && e.up[i]) ds.push(lat(e.WP[i * 3], e.WP[i * 3 + 1], e.WP[i * 3 + 2])); });
+    let rad = 0; if (ds.length) { ds.sort((a, b) => a - b); rad = Math.min(.28, Math.max(.12, ds[Math.min(ds.length - 1, Math.floor(ds.length * .95))])); }
+    const radRaw = ds.length ? { p95: ds[Math.min(ds.length - 1, Math.floor(ds.length * .95))], max: ds[ds.length - 1], n: ds.length } : null;
+    // a mesh with no head-owned vertex at all (a held wand or sword, a separate wing mesh) is spared: it stays whole on the body and is not copied
+    const spare = []; if (rad > 0) for (let k = L.length - 1; k >= 0; k--) if (!L[k].mine.some(x => x)) { spare.push(L[k].o); L.splice(k, 1); }
+    // a mesh that is head-owned through and through (antlers, horns, eyes, a halo hung on the head) goes with the head WHOLE and is hidden whole on the body: the radius would leave its tips behind
+    const whole = [];
+    L.forEach(({ o, G0, NA, cnt, WP, WN, up, mine }) => {
+      const all = rad > 0 && mine.every(x => x); if (all) { up.fill(1); whole.push(o); }
+      let any = all; if (!all) for (let i = 0; i < cnt; i++) if (up[i] && rad > 0 && lat(WP[i * 3], WP[i * 3 + 1], WP[i * 3 + 2]) > rad) up[i] = 0; else if (up[i]) any = true;
       if (!any) return;
       const idx = G0.index, nTri = (idx ? idx.count : cnt) / 3, arr = Array.isArray(o.material), groups = arr && G0.groups.length ? G0.groups : [{ start: 0, count: nTri * 3, materialIndex: 0 }];
       const extra = Object.keys(G0.attributes).filter(k => k !== 'position' && k !== 'normal' && k !== 'skinIndex' && k !== 'skinWeight');
@@ -461,13 +477,21 @@
         keep.forEach((vi, k) => { pos[k * 3] = WP[vi * 3] - p.x; pos[k * 3 + 1] = WP[vi * 3 + 1] - p.y; pos[k * 3 + 2] = WP[vi * 3 + 2] - p.z; nrm[k * 3] = WN[vi * 3]; nrm[k * 3 + 1] = WN[vi * 3 + 1]; nrm[k * 3 + 2] = WN[vi * 3 + 2]; lo = Math.min(lo, pos[k * 3 + 1]); hi = Math.max(hi, pos[k * 3 + 1]); });
         ng.setAttribute('position', new T.BufferAttribute(pos, 3)); if (NA) ng.setAttribute('normal', new T.BufferAttribute(nrm, 3)); else ng.computeVertexNormals();
         extra.forEach(k => { const A0 = G0.attributes[k]; if (A0.isInterleavedBufferAttribute) return; const s = A0.itemSize, out = new A0.array.constructor(keep.length * s); keep.forEach((vi, j) => { for (let c = 0; c < s; c++) out[j * s + c] = A0.array[vi * s + c]; }); ng.setAttribute(k, new T.BufferAttribute(out, s, A0.normalized)); });
-        const m = src.clone(); m.transparent = true; m.side = T.DoubleSide; const U = { uKn: { value: n0.clone() } };
-        if (!m.isShaderMaterial) { m.onBeforeCompile = sh => { if (sh.vertexShader.indexOf('#include <project_vertex>') < 0 || sh.fragmentShader.indexOf('void main() {') < 0) return; sh.uniforms.uKn = U.uKn;
+        const m = src.clone(); m.transparent = true; m.side = T.DoubleSide; const U = { uKn: { value: n0.clone() }, uKr: { value: rad } };
+        if (!m.isShaderMaterial && !all) { m.onBeforeCompile = sh => { if (sh.vertexShader.indexOf('#include <project_vertex>') < 0 || sh.fragmentShader.indexOf('void main() {') < 0) return; sh.uniforms.uKn = U.uKn; sh.uniforms.uKr = U.uKr;
           sh.vertexShader = 'varying vec3 vKl;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vKl = position;');
-          sh.fragmentShader = 'varying vec3 vKl; uniform vec3 uKn;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\n  if (dot(vKl, uKn) < 0.) discard;'); }; m.customProgramCacheKey = () => 'l5khead'; }
+          sh.fragmentShader = 'varying vec3 vKl; uniform vec3 uKn; uniform float uKr;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\n  float kh = dot(vKl, uKn); if (kh < 0. || (uKr > 0. && length(vKl - uKn * kh) > uKr)) discard;'); }; m.customProgramCacheKey = () => 'l5khead'; }
         m.userData.k0 = m.opacity; const mesh = new T.Mesh(ng, m); mesh.userData.noMerge = true; mesh.frustumCulled = false; g.add(mesh); own.push(ng, m);
       });
     });
+    // what is not a mesh: a glow sprite above the neck (eyes, a halo) travels with the head as a copy; Points / Lines above it (eye trails, wisps) are hidden, so nothing hangs at the neck
+    const hid = whole.slice(), c = new T.Vector3(); whole.forEach(o => { o.visible = false; });
+    root.traverse(o => {
+      if (!(o.isSprite || o.isPoints || o.isLine) || !shown(o)) return;
+      if (o.isSprite) { o.getWorldPosition(c); if (rad > 0 && lat(c.x, c.y, c.z) > rad) return; if (c.sub(p).dot(n0) <= 0) return; const sp = new T.Sprite(o.material.clone()); o.getWorldPosition(sp.position).sub(p); o.getWorldScale(sp.scale); sp.material.userData.k0 = sp.material.opacity; sp.renderOrder = o.renderOrder; sp.userData.noMerge = true; g.add(sp); own.push(sp.material); hid.push(o); o.visible = false; return; }
+      const G1 = o.geometry; if (!G1 || !G1.attributes.position) return; G1.computeBoundingSphere(); c.copy(G1.boundingSphere.center).applyMatrix4(o.matrixWorld); if ((rad <= 0 || lat(c.x, c.y, c.z) < rad + .1) && c.sub(p).dot(n0) > -.05) { hid.push(o); o.visible = false; }
+    });
+    g.userData.hid = hid; g.userData.rad = rad; g.userData.radRaw = radRaw; g.userData.spare = spare;
     g.position.copy(p); g.userData.noMerge = true; g.userData.own = own; g.userData.r = Math.max(.08, Math.min(.3, (hi - Math.max(lo, 0)) * .5 || .12)); return g;
   }
   function kingChains(scene, low) {   // two silver chains (one InstancedMesh of links, including the ring round the neck) and their crackling lightning (one LineSegments)
@@ -533,9 +557,9 @@
         if (t >= .75 && !scorch) { scorch = true; VG.L5FX.sharedFx(low).scorch(V.pos.x, V.pos.z, .42); }   // the lightning scorches the tile under the victim
         // the cut (1.55): the head comes off on the neck plane and flies; blood and silver sparks
         if (t >= KT.cut && !cutDone) {
-          cutDone = true; vroot.updateMatrixWorld(true); neckOf(V, neck, nrm); stump.copy(neck); n0y = neck.y; cut.head(neck, nrm, true);
+          cutDone = true; vroot.updateMatrixWorld(true); neckOf(V, neck, nrm); stump.copy(neck); n0y = neck.y; const hjt = V.ch.l5 && V.ch.l5.rig && V.ch.l5.rig.J && V.ch.l5.rig.J.head;
+          head = kingHead(vroot, neck, nrm, hjt); X.scene.add(head); cut.head(neck, nrm, true, head.userData.rad); head.userData.spare.forEach(o => cut.spare(o));   // the body loses only the cylinder the head copy took (wings, a raised wand stay on)
           fadeL = []; vroot.traverse(o => { if (!o.isMesh || !o.material) return; for (let q = o; q && q !== vroot.parent; q = q.parent) if (!q.visible) return; fadeL.push([o, o.castShadow]); });   // only what is SHOWN fades (XR.fade would un-hide the GLB pieces' proxy meshes)
-          head = kingHead(vroot, neck, nrm); X.scene.add(head);
           hv.copy(dir).multiplyScalar(1.1).addScaledVector(side, (Math.random() - .5) * .8).setY(3.1); hw.set(5 + Math.random() * 4, (Math.random() - .5) * 4, (Math.random() - .5) * 3);
           hs(65); shake(.65); lens(A, V, .8, .45, .75); fx.flash(neck, '#ffffff', 1.1); fx.impact(neck, id, 1); fx.burst(neck, id, 30);
           fx.spatter({ victimTeam: vteam, origin: neck.clone(), impactDir: _kv.copy(side).negate().addScaledVector(dir, .4).normalize(), attackType: 'slash', n: 64, pool: .5 });
@@ -552,10 +576,10 @@
           const fa = 1 - sm((t - (KT.cut + .5)) / .4); if (fa < 1) fadeL.forEach(([o]) => { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.transparent = true; m.depthWrite = false; m.opacity = fa; }); o.castShadow = false; });   // the cut's cloned materials: cut.restore() puts the originals back
           if (fa <= .01) { gone = true; V.group.visible = false; V.dead = true; }
         }
-        if (head && t > T_ADV + .4) { const a = 1 - sm((t - T_ADV - .4) / Math.max(.4, T_END - T_ADV - .6)); head.children.forEach(m => { m.material.opacity = a * (m.material.userData.k0 || 1); }); head.visible = a > .01; }
+        if (head && t > T_ADV + .4) { const a = 1 - sm((t - T_ADV - .4) / Math.max(.4, T_END - T_ADV - .6)); head.children.forEach(m => { m.material.opacity = a * (m.material.userData.k0 === undefined ? 1 : m.material.userData.k0); }); head.visible = a > .01; }
       });
     } finally {
-      C.dispose(); if (head) { X.scene.remove(head); head.userData.own.forEach(o => o.dispose()); }
+      C.dispose(); if (head) { X.scene.remove(head); head.userData.own.forEach(o => o.dispose()); head.userData.hid.forEach(o => { o.visible = true; }); }
       if (fadeL) fadeL.forEach(([o, cs]) => { o.castShadow = cs; }); cut.restore(); vroot.scale.setScalar(1); V.ch.update = vu; V.group.visible = false; V.dead = true;
       fx.hold = false; L5.setLightning(rg, 1); A.pos.x = B.x; A.pos.z = B.z; L.busy = false; try { mod.idle(rg, L.t); } catch (e) {}   // the sparks and the blood decals finish on their own (fx.pump), then free themselves
     }
