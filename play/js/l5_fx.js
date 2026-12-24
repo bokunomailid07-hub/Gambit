@@ -22,6 +22,7 @@
     wizard_dark: { outer: '#107c10', mid: '#00ff66', core: '#e8ff4a', spark: ['#00ff66', '#107c10', '#d8ff5a', '#7dffa8'] },
     white_knight: { outer: '#ff3c00', mid: '#ff8a1a', core: '#fff3c4', spark: ['#ff8a1a', '#ffb347', '#fff0b0', '#ff4a10'] },   // the twin eye beams (l5_theme.js capKnight)
     white_king: { outer: '#6fa8ff', mid: '#cfe4ff', core: '#ffffff', spark: ['#e6f2ff', '#9cc6ff', '#ffffff', '#c7d6e8'] },   // silver lightning (l5_theme.js capKing: the chains and the chop)
+    white_pawn: { outer: '#e63900', mid: '#ff7b00', core: '#fff3c4', spark: ['#ffd23f', '#ff9e1b', '#fff0b0', '#ff5a10'] },   // the Fire Mage's charge, firebolt and detonation (l5_theme.js capMage), the sheet's flame colours
     angel: { outer: '#7fc4ff', mid: '#e4f4ff', core: '#ffffff', spark: ['#ffffff', '#cfeaff', '#8fd0ff', '#fff2d2'] },   // the greatsword's ice-blue edge (l5_theme.js capAngel: the cut)
     black_knight: { outer: '#1d6bd8', mid: '#7fd8ff', core: '#ffffff', spark: ['#bfe9ff', '#7fd8ff', '#ffffff', '#4aa8ff'] }    // the frost burst at the claw
   };

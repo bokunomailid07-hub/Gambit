@@ -108,7 +108,7 @@
           L.gk = L.gk || 0; L.gk += ((a.speed > .12 ? 1 : 0) - L.gk) * (1 - Math.exp(-dt * 4.5));   // glide blend, eased with speed (exponential: the same feel at any frame rate)
           mod.glide(rg, L.t, L.gk); rg.J.root.position.y = mod.HOVER; if (L5.update) L5.update(rg, dt);
           g.updateWorldMatrix(true, false); L.fh.matrix.copy(g.matrixWorld).invert(); L.fh.matrixWorldNeedsUpdate = true; rg.J.root.updateMatrixWorld(true);
-          const an = mod.anchors(rg); an.ground.y = g.matrixWorld.elements[13] + .012; VG.L5FIRE.step(L.fire, dt, an, a.speed > .12 ? 1.25 : 1); return;
+          const an = mod.anchors(rg); an.ground.y = g.matrixWorld.elements[13] + .012; VG.L5FIRE.step(L.fire, dt, an, (a.speed > .12 ? 1.25 : 1) + (L.castK || 0)); return;   // castK: the kill's charge swells the flames (capMage)
         }
         if (id === 'vampire') {   // rests on one knee; rises (0.6 s) before a move and sinks back (0.75 s) after it
           const up = a.speed > .12 || (L.upT || 0) > 0; L.kn = Math.max(0, Math.min(1, (L.kn || 0) + (up ? dt / .6 : -dt / .75)));
@@ -275,25 +275,14 @@
     }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.15);
   }
-  /* the White Pawn's incineration and the placeholder strike for the Devil (the White King has capKing, the Angel capAngel): it walks up, a flare (flames for the mage, a lightning surge for the king), the victim is gone */
+  /* the placeholder strike for the Devil (the White King has capKing, the Angel capAngel, the White Pawn capMage): it walks up, a flare (flames for the mage, a lightning surge for the king), the victim is gone */
   async function capPawn(A, V, B) {
     const L = A.ch.l5, king = L.id === 'white_king', pawn = L.id === 'white_pawn', low = tier() === 'mobile', vh = V.ch.hSq || 1.66, vt = V.ch.team === 'black' ? 'black' : 'white'; face(A, V.pos); face(V, A.pos);
     const stand = adj(A, V.pos, 1.5); await go(A, stand, .9 + .1 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos);
     const ad = V.pos.clone().sub(A.pos).setY(0).normalize(), mid = new T.Vector3(V.pos.x, vh * .55, V.pos.z);
-    if (pawn) {   // incinerate: no blood. ignite -> char (ember seams) -> wind-blown ash + a scorch mark
-      const vroot = V.ch.group, sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, c0 = new T.Color('#141212'), c1 = new T.Color('#ff4500'), c2 = new T.Color('#ffae00'), cc = new T.Color(); let ash1 = false, ash2 = false, ig = 0;
-      try {
-        if (L.fire) VG.L5FIRE.burst(L.fire, _tv.copy(V.pos).setY(.9), 44); hs(60); shake(.35); lens(A, V, .5, .3, .5);
-        await tween(.5, (p, raw) => { const k = .8 * sm(p); cc.copy(c1).lerp(c2, .5 + .5 * Math.sin(raw * 90)); XR.tint(vroot, cc.getStyle(), k); ig += .016; if (L.fire && ig > .09) { ig = 0; VG.L5FIRE.burst(L.fire, _tv.set(V.pos.x + (Math.random() - .5) * .3, .3 + Math.random() * vh * .7, V.pos.z), 5); } }, ease.lin);   // ignition: a flickering amber wrap and rising embers
-        await tween(.5, (p, raw) => { const ember = .35 * (.5 + .5 * Math.sin(raw * 70 + 1)) * (1 - p * .4); cc.copy(c0).lerp(c1, ember); XR.tint(vroot, cc.getStyle(), .55 + .45 * sm(p)); V.group.scale.set(1 - .06 * sm(p), 1 - .14 * sm(p), 1 - .06 * sm(p)); }, ease.lin);   // char: charcoal-black with cracking orange-red seams, a little crumble
-        VG.L5FX.sharedFx(low).scorch(V.pos.x, V.pos.z, .5);
-        await tween(.95, (p) => { XR.tint(vroot, '#141212', 1); XR.fade(vroot, 1 - sm((p - .1) / .8)); if (p > .02 && !ash1) { ash1 = true; VG.L5FX.sharedFx(low).ash({ origin: V.pos, height: vh, n: 70, radius: .3 }); VG.L5FX.sharedFx(low).pump(); } if (p > .4 && !ash2) { ash2 = true; VG.L5FX.sharedFx(low).ash({ origin: V.pos, height: vh * .8, n: 36, radius: .25 }); } }, ease.lin);   // the crisp breaks apart; the ash is blown along the graveyard wind
-      } finally { XR.reset({ root: vroot }); V.group.scale.setScalar(1); V.group.visible = false; V.dead = true; }
-    } else {
-      if (king) L5.setLightning(L.rig, 2.5); else if (L.fire) VG.L5FIRE.burst(L.fire, _tv.copy(V.pos).setY(.9), 44); hs(60); shake(.35); lens(A, V, .5, .3, .5);
-      VG.L5FX.spawnBloodSpatter({ victimTeam: vt, origin: mid, impactDir: L.id === 'devil' || L.id === 'angel' ? _dd.set(-ad.z, 0, ad.x).clone() : ad, attackType: king ? 'crush' : 'slash', n: 44, pool: .45, low });   // placeholder finishers: the king crushes, the devil and the angel slash
-      await wait(.55); V.group.visible = false; V.dead = true; if (king) L5.setLightning(L.rig, 1);
-    }
+    if (king) L5.setLightning(L.rig, 2.5); else if (L.fire) VG.L5FIRE.burst(L.fire, _tv.copy(V.pos).setY(.9), 44); hs(60); shake(.35); lens(A, V, .5, .3, .5);
+    VG.L5FX.spawnBloodSpatter({ victimTeam: vt, origin: mid, impactDir: L.id === 'devil' || L.id === 'angel' ? _dd.set(-ad.z, 0, ad.x).clone() : ad, attackType: king ? 'crush' : 'slash', n: 44, pool: .45, low });   // placeholder finishers: the king crushes, the devil and the angel slash
+    await wait(.55); V.group.visible = false; V.dead = true; if (king) L5.setLightning(L.rig, 1);
     await go(A, B, .6, ease.io);
   }
   /* ---------- the Wizard kill (Light / Dark): wind-up -> bolt -> impact -> balloon pop + team-coded blood and glitter -> glide onto the square. One timeline, every pose a pure function of t (mod.cast), all FX pooled in l5_fx.js ---------- */
@@ -703,6 +692,64 @@
       fx.hold = false; A.pos.x = B.x; A.pos.z = B.z; A.zx = 0; L.busy = false; try { mod.idle(rg, L.t); } catch (e) {}
     }
   }
+  /* ---------- the White Pawn (Fire Mage) kill: glide into range -> a lean back while the palm charges a white-hot core (the mage's own flames swell) -> a molten firebolt from the palm into the torso ->
+     hit-stop, flash, an expanding fire ring, embers and team-coded blood flecks; the victim chars with ember seams and detonates into ash -> scorch and dark smoke while the mage glides onto the square ---------- */
+  function fireRing(scene) {   // the shockwave: one flat additive ring on the tile, scaled up and faded (made per kill, disposed at its end)
+    const geo = new T.RingGeometry(.82, 1, 48, 1), mat = new T.MeshBasicMaterial({ color: '#ff8a1a', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false }), m = new T.Mesh(geo, mat);
+    m.rotation.x = -PI / 2; m.visible = false; m.frustumCulled = false; m.userData.noMerge = true; m.renderOrder = 6; scene.add(m);
+    return { set(p, k) { m.visible = k > 0 && k < 1; if (!m.visible) return; m.position.set(p.x, .03, p.z); const s = .15 + 1.35 * (1 - Math.pow(1 - k, 2.2)); m.scale.set(s, s, s); mat.opacity = .95 * Math.pow(1 - k, 1.4); mat.color.setRGB(1, .55 + .35 * (1 - k), .12 + .5 * (1 - k)); }, dispose() { scene.remove(m); geo.dispose(); mat.dispose(); } };
+  }
+  async function capMage(A, V, B) {
+    const L = A.ch.l5, rg = L.rig, mod = L.mod, low = tier() === 'mobile', vh = V.ch.hSq || 1.66, vt = V.ch.team === 'black' ? 'black' : 'white', id = 'white_pawn', g = A.ch.group;
+    const sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, c01 = u => Math.max(0, Math.min(1, u));
+    face(A, V.pos); face(V, A.pos);
+    const stand = adj(A, V.pos, 2.0); if (A.pos.distanceTo(stand) > .05) { await go(A, stand, .8 + .25 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos); }   // drifts into range on its normal glide
+    const vu = V.ch.update; V.ch.update = () => {}; if (V.ch.l5) V.ch.l5.busy = true;   // the victim holds its pose
+    const fx = VG.L5FX.makeFx(X.scene, low); fx.hold = true; fx.pump(); const ring = fireRing(X.scene), vroot = V.ch.group, rx0 = g.rotation.x;
+    const p0 = A.pos.clone(), hit = new T.Vector3(V.pos.x, vh * .55, V.pos.z), palm = new T.Vector3(), dir = V.pos.clone().sub(A.pos).setY(0).normalize();
+    const c0 = new T.Color('#141212'), c1 = new T.Color('#ff4500'), c2 = new T.Color('#ffae00'), cc = new T.Color();
+    const T_FIRE = .45, T_HIT = .6, T_DET = .95, T_ADV = 1.05, T_END = 1.8;
+    let tPrev = 0, fired = false, hitDone = false, det = false, sprayAcc = 0, smoke = 0;
+    try {
+      await stageTimeline(T_END, t => {
+        const dt = Math.max(0, t - tPrev); tPrev = t; L.kt = t;
+        // the mage: leans back through the charge, recovers by the advance; its own flames swell (L.castK, read by its update) and settle
+        g.rotation.x = rx0 - .12 * sm(t / .3) * (1 - sm((t - T_HIT) / (T_ADV - T_HIT)));
+        L.castK = t < T_FIRE ? 1.6 * sm(t / T_FIRE) : 1.6 * (1 - sm((t - T_FIRE) / .5));
+        if (t >= T_ADV) { const u = ease.io(c01((t - T_ADV) / (T_END - .1 - T_ADV))); A.pos.x = lerp(p0.x, B.x, u); A.pos.z = lerp(p0.z, B.z, u); }   // the normal update blends the glide in with the speed
+        const an = mod.anchors(rg); palm.copy(an.palm);
+        // 1. the charge: a tight white-yellow core on the palm, sparks spitting, the palm fireball flaring
+        if (t < T_FIRE) { fx.charge(palm, id, sm(t / T_FIRE), t); if (L.fire && Math.random() < dt * 20) VG.L5FIRE.burst(L.fire, palm, 2); }
+        else if (!fired) { fired = true; fx.chargeOff(); fx.flash(palm, '#fff3c4', .45); fx.burst(palm, id, 12); hs(45); }
+        // 2. the firebolt: the head races in (p^1.5), the tail follows, then it collapses into the torso
+        if (t >= T_FIRE && t < T_HIT + .14) { const u = c01((t - T_FIRE) / (T_HIT - T_FIRE)), head = Math.pow(u, 1.5), tail = c01((t - T_FIRE - .08) / .2); fx.beam.set(id, palm, hit, Math.min(tail, head), head, 1 - sm((t - T_HIT - .04) / .1), t); }
+        else if (fired) fx.beam.off();
+        // 3. the detonation on the torso: hit-stop, flash, shake, the fire ring, embers, blood flecks, and the char flare
+        if (t >= T_HIT && !hitDone) {
+          hitDone = true; hs(60); shake(.4); lens(A, V, .55, .3, .55); fx.flash(hit, '#fff0c0', 1.2); fx.impact(hit, id, 1.2); fx.burst(hit, id, 30);
+          if (L.fire) VG.L5FIRE.burst(L.fire, hit, 40);
+          fx.spatter({ victimTeam: vt, origin: hit.clone(), impactDir: dir, attackType: 'burst', n: 34, scale: .8 });
+        }
+        if (hitDone) ring.set(V.pos, c01((t - T_HIT) / .55));
+        if (hitDone && !det) {   // char: a flickering amber wrap that darkens to charcoal with cracking ember seams, a slight swell before it goes
+          const k = c01((t - T_HIT) / (T_DET - T_HIT)), em = (.5 + .5 * Math.sin(t * 80)) * (1 - k * .5);
+          if (k < .45) { cc.copy(c1).lerp(c2, em); XR.tint(vroot, cc.getStyle(), .85 * sm(k / .2)); } else { cc.copy(c0).lerp(c1, .45 * em); XR.tint(vroot, cc.getStyle(), .9); }
+          const sw = 1 + .06 * sm((k - .55) / .45); V.group.scale.set(sw, 1 + .03 * sm((k - .55) / .45), sw);
+          if (L.fire && Math.random() < dt * 14) VG.L5FIRE.burst(L.fire, _tv.set(V.pos.x + (Math.random() - .5) * .3, .25 + Math.random() * vh * .7, V.pos.z + (Math.random() - .5) * .3), 4);
+        }
+        if (t >= T_DET && !det) {   // it detonates: the body is gone in a burst of embers and ash, the tile is scorched
+          det = true; hs(50); shake(.3); fx.flash(hit, '#ffb347', 1.0); fx.burst(hit, id, 26); if (L.fire) VG.L5FIRE.burst(L.fire, hit, 36);
+          fx.spatter({ victimTeam: vt, origin: _tv.set(V.pos.x, vh * .45, V.pos.z).clone(), impactDir: dir, attackType: 'burst', n: 18, scale: .6 });
+          const sh = VG.L5FX.sharedFx(low); sh.scorch(V.pos.x, V.pos.z, .55); sh.ash({ origin: V.pos, height: vh * .85, n: 64, radius: .32 }); sh.pump();
+          XR.reset({ root: vroot }); V.group.scale.setScalar(1); V.group.visible = false; V.dead = true;
+        }
+        if (det && t < T_END - .1) { smoke += dt; if (smoke > .12) { smoke = 0; VG.L5FX.sharedFx(low).ash({ origin: V.pos, height: .25, n: 6, radius: .2 }); } }   // dark smoke wisps rising off the scorch
+      });
+    } finally {
+      fx.beam.off(); fx.chargeOff(); ring.dispose(); g.rotation.x = rx0; L.castK = 0; XR.reset({ root: vroot }); V.group.scale.setScalar(1); V.ch.update = vu; V.group.visible = false; V.dead = true;
+      fx.hold = false; A.pos.x = B.x; A.pos.z = B.z;
+    }
+  }
   async function l5Cap(A, V, B) {
     const id = A.ch.l5.id, cam = VG.WM && VG.WM.camPush ? VG.WM.camPush(A, V, .6) : null;
     try {
@@ -713,7 +760,8 @@
       else if (id === 'white_knight' || id === 'black_knight') await capKnight(A, V, B);
       else if (id === 'white_king') await capKing(A, V, B);
       else if (id === 'angel') await capAngel(A, V, B);
-      else if (id === 'white_pawn' || id === 'devil') await capPawn(A, V, B);
+      else if (id === 'white_pawn') await capMage(A, V, B);
+      else if (id === 'devil') await capPawn(A, V, B);
       else await capVampire(A, V, B);
     } finally { if (cam) cam(); }
   }
