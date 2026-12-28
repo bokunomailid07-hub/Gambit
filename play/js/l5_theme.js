@@ -349,7 +349,7 @@
     face(A, V.pos); face(V, A.pos); L.busy = true;
     const vu = V.ch.update; V.ch.update = () => {}; if (V.ch.l5) V.ch.l5.busy = true;   // the victim holds its pose: it melts / freezes as it stood
     const K = KN.killFx(X.scene, low); K.hold = true; K.pump();
-    const prog = K.victim(V.group, W ? 'melt' : 'freeze'), U = prog.U, dir = V.pos.clone().sub(A.pos).setY(0).normalize(), p0 = A.pos.clone(), vy0 = V.pos.y;
+    const prog = K.victim(V.group, W ? 'melt' : 'freeze'), U = prog.U, dir = V.pos.clone().sub(A.pos).setY(0).normalize(), p0 = A.pos.clone(), zx0 = V.zx || 0;   // zx0: the victim's height field (the scene sets position.y from zx every frame, after the tweens, so a lift must go through zx)
     U.kB.value.set(V.pos.x, 0, V.pos.z); U.kTop.value = vh * 1.05;
     const sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, c01 = u => Math.max(0, Math.min(1, u)), byN = n => rg.glb && rg.glb.byName && rg.glb.byName[n];
     const glow = []; if (W && rg.glb) rg.glb.root.traverse(o => { if (o.isMesh && o.material && o.material.emissive && /^im_|eye/i.test((o.material.name || '') + ' ' + o.name)) glow.push({ m: o.material, e: o.material.emissive.clone(), k: o.material.emissiveIntensity }); });
@@ -388,19 +388,19 @@
           if (t < .45) { const g = ease.io(c01(t / .45)); A.pos.x = lerp(p0.x, stand.x, g); A.pos.z = lerp(p0.z, stand.z, g); }   // the lunge
           if (t >= 2.2) { const g = ease.io(c01((t - 2.2) / .8)); A.pos.x = lerp(stand.x, B.x, g); A.pos.z = lerp(stand.z, B.z, g); mod.walk(rg, L.t); } else mod.grab(rg, L.t, grip, dy);
           if (L5.update) L5.update(rg, dt); mod.fxStep(L.fx, rg, L.t, dt, Math.max(grip, .3 * (1 - sm((t - 2.2) / .6))));
-          if (!gone) { V.pos.y = vy0 + lift * sm((t - .35) / .3); neck.y = neckY + V.pos.y - vy0; U.kC.value.copy(neck); }   // a short piece is hoisted a little by the grip
+          if (!gone) { V.zx = zx0 + lift * sm((t - .35) / .3); neck.y = neckY + V.zx - zx0; U.kC.value.copy(neck); }   // a short piece is hoisted a little by the grip
           if (t > .4 && t < 1.7 && acc > .05) { acc = 0; K.mist(neck, 2, .2); }   // dense cold air pours down from the grip
           U.kT.value = t; U.kR.value = vh * 1.3 * Math.pow(sm((t - .5) / 1.0), .85); U.kJ.value = gone ? 0 : sm((t - .6) / .3); U.kCr.value = sm((t - 1.3) / .2) * (.75 + .25 * Math.sin(t * 90));
           if ((cracks === 0 && t > .62) || (cracks === 1 && t > 1.05) || (cracks === 2 && t > 1.36)) { cracks++; iceCrack(.5 + .2 * cracks); }
           if (t >= 1.5 && !gone) {
             gone = true; hs(60); shake(.5); lens(A, V, .7, .4, .6); iceCrack(1.4); V.group.visible = false; V.dead = true;
             K.shatter(V.pos.clone(), vh, dir, vteam); K.sparkle(neck, low ? 18 : 36, .5); K.sparkle(mid.set(V.pos.x, vh * .45, V.pos.z), low ? 12 : 24, .7); K.mist(neck, 10, .5);
-            V.pos.y = vy0;
+            V.zx = zx0;
           }
         });
       }
     } finally {
-      if (beams) beams.off(); prog.dispose(); V.ch.update = vu; V.pos.y = vy0; if (!gone) { V.group.visible = false; V.dead = true; }
+      if (beams) beams.off(); prog.dispose(); V.ch.update = vu; V.zx = zx0; if (!gone) { V.group.visible = false; V.dead = true; }
       glow.forEach(q => { q.m.emissive.copy(q.e); q.m.emissiveIntensity = q.k; }); K.hold = false;   // the pool / shards / particles finish on their own (K.pump) and free themselves
       A.pos.x = B.x; A.pos.z = B.z; L.busy = false; try { mod.idle(rg, L.t); } catch (e) {}
     }
