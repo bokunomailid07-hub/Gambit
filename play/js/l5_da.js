@@ -82,6 +82,39 @@
       wings(rig, t, open, fold, amp);
     }
     function kill(rig, t, o) { o = o || {}; const P = killP(t, o); killWings(rig, t, o); halo(rig, t, 1); L5.solve(rig, P); sway(rig, t, t < (o.F || .65) ? 1.2 : .3, .6); return P; }
+    /* ---------- the Devil's Hellgate Drag (l5_theme.js capDevil), every pose a pure function of t ----------
+       0 .. .22 the wings flare back and out, the right arm rears up;  .22 .. .42 the slam down at the victim's tile (the rift opens);  .6 .. 1.55 both claws held low over the rift, dragging down in pumps;
+       1.55 the rift snaps shut (a jolt);  1.7 .. 2.15 it rises;  2.15 .. 2.6 a short wing-assisted glide onto the square;  2.6 .. 2.85 the wings fold back to idle */
+    const DK = {   // hand targets in BODY axes (up / forward of the standing figure, offsets from the chest), turned into chest space in dragP through the torso's lean, so a deep bend reaches down and forward instead of swinging the hands back
+      rear: P => { P.spine = [-.06, 0, 0]; P.chest = [-.10, .12, 0]; P.neck = [-.04, 0, 0]; P.head = [-.14, 0, 0]; P.handR = { p: [-.28, .30, .10], q: [-.3, 0, 0], pole: [-.6, -.2, -.6] }; P.handL = { p: [.32, -.30, .16], q: [0, 0, 0], pole: [.08, -.5, -.85] }; P.curlR = .2; },
+      slam: P => { P.hip.p = [0, -.14, .04]; P.spine = [.50, -.08, 0]; P.chest = [.24, -.10, 0]; P.neck = [.02, 0, 0]; P.head = [.10, 0, 0]; P.handR = { p: [-.20, -.42, .40], q: [.7, 0, 0], pole: [-.5, -.2, -.8] }; P.handL = { p: [.30, -.30, .14], q: [0, 0, 0], pole: [.08, -.5, -.85] }; P.curlR = 0; },
+      grip: P => { P.hip.p = [0, -.12, .02]; P.spine = [.42, 0, 0]; P.chest = [.20, 0, 0]; P.head = [.10, 0, 0]; P.handR = { p: [-.24, -.40, .40], q: [.6, 0, 0], pole: [-.5, -.2, -.8] }; P.handL = { p: [.24, -.40, .40], q: [.6, 0, 0], pole: [.5, -.2, -.8] }; P.curlR = .75; P.curlL = .75; },
+      drag: P => { DK.grip(P); P.hip.p = [0, -.16, 0]; P.spine = [.52, 0, 0]; P.chest = [.26, 0, 0]; P.handR.p = [-.24, -.48, .30]; P.handL.p = [.24, -.48, .30]; P.curlR = 1; P.curlL = 1; },
+      snap: P => { DK.drag(P); P.handR.p = [-.20, -.52, .26]; P.handL.p = [.20, -.52, .26]; P.spine = [.56, 0, 0]; },
+      rise: P => { P.spine = [.06, 0, 0]; P.chest = [.02, 0, 0]; P.head = [.02, 0, 0]; P.curlR = .3; P.curlL = .3; },
+      glide: P => { P.spine = [.14, 0, 0]; P.chest = [.04, 0, 0]; P.head = [-.02, 0, 0]; P.footL = { p: [.12, .08, -.10], yaw: -.05, toe: .45 }; P.footR = { p: [-.12, .06, -.07], yaw: .05, toe: .42 }; }
+    };
+    const DKT = [[0, null], [.22, 'rear'], [.42, 'slam'], [.60, 'slam'], [.80, 'grip'], [1.30, 'drag'], [1.55, 'snap'], [1.70, 'snap'], [2.05, 'rise'], [2.25, 'glide'], [2.60, 'glide'], [2.85, null]], DRAG_END = 2.85;
+    function dragP(t) {
+      if (t <= 0 || t >= DRAG_END) return S();
+      let i = 0; while (i < DKT.length - 2 && t >= DKT[i + 1][0]) i++;
+      const a = DKT[i], b = DKT[i + 1], u = (t - a[0]) / Math.max(1e-4, b[0] - a[0]), P = lerpP((() => { const p = S(); if (a[1]) DK[a[1]](p); return p; })(), (() => { const p = S(); if (b[1]) DK[b[1]](p); return p; })(), b[1] === 'slam' && a[1] === 'rear' ? u * u : sm(u));
+      if (t > .8 && t < 1.55) { const k = Math.sin(PI * (t - .8) / .75), pump = .045 * Math.sin(t * 17) * k; P.handR.p[1] += pump; P.handL.p[1] += pump; P.chest[0] += .03 * Math.sin(t * 17 + .6) * k; }   // the pulls come in jerks
+      const th = P.spine[0] + P.chest[0] + .02, c = Math.cos(th), s = Math.sin(th);   // body axes -> chest space (the inverse of the torso's forward pitch)
+      ['handL', 'handR'].forEach(k => { const h = P[k].p, y = h[1], z = h[2]; P[k].p = [h[0], y * c + z * s, -y * s + z * c]; });
+      return P;
+    }
+    function dragWings(rig, t) {
+      const ph = 2 * PI * 3 * t, fl = Math.sin(ph); let open, fold, amp;
+      if (t < .22) { const w = sm(t / .22); open = mixn(WS.open, 1.05, w); fold = mixn(WS.fold, .24, w); amp = .3; }
+      else if (t < 1.55) { open = 1.05 + .04 * Math.sin(t * 9); fold = .24; amp = .4 + .4 * sm((t - .8) / .3); }
+      else if (t < 2.15) { const w = sm((t - 1.6) / .5); open = mixn(1.18 - .13 * sm((t - 1.55) / .08), .7 + .35 * fl, w); fold = mixn(.24, 0, w); amp = .3; }
+      else if (t < 2.6) { open = .7 + .35 * fl; fold = 0; amp = .3; }
+      else { const w = sm((t - 2.6) / .25); open = mixn(.7 + .35 * fl, WS.open, w); fold = mixn(0, WS.fold, w); amp = mixn(.3, 1, w); }
+      wings(rig, t, open, fold, amp);
+    }
+    function drag(rig, t) { const P = dragP(t); dragWings(rig, t); L5.solve(rig, P); sway(rig, t, t > 2.15 && t < 2.6 ? 1 : .2, .6); return P; }
+    if (dev) return { WALK_T, WALK_V, STRIDE, STAND: S, stand, idle, walk, wings, halo, drag, dragP, DRAG_END };
     return { WALK_T, WALK_V, STRIDE, STAND: S, stand, idle, walk, wings, halo, kill, killP, KILL_END: o => (o && o.F || .65) + 2.45 };
   }
 

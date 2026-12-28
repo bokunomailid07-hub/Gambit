@@ -275,7 +275,7 @@
     }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.15);
   }
-  /* the placeholder strike for the Devil (the White King has capKing, the Angel capAngel, the White Pawn capMage): it walks up, a flare (flames for the mage, a lightning surge for the king), the victim is gone */
+  /* the generic placeholder strike (no Level 5 piece routes here any more: the Devil has capDevil, the White King capKing, the Angel capAngel, the White Pawn capMage): it walks up, a flare (flames for the mage, a lightning surge for the king), the victim is gone */
   async function capPawn(A, V, B) {
     const L = A.ch.l5, king = L.id === 'white_king', pawn = L.id === 'white_pawn', low = tier() === 'mobile', vh = V.ch.hSq || 1.66, vt = V.ch.team === 'black' ? 'black' : 'white'; face(A, V.pos); face(V, A.pos);
     const stand = adj(A, V.pos, 1.5); await go(A, stand, .9 + .1 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos);
@@ -750,6 +750,132 @@
       fx.hold = false; A.pos.x = B.x; A.pos.z = B.z;
     }
   }
+  /* ---------- the Devil (Black Queen) kill, Hellgate Drag: the wings flare and the arm slams down -> a crimson-black rift opens on the victim's tile -> five shadow tendrils lash up, wrap the ankles,
+     legs and torso and drag it straight down through the floor (its zx goes negative, its own idle keeps running so its flames / eyes follow it) -> the rift snaps shut: hit-stop, an ember and ash geyser
+     with team-coded blood mist -> cooling cracks, a scorch and smoke while the Devil glides onto the square. Everything here is made per kill and disposed at its end (no point light: emissive shaders) ---------- */
+  const HG_NOISE = 'float hh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);} float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y);}';
+  function hellgate(scene, low) {
+    const R = .62, own = [];
+    // the rift: a flat disc on the tile (k = how far it is open, core = the black mouth's opacity, glow = the cracks' heat, flash = the snap)
+    const rU = { uK: { value: 0 }, uT: { value: 0 }, uCore: { value: 1 }, uGlow: { value: 1 }, uFlash: { value: 0 } };
+    const rG = new T.PlaneGeometry(2 * R * 1.4, 2 * R * 1.4), rM = new T.ShaderMaterial({ uniforms: rU, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      vertexShader: 'varying vec2 vP; void main(){ vP = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: 'uniform float uK,uT,uCore,uGlow,uFlash; varying vec2 vP; ' + HG_NOISE + `
+        void main(){
+          float r = length(vP) * 1.4, k = uK; vec2 d = vP / max(length(vP), 1e-4); float cs = cos(uT * 1.6 + r * 5.), sn = sin(uT * 1.6 + r * 5.); vec2 dr = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
+          float rim = k * (.70 + .16 * vn(d * 1.6 + 7.) + .06 * vn(d * 5. + uT * .3));   // a jagged, slowly churning lip (noise of the direction: no seam)
+          float core = 1. - smoothstep(rim - .05, rim + .01, r);
+          float cr = 1. - abs(vn(d * 4.2 + vec2(r * 1.1, -r * .7) - uT * .04) * 2. - 1.); cr = pow(smoothstep(.72, 1., cr), 2.);   // ridge-noise cracks running out from the lip
+          float reach = smoothstep(k * 1.55 + .02, k * .9, r) * step(.02, k);
+          float pulse = .78 + .22 * sin(uT * 8.5 + r * 6.);
+          float ring = exp(-pow((r - rim) / .045, 2.)) * step(.02, k);
+          float swirl = smoothstep(.55, .95, vn(dr * 2.4 + r * 3.)) * core * smoothstep(0., rim, r);   // embers churning in the mouth
+          float glow = (cr * reach * (1. - core) * .95 + ring * 1.1 + swirl * .7) * pulse * uGlow + uFlash * (core + ring) * 1.5;
+          vec3 hot = mix(vec3(1., .16, .12), vec3(1., .42, .0), clamp(swirl + ring * .4, 0., 1.));
+          float al = max(core * uCore * .96, clamp(glow, 0., 1.));
+          if (al < .004) discard;
+          vec3 col = mix(vec3(.02, .004, .006), hot * min(glow, 1.35), clamp(glow / max(al, 1e-3), 0., 1.));
+          gl_FragColor = vec4(col, al);
+        }` }), rift = new T.Mesh(rG, rM);
+    rift.rotation.x = -PI / 2; rift.renderOrder = 5; rift.frustumCulled = false; rift.visible = false; rift.userData.noMerge = true; scene.add(rift); own.push(rG, rM);
+    // the heat: an open additive cylinder rising off the lip, fading upward
+    const hU = { uK: { value: 0 }, uT: { value: 0 } }, hGm = new T.CylinderGeometry(R * .78, R * .62, .6, 40, 1, true), hM = new T.ShaderMaterial({ uniforms: hU, transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending, side: T.DoubleSide,
+      vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: 'uniform float uK,uT; varying vec2 vU; ' + HG_NOISE + ' void main(){ float f = pow(1. - vU.y, 2.2) * (.55 + .45 * vn(vec2(vU.x * 18., vU.y * 4. - uT * 3.))); gl_FragColor = vec4(vec3(1., .22, .08) * f * uK * .55, 1.); }' }), heat = new T.Mesh(hGm, hM);
+    heat.visible = false; heat.frustumCulled = false; heat.renderOrder = 6; heat.userData.noMerge = true; scene.add(heat); own.push(hGm, hM);
+    // the tendrils: NT tubes (4 sides, NS segments) in ONE geometry, positions rewritten per frame
+    const NT = low ? 4 : 5, NS = low ? 14 : 20, NV = NT * (NS + 1) * 4, tP = new Float32Array(NV * 3), tUv = new Float32Array(NV * 2), idx = [];
+    for (let i = 0; i < NT; i++) for (let s = 0; s <= NS; s++) for (let j = 0; j < 4; j++) { const v = (i * (NS + 1) + s) * 4 + j; tUv[v * 2] = i + j / 4; tUv[v * 2 + 1] = s / NS;
+      if (s < NS) { const n = v + 4, j2 = (j + 1) % 4, v2 = (i * (NS + 1) + s) * 4 + j2, n2 = v2 + 4; idx.push(v, n, v2, v2, n, n2); } }
+    const tGm = new T.BufferGeometry(); tGm.setAttribute('position', new T.BufferAttribute(tP, 3).setUsage(T.DynamicDrawUsage)); tGm.setAttribute('uv', new T.BufferAttribute(tUv, 2)); tGm.setIndex(idx);
+    const tU = { uT: { value: 0 }, uHot: { value: 1 } }, tM = new T.ShaderMaterial({ uniforms: tU, fog: false, side: T.DoubleSide,
+      vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: 'uniform float uT,uHot; varying vec2 vU; void main(){ float id = floor(vU.x), sd = fract(vU.x); float v = pow(.5 + .5 * sin(vU.y * 46. - uT * 15. + id * 2.1), 11.); float rimL = pow(abs(sin(sd * 6.2832)), 3.);'
+        + ' vec3 c = vec3(.035, .006, .01) + vec3(1., .12, .07) * v * .6 * uHot + vec3(1., .3, .0) * pow(vU.y, 6.) * .3 * uHot + vec3(.25, .03, .03) * rimL * .35; gl_FragColor = vec4(c, 1.); }' }), tend = new T.Mesh(tGm, tM);
+    tend.visible = false; tend.frustumCulled = false; tend.userData.noMerge = true; scene.add(tend); own.push(tGm, tM);
+    const pts = []; for (let s = 0; s <= NS; s++) pts.push(new T.Vector3());
+    const _p0 = new T.Vector3(), _p1 = new T.Vector3(), _p2 = new T.Vector3(), _p3 = new T.Vector3(), _tg = new T.Vector3(), _n = new T.Vector3(), _b = new T.Vector3(), _o = new T.Vector3(), UP = new T.Vector3(0, 1, 0);
+    const TD = []; for (let i = 0; i < NT; i++) { const kind = i % NT === NT - 1 ? 2 : i % 2; TD.push({ a: i * TAU / NT + (Math.random() - .5) * .5, kind, h: kind === 0 ? .14 : kind === 1 ? .46 : .58, rw: kind === 0 ? .15 : kind === 1 ? .19 : .25, turns: .85 + .25 * Math.random(), del: i * .05 + Math.random() * .04, ph: Math.random() * 6 }); }
+    return {
+      R, TD,
+      rift(c, k, t, core, glow, flash) { rift.visible = k > .003 || glow > .01; rift.position.set(c.x, .022, c.z); rU.uK.value = k; rU.uT.value = t; rU.uCore.value = core; rU.uGlow.value = glow; rU.uFlash.value = flash || 0; },
+      heat(c, k, t) { heat.visible = k > .01; heat.position.set(c.x, .3, c.z); hU.uK.value = k; hU.uT.value = t; },
+      // c: the victim's axis on the tile; vh: its height; base: its feet's y (negative while it sinks); g(i): how far tendril i has grown (0..1); t: time
+      tendrils(c, vh, base, g, t, hot) {
+        let any = false; tU.uT.value = t; tU.uHot.value = hot;
+        for (let i = 0; i < NT; i++) {
+          const d = TD[i], gi = g(i), y0 = base + (d.kind === 2 ? vh * .5 : d.h);
+          if (gi > .01) any = true;
+          const a0 = d.a, th0 = a0 + PI * .5, ex = Math.cos(a0), ez = Math.sin(a0);
+          _p0.set(c.x + ex * R * .82, .02, c.z + ez * R * .82); _p3.set(c.x + Math.cos(th0) * d.rw, y0 + .06, c.z + Math.sin(th0) * d.rw);
+          _p1.copy(_p0).addScaledVector(UP, .45 + Math.max(0, y0) * .55).add(_o.set(ex, 0, ez).multiplyScalar(.28)); _p2.copy(_p3).add(_o.set(Math.cos(th0), 0, Math.sin(th0)).multiplyScalar(.32)).addScaledVector(UP, .22);
+          for (let s = 0; s <= NS; s++) {
+            const u = (s / NS) * Math.max(.02, gi), q = pts[s];
+            if (u < .55) { const b = u / .55, ib = 1 - b; q.set(0, 0, 0).addScaledVector(_p0, ib * ib * ib).addScaledVector(_p1, 3 * ib * ib * b).addScaledVector(_p2, 3 * ib * b * b).addScaledVector(_p3, b * b * b); }
+            else { const w = (u - .55) / .45, th = th0 + w * d.turns * TAU; q.set(c.x + Math.cos(th) * d.rw * (1 - .15 * w), y0 + .06 - .12 * w, c.z + Math.sin(th) * d.rw * (1 - .15 * w)); }
+            const wig = Math.sin(PI * Math.min(1, u / .55)) * .07 * (1 - .75 * gi); q.x += wig * Math.sin(u * 11 - t * 21 + d.ph) * -ez; q.z += wig * Math.sin(u * 11 - t * 21 + d.ph) * ex; q.y += wig * .6 * Math.cos(u * 9 - t * 17 + d.ph);
+          }
+          for (let s = 0; s <= NS; s++) {
+            const q = pts[s]; _tg.copy(pts[Math.min(NS, s + 1)]).sub(pts[Math.max(0, s - 1)]); if (_tg.lengthSq() < 1e-10) _tg.set(0, 1, 0); _tg.normalize();
+            _n.crossVectors(_tg, UP); if (_n.lengthSq() < 1e-6) _n.set(1, 0, 0); _n.normalize(); _b.crossVectors(_tg, _n);
+            const fr = s / NS, rad = (gi > .01 ? 1 : 0) * ((.034 - .022 * fr) * (d.kind === 2 ? 1.15 : 1) + .004);
+            for (let j = 0; j < 4; j++) { const an = j * PI / 2, cx = Math.cos(an) * rad, cy = Math.sin(an) * rad, v = ((i * (NS + 1) + s) * 4 + j) * 3; tP[v] = q.x + _n.x * cx + _b.x * cy; tP[v + 1] = q.y + _n.y * cx + _b.y * cy; tP[v + 2] = q.z + _n.z * cx + _b.z * cy; }
+          }
+        }
+        tend.visible = any; tGm.attributes.position.needsUpdate = true; tGm.computeBoundingSphere();
+      },
+      tendrilsOff() { tend.visible = false; },
+      dispose() { [rift, heat, tend].forEach(m => scene.remove(m)); own.forEach(o => o.dispose()); }
+    };
+  }
+  async function capDevil(A, V, B) {
+    const L = A.ch.l5, rg = L.rig, mod = L.mod, low = tier() === 'mobile', vh = V.ch.hSq || 1.66, vt = V.ch.team === 'black' ? 'black' : 'white', id = 'devil';
+    const sm = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }, c01 = u => Math.max(0, Math.min(1, u));
+    face(A, V.pos); face(V, A.pos);
+    const stand = adj(A, V.pos, 1.7); if (A.pos.distanceTo(stand) > .05) { await go(A, stand, .9 + .3 * Math.max(0, A.pos.distanceTo(stand) - 1), ease.io); face(A, V.pos); }   // walks into range on its own heavy stride
+    L.busy = true; const fx = VG.L5FX.makeFx(X.scene, low); fx.hold = true; fx.pump(); const hg = hellgate(X.scene, low), vroot = V.ch.group, vr0 = vroot.rotation.clone(), vp0 = vroot.position.clone();
+    const p0 = A.pos.clone(), c = V.pos.clone().setY(0), dir = V.pos.clone().sub(A.pos).setY(0).normalize(), DEPTH = vh + .35, tmp = new T.Vector3();
+    const T_SLAM = .42, T_GRAB = .55, T_SNAP = 1.55, T_ADV = 2.15, T_END = mod.DRAG_END;
+    let tPrev = 0, slam = false, snapped = false, grabbed = false, gone = false, smoke = 0, spk = 0, gey = 0;
+    L.devil = { stand: +A.pos.distanceTo(V.pos).toFixed(3), vh, depth: +DEPTH.toFixed(3) };
+    try {
+      await stageTimeline(T_END, t => {
+        const dt = Math.max(0, t - tPrev); tPrev = t; L.kt = t; L.t += dt;
+        // 1. the Devil: the pose is a pure function of t; the glide (2.15 .. 2.6) carries it onto the square a hand above the tiles, then it settles
+        if (t >= T_ADV) { const u = ease.io(c01((t - T_ADV) / (T_END - .2 - T_ADV))); A.pos.x = lerp(p0.x, B.x, u); A.pos.z = lerp(p0.z, B.z, u); A.zx = .12 * Math.sin(PI * c01((t - T_ADV) / (T_END - .05 - T_ADV))); }
+        mod.drag(rg, t); if (L5.update) L5.update(rg, dt); if (L.fx && mod.fxEyes) mod.fxEyes(L.fx, rg, L.t, dt);
+        // 2. the summon: the slam opens the rift (it tears open fast, then widens), the heat ring rises off it
+        if (t >= T_SLAM && !slam) { slam = true; hs(50); shake(.3); fx.flash(tmp.copy(c).setY(.1), '#ff3a1a', .9); fx.burst(tmp.copy(c).setY(.05), id, 18); const sh = VG.L5FX.sharedFx(low); sh.ash({ origin: c, height: .15, n: 18, radius: .6 }); sh.pump(); }
+        const open = t < T_SLAM ? 0 : t < T_SNAP ? .55 + .45 * sm((t - T_SLAM) / .5) - .55 * (1 - sm((t - T_SLAM) / .12)) : 1 - sm((t - T_SNAP) / .12);
+        const glow = t < T_SNAP ? 1 : 1 - sm((t - T_SNAP - .3) / (T_END - T_SNAP - .4)) * 1, flash = t >= T_SNAP ? Math.max(0, 1 - (t - T_SNAP) / .18) : 0;
+        if (t < T_SNAP) hg.rift(c, Math.max(0, open), t, 1, 1, 0); else hg.rift(c, (.62 + .38 * (1 - sm((t - T_SNAP) / .12))) * (1 - sm((t - T_END + .4) / .4)), t, 1 - sm((t - T_SNAP) / .1), glow * .75, flash);   // after the snap: no mouth, the cracks cool
+        hg.heat(c, t < T_SNAP ? sm((t - T_SLAM) / .3) * (.85 + .15 * Math.sin(t * 13)) : Math.max(0, 1 - (t - T_SNAP) / .25), t);
+        // 3. the tendrils lash up (staggered), wrap, and ride the victim down; the victim resists, then is yanked under
+        const base = t < T_GRAB + .1 ? 0 : -DEPTH * Math.pow(c01((t - T_GRAB - .1) / (T_SNAP - .06 - T_GRAB - .1)), 2.1) + (t < .95 ? .03 * sm((t - .7) / .15) : 0);
+        if (t >= T_GRAB && t < T_SNAP) {
+          hg.tendrils(c, vh, Math.min(0, base), i => sm((t - T_GRAB - hg.TD[i].del) / .26), t, 1);
+          if (!grabbed && t >= T_GRAB + .3) { grabbed = true; hs(45); shake(.22); fx.burst(tmp.copy(c).setY(.5), id, 10); }
+          const k = c01((t - T_GRAB - .2) / .9), jit = .02 * k * (1 - .5 * k);   // thrashing: a fast shudder and a little twist; it leans as it is pulled
+          vroot.position.set(vp0.x + jit * Math.sin(t * 57), vp0.y, vp0.z + jit * Math.sin(t * 43 + 1)); vroot.rotation.set(vr0.x + .08 * sm(k * 2) * Math.sin(t * 7) * (1 - k * .5) - .06 * k, vr0.y + .05 * Math.sin(t * 31) * k, vr0.z + .07 * k * Math.sin(t * 5.3));
+          V.zx = base;
+          spk += dt; if (spk > .07 && t > T_GRAB + .25) { spk = 0; const a = Math.random() * TAU; fx.burst(tmp.set(c.x + Math.cos(a) * .3, .04, c.z + Math.sin(a) * .3), id, 3); if (Math.random() < .5) { const sh = VG.L5FX.sharedFx(low); sh.ash({ origin: c, height: .1, n: 4, radius: .35 }); } }   // resistance: sparks and grit kicked up at the lip
+        } else if (t >= T_SNAP) hg.tendrilsOff();
+        // 4. the snap: the victim is gone, the rift slams shut, the geyser (embers, black ash, blood mist), the scorch
+        if (t >= T_SNAP && !snapped) {
+          snapped = true; gone = true; V.zx = -DEPTH; V.group.visible = false; V.dead = true;
+          hs(60); shake(.45); lens(A, V, .6, .3, .6); fx.flash(tmp.copy(c).setY(.2), '#ff4a1f', 1.3); fx.impact(tmp.copy(c).setY(.08), id, 1.1);
+          const sh = VG.L5FX.sharedFx(low); sh.scorch(c.x, c.z, .62); sh.ash({ origin: c, height: 1.5, n: 72, radius: .16 }); sh.pump();
+          fx.spatter({ victimTeam: vt, origin: tmp.copy(c).setY(.12).clone(), impactDir: dir, attackType: 'burst', n: 30, scale: .7 });
+          fx.spatter({ victimTeam: vt, origin: tmp.copy(c).setY(.08).clone(), impactDir: dir, attackType: 'pierce', elev: 82, n: 16, scale: .8 });
+        }
+        if (snapped && t < T_SNAP + .3) { gey += dt; if (gey > .03) { gey = 0; const h = .05 + (t - T_SNAP) * 3.2; fx.burst(tmp.set(c.x + (Math.random() - .5) * .14, h, c.z + (Math.random() - .5) * .14), id, 5); } }   // the ember column climbs
+        if (snapped && t > T_SNAP + .35 && t < T_END - .1) { smoke += dt; if (smoke > .12) { smoke = 0; VG.L5FX.sharedFx(low).ash({ origin: c, height: .22, n: 5, radius: .3 }); } }   // dark smoke drifting off the cracks
+      });
+    } finally {
+      hg.dispose(); vroot.position.copy(vp0); vroot.rotation.copy(vr0); V.zx = 0; V.group.visible = false; V.dead = true;
+      fx.hold = false; A.pos.x = B.x; A.pos.z = B.z; A.zx = 0; L.busy = false; try { mod.idle(rg, L.t); } catch (e) {}
+    }
+  }
   async function l5Cap(A, V, B) {
     const id = A.ch.l5.id, cam = VG.WM && VG.WM.camPush ? VG.WM.camPush(A, V, .6) : null;
     try {
@@ -761,7 +887,7 @@
       else if (id === 'white_king') await capKing(A, V, B);
       else if (id === 'angel') await capAngel(A, V, B);
       else if (id === 'white_pawn') await capMage(A, V, B);
-      else if (id === 'devil') await capPawn(A, V, B);
+      else if (id === 'devil') await capDevil(A, V, B);
       else await capVampire(A, V, B);
     } finally { if (cam) cam(); }
   }
