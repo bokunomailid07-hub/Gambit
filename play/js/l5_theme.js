@@ -110,10 +110,10 @@
           g.updateWorldMatrix(true, false); L.fh.matrix.copy(g.matrixWorld).invert(); L.fh.matrixWorldNeedsUpdate = true; rg.J.root.updateMatrixWorld(true);
           const an = mod.anchors(rg); an.ground.y = g.matrixWorld.elements[13] + .012; VG.L5FIRE.step(L.fire, dt, an, (a.speed > .12 ? 1.25 : 1) + (L.castK || 0)); return;   // castK: the kill's charge swells the flames (capMage)
         }
-        if (id === 'vampire') {   // rests on one knee; rises (0.6 s) before a move and sinks back (0.75 s) after it
-          const up = a.speed > .12 || (L.upT || 0) > 0; L.kn = Math.max(0, Math.min(1, (L.kn || 0) + (up ? dt / .6 : -dt / .75)));
-          if (L.kn >= 1 && a.speed > .12) { V5.walk(rg, a.gait / (6.2 * V5.WALK_V)); if (L.fx && mod.fxAura) mod.fxAura(L.fx, rg, L.t, 0); }
-          else { if (L.kn <= 0) V5.idle(rg, L.t); else if (L.kn >= 1) V5.stand(rg, L.t); else V5.rise(rg, L.kn); if (L.fx && mod.fxAura) mod.fxAura(L.fx, rg, L.t, .35); }
+        if (id === 'vampire') {   // rests on one knee; rises (0.6 s) before a move, the stride fades in and out with the speed (wk), and it sinks back (0.75 s) only once the stride has faded: one blended pose, no single-frame switch
+          L.wk = L.wk || 0; L.wk += ((L.kn >= 1 && a.speed > .12 ? 1 : 0) - L.wk) * (1 - Math.exp(-dt * 6));   // exponential: the same feel at any frame rate
+          const up = a.speed > .12 || (L.upT || 0) > 0 || L.wk > .03; L.kn = Math.max(0, Math.min(1, (L.kn || 0) + (up ? dt / .6 : -dt / .75)));
+          V5.move(rg, L.t, L.kn, L.wk, a.gait / (6.2 * V5.WALK_V)); if (L.fx && mod.fxAura) mod.fxAura(L.fx, rg, L.t, .35 * (1 - L.wk));
         }
         else if (a.speed > .12) { V5.walk(rg, a.gait / (6.2 * V5.WALK_V)); if (L.fx && mod.fxAura) mod.fxAura(L.fx, rg, L.t, .3); }
         else { mod.idle(rg, L.t); if (L.fx && mod.fxAura) mod.fxAura(L.fx, rg, L.t, id === 'vampire' ? .35 : (mod === G ? .3 : .3)); if (mod.fxWaves && L.fx) mod.fxWaves(L.fx, rg, { wave: 0, hit: 0, beats: 0, energy: 0 }, L.t); }
@@ -214,7 +214,12 @@
       }, ease.lin);
     } finally {
       XR.reset({ root: vroot }); vroot.rotation.set(0, 0, 0); V.zx = 0; V.group.visible = false; V.dead = true; A.group.remove(proxy.J.root);
-      if (V5.after) { try { V5.after(ctx, 0); } catch (e) {} } L.busy = false; L.kn = 1; V5.stand(rg, 0);
+      let P0 = null; if (V5.after) { try { P0 = V5.after(ctx, K.end - K.drop); } catch (e) {} }   // the aftermath's LAST pose (where the kill left him), not its first
+      // the kill walks the rig root up to .8 m forward inside the actor (after() leaves it at z .7): move that offset onto the actor, so the body stays where it is and ends on its square
+      const rp = rg.J.root.position, cy = Math.cos(A.yaw || 0), sy = Math.sin(A.yaw || 0), dx = cy * rp.x + sy * rp.z, dz = -sy * rp.x + cy * rp.z;
+      A.pos.x += dx; A.pos.z += dz; if (A.last) { A.last.x += dx; A.last.z += dz; } rp.set(0, 0, 0);   // (last: the actor's previous position, so the shift reads as no velocity)
+      await tween(.35, u => { L5.solve(rg, V5.lerpPose(P0 || V5.STAND(), V5.STAND(), u)); if (L5.update) L5.update(rg, .016); }, ease.io);   // blend into the stand (no single-frame pop)
+      L.busy = false; L.kn = 1; L.wk = 0;
     }
     try { await go(A, B, .9, ease.io); } finally { L.upT = 0; }
     X.ring(B, 'white', .15, 1.0, .45, .06); await wait(.15);

@@ -23,8 +23,8 @@
   }
   const STAND = () => ({ hip: { p: [0, 0, 0], r: [0, 0, 0] }, spine: [0, 0, 0], chest: [0, 0, 0], neck: [0, 0, 0], head: [-.03, 0, .06], footL: { p: [.11, 0, 0], yaw: -.06, toe: 0 }, footR: { p: [-.11, 0, 0], yaw: .06, toe: 0 },
     handL: { p: [.25, -.46, .03], q: [0, 0, 0], pole: [.6, -.3, -.5] }, handR: { p: [-.25, -.46, .03], q: [0, 0, 0], pole: [-.6, -.3, -.5] }, curlL: .3, curlR: .3, thumbL: .25, thumbR: .25 });
-  /* one knee down: the down (right) knee under the hip, the shin lying back with the instep on the ground; the left foot flat 44 cm ahead. The left hand target is fixed up per frame (kneeHand) from the real knee. */
-  const KNEEL = () => ({ hip: { p: [0, -.46, .03], r: [0, .12, 0] }, spine: [.1, -.1, 0], chest: [.05, -.06, 0], neck: [.04, .02, 0], head: [.12, -.1, .16], footL: { p: [.15, 0, .44], yaw: -.12, toe: 0 }, footR: { p: [-.12, .075, -.36], yaw: 0, toe: PI },
+  /* one knee down (hips -.39 and the back instep .115, were -.46 and .075: the knee and shin sank 7 cm into the tile): the down (right) knee under the hip, the shin lying back with the instep on the ground; the left foot flat 44 cm ahead. The left hand target is fixed up per frame (kneeHand) from the real knee. */
+  const KNEEL = () => ({ hip: { p: [0, -.39, .03], r: [0, .12, 0] }, spine: [.1, -.1, 0], chest: [.05, -.06, 0], neck: [.04, .02, 0], head: [.12, -.1, .16], footL: { p: [.15, 0, .44], yaw: -.12, toe: 0 }, footR: { p: [-.12, .115, -.36], yaw: 0, toe: PI },
     handL: { p: [.24, -.34, .3], q: [-.9, 0, 0], pole: [.7, .1, -.4] }, handR: { p: [-.25, -.4, .06], q: [0, 0, 0], pole: [-.6, -.3, -.5] }, curlL: .55, curlR: .4, thumbL: .3, thumbR: .3 });
   const _v = new T.Vector3(), _w = new T.Vector3(), _m = new T.Matrix4();
 
@@ -41,23 +41,27 @@
   }
 
   /* ---------- the states ---------- */
-  function idle(rig, t) {
-    const P = KNEEL(), b = Math.sin(t * 1.9), g = Math.sin(t * .7); P.chest[0] += .012 * b; P.spine[0] += .01 * b; P.head[2] += .035 * g; P.head[1] += .05 * Math.sin(t * .45); P.curlR = .4 + .08 * Math.sin(t * 1.3);
-    kneeHand(rig, P, 1); L5.solve(rig, P); sway(rig, t, 0, 0, 1); return P;
+  /* the breathing kneel and the breathing stand, as poses (no solve) */
+  function kneelB(t) { const P = KNEEL(), b = Math.sin(t * 1.9), g = Math.sin(t * .7); P.chest[0] += .012 * b; P.spine[0] += .01 * b; P.head[2] += .035 * g; P.head[1] += .05 * Math.sin(t * .45); P.curlR = .4 + .08 * Math.sin(t * 1.3); return P; }
+  function standB(t) { const P = STAND(), b = Math.sin(t * 1.9); P.chest[0] += .01 * b; P.head[2] += .03 * Math.sin(t * .7); return P; }
+  /* kneel (u 0) -> stand (u 1) at time t: u = 0 is exactly the idle and u = 1 exactly the stand, so neither end pops; the hips dip a little mid-rise, the hand leaves the knee early */
+  function riseP(rig, u, t) { const e = sm(u), P = lerpPose(kneelB(t), standB(t), e); P.hip.p[1] -= Math.sin(PI * e) * .03; kneeHand(rig, P, 1 - sm(u * 1.7)); return P; }
+  function idle(rig, t) { const P = riseP(rig, 0, t); L5.solve(rig, P); sway(rig, t, 0, 0, 1); return P; }
+  function rise(rig, u, t) { t = t == null ? 0 : t; const e = sm(u), P = riseP(rig, u, t); L5.solve(rig, P); sway(rig, t, 0, .2 * Math.sin(PI * e), 1 - e); return P; }
+  function stand(rig, t) { const P = standB(t); L5.solve(rig, P); sway(rig, t, 0, 0); return P; }
+  /* the game's one blended state: kn 0..1 kneel -> stand, wk 0..1 the stride faded in on top (both eased by the caller), gt the stride clock */
+  function move(rig, t, kn, wk, gt) {
+    const e = sm(kn); let P = riseP(rig, kn, t); if (wk > 0) P = lerpPose(P, walkP(gt), sm(wk));
+    L5.solve(rig, P); sway(rig, t, WALK_V * wk, .2 * Math.sin(PI * e) * (1 - wk), 1 - e); return P;
   }
-  function rise(rig, u) {                                              // one smooth blend from the kneel into the standing stance; the hand leaves the knee early
-    const e = sm(u), P = lerpPose(KNEEL(), STAND(), e); P.hip.p[1] -= Math.sin(PI * e) * .03; const kk = 1 - sm(u * 1.7); kneeHand(rig, P, kk); L5.solve(rig, P); sway(rig, u, 0, .2, 1 - e); return P;
-  }
-  function stand(rig, t) {
-    const P = STAND(), b = Math.sin(t * 1.9); P.chest[0] += .01 * b; P.head[2] += .03 * Math.sin(t * .7); L5.solve(rig, P); sway(rig, t, 0, 0); return P;
-  }
-  function walk(rig, t) {
+  function walk(rig, t) { const P = walkP(t); L5.solve(rig, P); sway(rig, t, WALK_V, 0); return P; }
+  function walkP(t) {
     const P = STAND(), ph = (t / WALK_T) % 1, ph2 = (ph + .5) % 1, cyc = 2 * PI * ph;
     const foot = (u) => { const s = u < .5 ? mixn(STRIDE, -STRIDE, u / .5) : mixn(-STRIDE, STRIDE, sm((u - .5) / .5)), lift = u < .5 ? 0 : Math.sin(PI * (u - .5) / .5) * .1; return { z: s, y: lift, toe: u < .5 ? clamp((u - .35) * 2, 0, .4) : .3 * (1 - sm((u - .5) / .5)) - .3 * Math.sin(PI * (u - .5) / .5) }; };
     const fl = foot(ph), fr = foot(ph2); P.footL = { p: [.1, fl.y, fl.z], yaw: -.05, toe: fl.toe }; P.footR = { p: [-.1, fr.y, fr.z], yaw: .05, toe: fr.toe };
     P.hip = { p: [0, -.012 * Math.cos(2 * cyc) - .045, 0], r: [0, .08 * Math.sin(cyc), .03 * Math.sin(cyc)] }; P.spine = [.04, -.06 * Math.sin(cyc), -.02 * Math.sin(cyc)]; P.chest = [.02, -.05 * Math.sin(cyc), 0]; P.head = [-.02, .04 * Math.sin(cyc), .07];
     P.handL = { p: [.25, -.46, .03 - .07 * Math.sin(cyc)], q: [0, 0, 0], pole: [.6, -.3, -.5] }; P.handR = { p: [-.25, -.46, .03 + .07 * Math.sin(cyc)], q: [0, 0, 0], pole: [-.6, -.3, -.5] };
-    L5.solve(rig, P); sway(rig, t, WALK_V, 0); return P;
+    return P;
   }
   /* the proxy coat: panels trail back with speed (the .glb body gets the same from L5.update's velocity sway), and breathe a little */
   function sway(rig, t, speed, open, kn) {
@@ -164,5 +168,5 @@
     P.handR = { p: [mixn(-.25, -.1, wipe), mixn(-.46, .02, wipe), mixn(.03, .24, wipe)], q: [-1.3 * wipe, 0, .6 * wipe], pole: [-.7, .1, -.3] }; P.curlR = .45; L5.solve(V, P); sway(V, t, 0, 0); return P;
   }
 
-  VG.L5V = { WALK_T, WALK_V, STRIDE, K, VICT, KNEEL, STAND, lerpPose, idle, rise, stand, walk, kill, after, makeFx, fxAura, tint, fade, sway, reach };
+  VG.L5V = { WALK_T, WALK_V, STRIDE, K, VICT, KNEEL, STAND, lerpPose, idle, rise, stand, walk, move, kill, after, makeFx, fxAura, tint, fade, sway, reach };
 })();
